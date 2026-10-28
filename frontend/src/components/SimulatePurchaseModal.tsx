@@ -112,15 +112,6 @@ export const SimulatePurchaseModal: React.FC<SimulatePurchaseModalProps> = ({
                     </p>
                   </div>
                 </div>
-                <Button
-                  variant="light"
-                  isIconOnly
-                  onPress={handleClose}
-                  aria-label="Tutup modal"
-                  className="sr-only"
-                >
-                  Tutup modal
-                </Button>
               </div>
             </ModalHeader>
 

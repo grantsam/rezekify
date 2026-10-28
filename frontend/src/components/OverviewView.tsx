@@ -31,6 +31,27 @@ import { RecentTransactionsCard } from './RecentTransactionsCard';
 import { QuickCaptureBar } from './QuickCaptureBar';
 import * as apiClient from '../services/apiClient';
 
+const overviewContainerVariants = {
+  hidden: { opacity: 0 },
+  visible: {
+    opacity: 1,
+    transition: {
+      staggerChildren: 0.05,
+      delayChildren: 0.02,
+    },
+  },
+};
+
+const overviewItemVariants = {
+  hidden: { opacity: 0, y: 16, filter: 'blur(3px)' },
+  visible: {
+    opacity: 1,
+    y: 0,
+    filter: 'blur(0px)',
+    transition: { duration: 0.38, ease: [0.16, 1, 0.3, 1] as const },
+  },
+};
+
 export interface OverviewViewProps {
   summary: DashboardSummaryResponse | null;
   vaults: Vault[];
@@ -291,37 +312,44 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 text-left pb-8">
+    <motion.div
+      variants={overviewContainerVariants}
+      initial="hidden"
+      animate="visible"
+      className="space-y-6 text-left pb-8"
+    >
       {/* 1. ONBOARDING BANNER (JIKA REKENING KOSONG) */}
       {!isLoading && activeAccounts.length === 0 && (
-        <Card className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5">
-          <CardBody className="p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="flex items-start gap-3.5">
-              <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl shrink-0">
-                <Wallet className="w-5 h-5 text-emerald-500" />
+        <motion.div variants={overviewItemVariants}>
+          <Card className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5">
+            <CardBody className="p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5">
+                <div className="p-3 bg-teal-500/10 border border-teal-500/30 rounded-2xl shrink-0">
+                  <Wallet className="w-5 h-5 text-teal-600 dark:text-teal-400" />
+                </div>
+                <div>
+                  <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                    Mulai Hitung Batas Belanja Harian
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 leading-relaxed mt-1">
+                    Tambahkan rekening atau dompet pertama Anda (BCA, GoPay, atau Tunai) untuk mengaktifkan telemetri runway otomatis dan kalkulasi belanja harian bebas risiko.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
-                  Mulai Hitung Batas Belanja Harian
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 leading-relaxed mt-1">
-                  Tambahkan rekening atau dompet pertama Anda (BCA, GoPay, atau Tunai) untuk mengaktifkan telemetri runway otomatis dan kalkulasi belanja harian bebas risiko.
-                </p>
-              </div>
-            </div>
-            <Button
-              onPress={onOpenCreateAccount}
-              startContent={<Building2 className="w-4 h-4" />}
-              className="font-extrabold text-xs py-2.5 px-5 min-h-[42px] rounded-2xl shrink-0 bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white shadow-lg shadow-teal-950/25 transition-all"
-            >
-              + Tambah Rekening Pertama
-            </Button>
-          </CardBody>
-        </Card>
+              <Button
+                onPress={onOpenCreateAccount}
+                startContent={<Building2 className="w-4 h-4" />}
+                className="font-extrabold text-xs py-2.5 px-5 min-h-[42px] rounded-2xl shrink-0 bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white shadow-lg shadow-teal-950/25 active:scale-[0.97] transition-all cursor-pointer"
+              >
+                + Tambah Rekening Pertama
+              </Button>
+            </CardBody>
+          </Card>
+        </motion.div>
       )}
 
       {/* QUICK CAPTURE COMMAND BAR (CENTER OF GRAVITY) */}
-      <div className="w-full">
+      <motion.div variants={overviewItemVariants} className="w-full">
         <QuickCaptureBar
           onSubmit={handleQuickCaptureSubmit}
           onVoiceSubmit={handleQuickCaptureVoiceSubmit}
@@ -332,14 +360,17 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           onDraftConsumed={() => setQuickCaptureDraft(undefined)}
           onOpenChat={onOpenChat}
         />
-      </div>
+      </motion.div>
 
       {/* CYCLE CONTEXT: income vs expense for the running financial cycle */}
-      <CycleSummaryBand refreshTrigger={refreshTrigger} onOpenCashflowTab={handleOpenCashflowTab} />
+      <motion.div variants={overviewItemVariants}>
+        <CycleSummaryBand refreshTrigger={refreshTrigger} onOpenCashflowTab={handleOpenCashflowTab} />
+      </motion.div>
 
       {/* ACCOUNT CAPSULE STRIP (REVOLUT / WISE STYLE) */}
       {accounts && accounts.length > 0 && (
-        <div
+        <motion.div
+          variants={overviewItemVariants}
           data-testid="account-capsule-strip"
           className="flex items-center gap-2 overflow-x-auto py-1 no-scrollbar text-xs select-none"
         >
@@ -379,7 +410,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                         e.stopPropagation();
                         onOpenManualModal?.();
                       }}
-                      className="ml-1 px-2 py-0.5 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-600 dark:text-rose-300 text-[10px] font-extrabold transition-all cursor-pointer select-none"
+                      className="ml-1 px-2.5 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-600 dark:text-rose-300 text-[10px] font-extrabold transition-all active:scale-[0.97] cursor-pointer select-none"
                       aria-label={`Lunasi tagihan ${acc.name}`}
                     >
                       Lunasi
@@ -392,155 +423,181 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           <button
             type="button"
             onClick={onOpenCreateAccount}
-            className="flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-full bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-xs font-bold shrink-0 transition-all cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-full bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-400 border border-teal-500/30 text-xs font-bold shrink-0 transition-all active:scale-[0.97] cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Tambah Akun</span>
           </button>
-        </div>
+        </motion.div>
       )}
 
       {/* 3-CARD BENTO KPI HEADER */}
       {/* ponytail: 3-card bento KPI header; upgrade to customizable widget grid if users require card reordering */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
-        {/* Card 1: Jatah Belanja Hari Ini */}
-        <Card className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5 p-6 flex flex-col justify-between">
-          <CardBody className="p-0 flex flex-col justify-between h-full space-y-4">
-            <div>
-              <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 dark:border-zinc-800/60 pb-3 mb-3">
-                <span className={`text-[10px] font-extrabold uppercase tracking-wider ${statusConfig.titleColor}`}>
-                  Kondisi: {statusConfig.label}
-                </span>
-                <span className={`w-2 h-2 rounded-full ${statusConfig.dotColor || 'bg-emerald-500'}`} />
-              </div>
-              <p className="text-xs font-bold text-slate-500 dark:text-zinc-400">Jatah Belanja Hari Ini</p>
-              <div className="flex items-baseline gap-1.5 mt-1">
-                <span className="text-2xl sm:text-3xl font-mono font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
-                  {formatRupiah(dailyRunway)}
-                </span>
-                <span className="text-slate-500 dark:text-zinc-400 text-xs font-bold">/ hari</span>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
-                Batas belanja harianmu biar tetap aman sampai siklus baru.
-              </p>
+      <motion.div variants={overviewItemVariants}>
+        {isLoading ? (
+          <div data-testid="overview-bento-skeleton" className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
+            {[1, 2, 3].map((i) => (
+              <Card
+                key={i}
+                className="bg-white/80 dark:bg-[#141417]/90 border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] p-6 shadow-md animate-pulse min-h-[260px] flex flex-col justify-between"
+              >
+                <CardBody className="p-0 flex flex-col justify-between h-full space-y-4">
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between pb-3 border-b border-slate-200/60 dark:border-zinc-800/60">
+                      <div className="h-3 w-28 bg-slate-200 dark:bg-zinc-800 rounded-md" />
+                      <div className="w-2.5 h-2.5 rounded-full bg-slate-200 dark:bg-zinc-800" />
+                    </div>
+                    <div className="h-3 w-32 bg-slate-200 dark:bg-zinc-800 rounded-md" />
+                    <div className="h-8 w-44 bg-slate-200 dark:bg-zinc-800 rounded-xl mt-1" />
+                    <div className="h-2.5 w-3/4 bg-slate-100 dark:bg-zinc-800/60 rounded" />
+                  </div>
+                  <div className="h-10 w-full bg-slate-200 dark:bg-zinc-800 rounded-2xl" />
+                </CardBody>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
+            {/* Card 1: Jatah Belanja Hari Ini */}
+            <Card className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5 p-6 flex flex-col justify-between">
+              <CardBody className="p-0 flex flex-col justify-between h-full space-y-4">
+                <div>
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 dark:border-zinc-800/60 pb-3 mb-3">
+                    <span className={`text-[10px] font-extrabold uppercase tracking-wider ${statusConfig.titleColor}`}>
+                      Kondisi: {statusConfig.label}
+                    </span>
+                    <span className={`w-2 h-2 rounded-full ${statusConfig.dotColor || 'bg-emerald-500'}`} />
+                  </div>
+                  <p className="text-xs font-bold text-slate-500 dark:text-zinc-400">Jatah Belanja Hari Ini</p>
+                  <div className="flex items-baseline gap-1.5 mt-1">
+                    <span className="text-2xl sm:text-3xl font-mono font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
+                      {formatRupiah(dailyRunway)}
+                    </span>
+                    <span className="text-slate-500 dark:text-zinc-400 text-xs font-bold">/ hari</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
+                    Batas belanja harianmu biar tetap aman sampai siklus baru.
+                  </p>
 
-              {/* Progress bar */}
-              <div className="mt-3.5 space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
-                  <span>Terpakai: <strong className="text-slate-900 dark:text-white font-mono">{formatRupiah(todaySpent)}</strong></span>
-                  <span className={isOverspent ? 'text-amber-500 font-bold' : 'text-emerald-500 font-bold font-mono'}>
-                    {isOverspent ? `+${formatRupiah(Math.abs(remainingBudget))}` : `Sisa ${formatRupiah(remainingBudget)}`}
-                  </span>
+                  {/* Progress bar */}
+                  <div className="mt-3.5 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                      <span>Terpakai: <strong className="text-slate-900 dark:text-white font-mono">{formatRupiah(todaySpent)}</strong></span>
+                      <span className={isOverspent ? 'text-amber-500 font-bold' : 'text-emerald-500 font-bold font-mono'}>
+                        {isOverspent ? `+${formatRupiah(Math.abs(remainingBudget))}` : `Sisa ${formatRupiah(remainingBudget)}`}
+                      </span>
+                    </div>
+                    <Progress
+                      size="sm"
+                      radius="full"
+                      value={spentPercentage}
+                      color={isOverspent ? 'warning' : statusConfig.progressColor}
+                      aria-label="Progres Pengeluaran Hari Ini"
+                      className="h-2"
+                    />
+                  </div>
                 </div>
-                <Progress
+
+                <Button
                   size="sm"
-                  radius="full"
-                  value={spentPercentage}
-                  color={isOverspent ? 'warning' : statusConfig.progressColor}
-                  aria-label="Progres Pengeluaran Hari Ini"
-                  className="h-2"
-                />
-              </div>
-            </div>
+                  variant={isSimulationOpen ? 'flat' : 'bordered'}
+                  onPress={() => setIsSimulationOpen(!isSimulationOpen)}
+                  aria-expanded={isSimulationOpen}
+                  aria-controls="runway-simulation-panel"
+                  className={`w-full min-h-[40px] text-xs font-extrabold rounded-2xl transition-all active:scale-[0.97] cursor-pointer ${
+                    isSimulationOpen
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+                      : 'bg-slate-100 dark:bg-zinc-900/80 text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800/80'
+                  }`}
+                  startContent={<Sparkles className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
+                >
+                  {isSimulationOpen ? 'Tutup Simulasi' : 'Simulasi Belanja'}
+                </Button>
+              </CardBody>
+            </Card>
 
-            <Button
-              size="sm"
-              variant={isSimulationOpen ? 'flat' : 'bordered'}
-              onPress={() => setIsSimulationOpen(!isSimulationOpen)}
-              aria-expanded={isSimulationOpen}
-              aria-controls="runway-simulation-panel"
-              className={`w-full min-h-[38px] text-xs font-extrabold rounded-2xl transition-all ${
-                isSimulationOpen
-                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                  : 'bg-slate-100 dark:bg-zinc-900/80 text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800/80'
-              }`}
-              startContent={<Sparkles className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
-            >
-              {isSimulationOpen ? 'Tutup Simulasi' : 'Simulasi Belanja'}
-            </Button>
-          </CardBody>
-        </Card>
-
-        {/* Card 2: Uang Bebas Pakai */}
-        <Card className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5 p-6 flex flex-col justify-between">
-          <CardBody className="p-0 flex flex-col justify-between h-full space-y-4">
-            <div>
-              <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 dark:border-zinc-800/60 pb-3 mb-3">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-500">
-                  UANG BEBAS PAKAI
-                </span>
-                <Wallet className="w-3.5 h-3.5 text-emerald-500" />
-              </div>
-              <p className="text-xs font-bold text-slate-500 dark:text-zinc-400">Siap Digunakan</p>
-              <div className="flex items-baseline gap-1.5 mt-1">
-                <span className="text-2xl sm:text-3xl font-mono font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
-                  {formatRupiah(summary?.operational_free_cash ?? 0)}
-                </span>
-              </div>
-              {Number(summary?.total_liability_debt || 0) > 0 && (
-                <div data-testid="liability-debt-badge" className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/10 border border-rose-500/20 text-[10px] font-bold text-rose-600 dark:text-rose-400">
-                  <CreditCard className="w-3 h-3 text-rose-500 shrink-0" />
-                  <span>Tagihan Berjalan: {formatRupiah(summary?.total_liability_debt || 0)}</span>
+            {/* Card 2: Uang Bebas Pakai */}
+            <Card className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5 p-6 flex flex-col justify-between">
+              <CardBody className="p-0 flex flex-col justify-between h-full space-y-4">
+                <div>
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 dark:border-zinc-800/60 pb-3 mb-3">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-500">
+                      UANG BEBAS PAKAI
+                    </span>
+                    <Wallet className="w-3.5 h-3.5 text-emerald-500" />
+                  </div>
+                  <p className="text-xs font-bold text-slate-500 dark:text-zinc-400">Siap Digunakan</p>
+                  <div className="flex items-baseline gap-1.5 mt-1">
+                    <span className="text-2xl sm:text-3xl font-mono font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
+                      {formatRupiah(summary?.operational_free_cash ?? 0)}
+                    </span>
+                  </div>
+                  {Number(summary?.total_liability_debt || 0) > 0 && (
+                    <div data-testid="liability-debt-badge" className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/10 border border-rose-500/20 text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                      <CreditCard className="w-3 h-3 text-rose-500 shrink-0" />
+                      <span>Tagihan Berjalan: {formatRupiah(summary?.total_liability_debt || 0)}</span>
+                    </div>
+                  )}
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-2">
+                    Sisa uang yang bebas kamu pakai jajan tanpa ganggu tagihan & tabungan.
+                  </p>
+                  <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-zinc-800/60 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                    <span>Total Kas: <strong className="font-mono text-slate-700 dark:text-zinc-200">{formatRupiah(summary?.total_liquid_cash ?? 0)}</strong></span>
+                    <span>{summary?.days_remaining ?? 0} hari lagi</span>
+                  </div>
                 </div>
-              )}
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-2">
-                Sisa uang yang bebas kamu pakai jajan tanpa ganggu tagihan & tabungan.
-              </p>
-              <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-zinc-800/60 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
-                <span>Total Kas: <strong className="font-mono text-slate-700 dark:text-zinc-200">{formatRupiah(summary?.total_liquid_cash ?? 0)}</strong></span>
-                <span>{summary?.days_remaining ?? 0} hari lagi</span>
-              </div>
-            </div>
 
-            <Button
-              size="sm"
-              variant="bordered"
-              onPress={onOpenManualModal}
-              className="w-full min-h-[38px] text-xs font-extrabold rounded-2xl bg-slate-100 dark:bg-zinc-900/80 text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800/80 transition-all"
-              startContent={<PlusCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
-            >
-              Catat Manual
-            </Button>
-          </CardBody>
-        </Card>
+                <Button
+                  size="sm"
+                  variant="bordered"
+                  onPress={onOpenManualModal}
+                  className="w-full min-h-[40px] text-xs font-extrabold rounded-2xl bg-slate-100 dark:bg-zinc-900/80 text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800/80 transition-all active:scale-[0.97] cursor-pointer"
+                  startContent={<PlusCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
+                >
+                  Catat Manual
+                </Button>
+              </CardBody>
+            </Card>
 
-        {/* Card 3: Sudah Diamankan di Pos */}
-        <Card className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5 p-6 flex flex-col justify-between">
-          <CardBody className="p-0 flex flex-col justify-between h-full space-y-4">
-            <div>
-              <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 dark:border-zinc-800/60 pb-3 mb-3">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-500 dark:text-amber-400">
-                  SUDAH DIAMANKAN DI POS
-                </span>
-                <Lock className="w-3.5 h-3.5 text-amber-500" />
-              </div>
-              <p className="text-xs font-bold text-slate-500 dark:text-zinc-400">Tabungan & Tagihan</p>
-              <div className="flex items-baseline gap-1.5 mt-1">
-                <span className="text-2xl sm:text-3xl font-mono font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
-                  {formatRupiah(summary?.vault_locked_cash ?? 0)}
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-2">
-                Disisihkan untuk bayar tagihan dan tabungan impianmu.
-              </p>
-              <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-zinc-800/60 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
-                <span>{vaults.length} Pos Aktif</span>
-                <span className="text-emerald-500 font-bold">H-7 Bersih</span>
-              </div>
-            </div>
+            {/* Card 3: Sudah Diamankan di Pos */}
+            <Card className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5 p-6 flex flex-col justify-between">
+              <CardBody className="p-0 flex flex-col justify-between h-full space-y-4">
+                <div>
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 dark:border-zinc-800/60 pb-3 mb-3">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-500 dark:text-amber-400">
+                      SUDAH DIAMANKAN DI POS
+                    </span>
+                    <Lock className="w-3.5 h-3.5 text-amber-500" />
+                  </div>
+                  <p className="text-xs font-bold text-slate-500 dark:text-zinc-400">Tabungan & Tagihan</p>
+                  <div className="flex items-baseline gap-1.5 mt-1">
+                    <span className="text-2xl sm:text-3xl font-mono font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
+                      {formatRupiah(summary?.vault_locked_cash ?? 0)}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-2">
+                    Disisihkan untuk bayar tagihan dan tabungan impianmu.
+                  </p>
+                  <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-zinc-800/60 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                    <span>{vaults.length} Pos Aktif</span>
+                    <span className="text-emerald-500 font-bold">H-7 Bersih</span>
+                  </div>
+                </div>
 
-            <Button
-              size="sm"
-              variant="bordered"
-              onPress={onOpenLumpSumModal}
-              className="w-full min-h-[38px] text-xs font-extrabold rounded-2xl bg-slate-100 dark:bg-zinc-900/80 text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800/80 transition-all"
-              startContent={<Layers className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
-            >
-              Bagi Uang ke Pos (Lump-Sum)
-            </Button>
-          </CardBody>
-        </Card>
-      </div>
+                <Button
+                  size="sm"
+                  variant="bordered"
+                  onPress={onOpenLumpSumModal}
+                  className="w-full min-h-[40px] text-xs font-extrabold rounded-2xl bg-slate-100 dark:bg-zinc-900/80 text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800/80 transition-all active:scale-[0.97] cursor-pointer"
+                  startContent={<Layers className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
+                >
+                  Bagi Uang ke Pos (Lump-Sum)
+                </Button>
+              </CardBody>
+            </Card>
+          </div>
+        )}
+      </motion.div>
 
       {/* IN-PLACE WHAT-IF SIMULATION DRAWER */}
       <AnimatePresence>
@@ -550,10 +607,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             data-testid="runway-simulation-panel"
             role="region"
             aria-label="Simulasi Pengeluaran Hero"
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            initial={{ opacity: 0, scaleY: 0.96, y: -8 }}
+            animate={{ opacity: 1, scaleY: 1, y: 0 }}
+            exit={{ opacity: 0, scaleY: 0.96, y: -8 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            style={{ originY: 0 }}
             className="overflow-hidden"
           >
             <Card className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-emerald-500/30 dark:border-emerald-500/20 rounded-[28px] shadow-xl p-6 sm:p-8">
@@ -775,7 +833,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     }}
                     isDisabled={simulationNominal <= 0}
                     disabled={simulationNominal <= 0}
-                    className="min-h-[38px] bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-xs px-4 rounded-xl shadow-md shadow-emerald-900/20 transition-all shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="min-h-[40px] bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white font-extrabold text-xs px-5 rounded-xl shadow-md shadow-teal-950/20 active:scale-[0.97] transition-all shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Lanjut Catat Pengeluaran <ArrowRight className="w-3.5 h-3.5 ml-1 inline" />
                   </Button>
@@ -788,7 +846,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
       {/* CONTEXTUAL SURVIVAL GUIDANCE BANNER */}
       {activeAccounts.length > 0 && survivalGuidance.tone !== 'HEALTHY' && (
-        <div
+        <motion.div
+          variants={overviewItemVariants}
           data-testid="survival-guidance-banner"
           className={`rounded-2xl p-4 border transition-all ${guidanceTheme.containerClass}`}
         >
@@ -815,7 +874,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     size="sm"
                     variant="flat"
                     onPress={onNavigateToVaults}
-                    className="min-h-[38px] text-xs font-extrabold rounded-xl bg-rose-600 text-white hover:bg-rose-700 shadow-sm"
+                    className="min-h-[38px] text-xs font-extrabold rounded-xl bg-rose-600 text-white hover:bg-rose-700 active:scale-[0.97] transition-all cursor-pointer shadow-sm"
                     endContent={<ArrowRight className="w-3.5 h-3.5" />}
                   >
                     Lihat Pos Simpanan
@@ -827,7 +886,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       variant="flat"
                       onPress={() => setIsSimulationOpen(true)}
                       startContent={<Sparkles className="w-3.5 h-3.5 text-emerald-500" />}
-                      className="min-h-[38px] text-xs font-extrabold rounded-xl bg-slate-900/10 dark:bg-white/10 hover:bg-slate-900/20 dark:hover:bg-white/20 transition-all"
+                      className="min-h-[38px] text-xs font-extrabold rounded-xl bg-slate-900/10 dark:bg-white/10 hover:bg-slate-900/20 dark:hover:bg-white/20 active:scale-[0.97] transition-all cursor-pointer"
                     >
                       Buka Simulasi Belanja
                     </Button>
@@ -835,7 +894,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       size="sm"
                       variant="light"
                       onPress={onNavigateToVaults}
-                      className="min-h-[38px] text-xs font-bold rounded-xl text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white"
+                      className="min-h-[38px] text-xs font-bold rounded-xl text-slate-700 dark:text-zinc-300 hover:text-teal-500 active:scale-[0.97] transition-all cursor-pointer"
                       endContent={<ArrowRight className="w-3.5 h-3.5" />}
                     >
                       Lihat Pos Pengeluaran
@@ -845,11 +904,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               </div>
             </div>
           </div>
-        </div>
+        </motion.div>
       )}
 
       {/* 3. TIER 2: BENTO GRID ANALITIK & TRANSAKSI TERAKHIR (SPAN 7:5) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+      <motion.div variants={overviewItemVariants} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         <div className="lg:col-span-7 w-full flex flex-col gap-6">
           <ExpenseCharts refreshTrigger={refreshTrigger} />
           <TopCategoriesCard refreshTrigger={refreshTrigger} />
@@ -863,10 +922,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             onOpenTransaction={onOpenTransaction}
           />
         </div>
-      </div>
+      </motion.div>
 
       {/* 5. TIER 4: BENTO GRID TAGIHAN & VAULTS PRIORITAS (SIMETRIS 50:50) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+      <motion.div variants={overviewItemVariants} className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
         {/* Col 1: Upcoming Bills Card */}
         <div className="w-full min-h-[340px] h-full flex flex-col">
           <UpcomingBillsCard
@@ -894,14 +953,29 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     onPress={onNavigateToVaults}
                     aria-label="Lihat Semua Vault"
                     endContent={<ArrowRight className="w-3.5 h-3.5" />}
-                    className="text-xs font-bold text-slate-500 dark:text-zinc-400 hover:text-emerald-500 bg-transparent p-1 min-h-[32px] rounded-xl"
+                    className="text-xs font-bold text-slate-500 dark:text-zinc-400 hover:text-teal-500 bg-transparent p-1 min-h-[32px] rounded-xl active:scale-[0.97] transition-all cursor-pointer"
                   >
                     Lihat Semua Vault
                   </Button>
                 </div>
               </div>
 
-              {vaults.length === 0 ? (
+              {isLoading ? (
+                <div data-testid="priority-vaults-skeleton" className="space-y-3 my-auto py-2 animate-pulse">
+                  {[1, 2, 3].map((i) => (
+                    <div
+                      key={i}
+                      className="bg-slate-50/90 dark:bg-zinc-900/60 border border-slate-200/80 dark:border-zinc-800/80 rounded-2xl p-3.5 space-y-2 h-16 flex flex-col justify-between"
+                    >
+                      <div className="flex justify-between items-center">
+                        <div className="h-3 w-28 bg-slate-200 dark:bg-zinc-800 rounded" />
+                        <div className="h-3 w-10 bg-slate-200 dark:bg-zinc-800 rounded" />
+                      </div>
+                      <div className="h-1.5 w-full bg-slate-200 dark:bg-zinc-800 rounded-full" />
+                    </div>
+                  ))}
+                </div>
+              ) : vaults.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-500 dark:text-zinc-400 font-medium my-auto">
                   Belum ada pos komitmen atau vault aktif.
                 </div>
@@ -958,7 +1032,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onPayBillVault?.(vault)}
-                                className="w-full py-1.5 px-3 rounded-xl text-[11px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition-all text-center min-h-[38px] flex items-center justify-center cursor-pointer select-none"
+                                className="w-full py-1.5 px-3 rounded-xl text-[11px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition-all text-center min-h-[38px] flex items-center justify-center cursor-pointer select-none active:scale-[0.97]"
                               >
                                 Bayar Tagihan
                               </button>
@@ -966,7 +1040,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onDepositVault?.(vault)}
-                                className="w-full py-1.5 px-3 rounded-xl text-[11px] font-extrabold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25 transition-all text-center min-h-[38px] flex items-center justify-center cursor-pointer select-none"
+                                className="w-full py-1.5 px-3 rounded-xl text-[11px] font-extrabold bg-teal-500/15 text-teal-700 dark:text-teal-400 border border-teal-500/30 hover:bg-teal-500/25 transition-all text-center min-h-[38px] flex items-center justify-center cursor-pointer select-none active:scale-[0.97]"
                               >
                                 + Nabung
                               </button>
@@ -981,7 +1055,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </CardBody>
           </Card>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

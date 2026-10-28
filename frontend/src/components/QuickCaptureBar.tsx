@@ -12,6 +12,7 @@ import {
   UtensilsCrossed,
   Fuel,
   Wifi,
+  Sparkles,
 } from 'lucide-react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { compressImage } from '../utils/imageCompression';
@@ -24,6 +25,7 @@ export interface QuickCaptureBarProps {
   onDismissToast?: () => void;
   draftText?: string;
   onDraftConsumed?: () => void;
+  onOpenChat?: (prompt?: string) => void;
 }
 
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -36,6 +38,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
   onDismissToast,
   draftText,
   onDraftConsumed,
+  onOpenChat,
 }) => {
   const [text, setText] = useState<string>('');
   const [file, setFile] = useState<File | null>(null);
@@ -378,6 +381,20 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                   ↵ Enter
                 </span>
               )}
+
+              {onOpenChat && (
+                <Button
+                  isIconOnly
+                  size="sm"
+                  variant="light"
+                  onPress={() => onOpenChat(text)}
+                  aria-label="Buka Percakapan AI Copilot"
+                  title="Buka Percakapan AI Copilot"
+                  className="p-1 min-w-[36px] min-h-[36px] text-teal-600 dark:text-emerald-400 hover:bg-emerald-500/10 bg-transparent rounded-xl flex items-center justify-center ml-0.5"
+                >
+                  <Sparkles className="w-4 h-4" />
+                </Button>
+              )}
             </div>
           </>
         )}
@@ -392,6 +409,9 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
           { label: 'Makan siang 25rb', icon: UtensilsCrossed, ariaLabel: 'Gunakan saran makan siang 25 ribu' },
           { label: 'Bensin 30rb', icon: Fuel, ariaLabel: 'Gunakan saran bensin 30 ribu' },
           { label: 'Bayar wifi 350rb', icon: Wifi, ariaLabel: 'Gunakan saran bayar wifi 350 ribu' },
+          ...(onOpenChat
+            ? [{ label: 'Tanya Copilot...', icon: Sparkles, ariaLabel: 'Buka percakapan dengan AI Copilot', isCopilot: true }]
+            : []),
         ].map((chip) => {
           const Icon = chip.icon;
           return (
@@ -400,11 +420,15 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
               type="button"
               disabled={isLoading}
               onClick={() => {
-                setText(chip.label);
-                textInputRef.current?.focus();
+                if ('isCopilot' in chip && chip.isCopilot) {
+                  onOpenChat?.();
+                } else {
+                  setText(chip.label);
+                  textInputRef.current?.focus();
+                }
               }}
               aria-label={chip.ariaLabel}
-              className="flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-xl bg-slate-100/90 dark:bg-zinc-900/70 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800/80 text-slate-700 dark:text-zinc-300 text-xs font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-xl bg-slate-100/90 dark:bg-zinc-900/70 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800/80 text-slate-700 dark:text-zinc-300 text-xs font-bold transition-all active:scale-[0.97] cursor-pointer select-none disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Icon className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
               <span>{chip.label}</span>
@@ -436,7 +460,18 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
               <p className="font-extrabold text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-0.5">
                 {toastMessage.isError ? 'Gagal Memproses' : 'Hasil Konfirmasi AI'}
               </p>
-              <p className="font-medium text-slate-800 dark:text-slate-100 whitespace-pre-line">{toastMessage.text}</p>
+              <p className="font-medium text-slate-800 dark:text-slate-100 whitespace-pre-line">
+                {toastMessage.text}
+                {onOpenChat && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenChat()}
+                    className="underline ml-1.5 hover:text-emerald-300 font-extrabold cursor-pointer"
+                  >
+                    Buka Chat →
+                  </button>
+                )}
+              </p>
             </div>
             {onDismissToast && (
               <Button

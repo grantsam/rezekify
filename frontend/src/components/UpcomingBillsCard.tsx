@@ -1,11 +1,10 @@
 import React from 'react';
 import { Card, CardBody, Chip, Button } from '@heroui/react';
-import { motion } from 'framer-motion';
 import { AlertTriangle, Calendar, ShieldCheck } from 'lucide-react';
 import { UpcomingBill, Vault } from '../types/api';
 
 interface Props {
-  bills?: UpcomingBill[];
+  bills?: (UpcomingBill | any)[];
   isLoading?: boolean;
   vaults?: Vault[];
   onDepositVault?: (vault: Vault) => void;
@@ -72,27 +71,25 @@ export const UpcomingBillsCard: React.FC<Props> = ({
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: -4 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2 }}
-      className="mb-6 select-none"
-    >
-      <Card className="bg-amber-500/10 dark:bg-amber-950/40 border-2 border-amber-500/30 rounded-[28px] text-slate-900 dark:text-amber-200 shadow-xl shadow-amber-500/5 relative overflow-hidden text-left">
+    <div className="mb-6 select-none">
+      <Card
+        data-testid="upcoming-bills-banner"
+        className="bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300 dark:bg-amber-950/40 border-2 rounded-[28px] shadow-xl shadow-amber-500/5 relative overflow-hidden text-left"
+      >
         <CardBody className="p-5 sm:p-6">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 sm:gap-4 mb-4">
             <div className="flex items-center gap-2">
-              <div className="p-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 shrink-0">
+              <div className="p-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-400 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
-              <h3 className="font-extrabold text-amber-700 dark:text-amber-300 text-xs sm:text-sm uppercase tracking-wide">
+              <h3 className="font-extrabold text-amber-800 dark:text-amber-300 text-xs sm:text-sm uppercase tracking-wide">
                 Pengingat Tagihan & Komitmen Mendesak (H-7)
               </h3>
             </div>
             <Chip
               size="sm"
               variant="flat"
-              className="border border-amber-500/30 bg-amber-500/15 text-amber-700 dark:text-amber-300 font-extrabold"
+              className="border border-amber-500/30 bg-amber-500/15 text-amber-800 dark:text-amber-300 font-extrabold"
             >
               {urgentBills.length} tagihan butuh perhatian
             </Chip>
@@ -100,10 +97,14 @@ export const UpcomingBillsCard: React.FC<Props> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {urgentBills.map((bill) => {
-              const shortage = bill.target_amount - bill.allocated_amount;
+              const allocated = bill.allocated_amount ?? bill.current_balance ?? 0;
+              const shortage = bill.target_amount - allocated;
               const isUrgent = bill.days_until_due <= 3;
-              // ponytail: Name-based bill-to-vault matching. Upgrade to bill.vault_id reference when backend model adds foreign key.
-              const matchingVault = vaults?.find((v) => v.name.toLowerCase() === bill.name.toLowerCase());
+              const targetDate = bill.target_date ?? bill.due_date;
+              // Match by vault_id first, fallback to name
+              const matchingVault = vaults?.find(
+                (v) => (bill.vault_id && v.id === bill.vault_id) || v.name.toLowerCase() === bill.name.toLowerCase()
+              );
               return (
                 <div
                   key={bill.name}
@@ -120,21 +121,21 @@ export const UpcomingBillsCard: React.FC<Props> = ({
                           H-{bill.days_until_due}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-extrabold px-2 py-0.5 rounded-lg shrink-0">
+                        <span className="inline-flex items-center bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 text-[10px] font-extrabold px-2 py-0.5 rounded-lg shrink-0">
                           H-{bill.days_until_due}
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-slate-500 dark:text-amber-200/80 font-medium flex items-center gap-1 mt-1">
                       <Calendar className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      Jatuh tempo: <strong className={isUrgent ? 'text-rose-600 dark:text-rose-400 font-extrabold' : 'font-extrabold text-slate-700 dark:text-slate-200'}>{bill.days_until_due} hari lagi</strong> ({bill.target_date})
+                      Jatuh tempo: <strong className={isUrgent ? 'text-rose-600 dark:text-rose-400 font-extrabold' : 'font-extrabold text-slate-700 dark:text-slate-200'}>{bill.days_until_due} hari lagi</strong>{targetDate ? ` (${targetDate})` : ''}
                     </p>
                   </div>
 
                   <div className="text-right whitespace-nowrap shrink-0">
                     <span
                       className={`text-xs block font-extrabold font-mono tabular-nums ${
-                        shortage > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
+                        shortage > 0 ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'
                       }`}
                     >
                       {shortage > 0
@@ -151,7 +152,7 @@ export const UpcomingBillsCard: React.FC<Props> = ({
                           variant="flat"
                           onPress={() => onDepositVault(matchingVault)}
                           aria-label={`Nabung ke ${bill.name}`}
-                          className="text-[11px] font-bold h-7 px-2.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 min-h-[30px]"
+                          className="text-[11px] font-bold h-7 px-2.5 rounded-lg bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-400 min-h-[30px] active:scale-[0.97] transition-all cursor-pointer"
                         >
                           + Alokasi
                         </Button>
@@ -162,7 +163,7 @@ export const UpcomingBillsCard: React.FC<Props> = ({
                           variant="solid"
                           onPress={() => onPayBillVault(matchingVault)}
                           aria-label={`Bayar tagihan ${bill.name}`}
-                          className="text-[11px] font-extrabold h-7 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white min-h-[30px] shadow-xs"
+                          className="text-[11px] font-extrabold h-7 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white min-h-[30px] shadow-xs active:scale-[0.97] transition-all cursor-pointer"
                         >
                           Bayar
                         </Button>
@@ -175,6 +176,6 @@ export const UpcomingBillsCard: React.FC<Props> = ({
           </div>
         </CardBody>
       </Card>
-    </motion.div>
+    </div>
   );
 };

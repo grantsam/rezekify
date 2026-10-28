@@ -265,7 +265,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
             }}
           >
             <ModalHeader id={titleId}>
-              <div className="flex items-center justify-between w-full pr-6">
+              <div className="flex items-center justify-between w-full">
                 <div>
                   <h3 id={titleId} className="font-extrabold text-base sm:text-lg flex items-center gap-2 text-slate-900 dark:text-white">
                     {isEdit ? (
@@ -289,15 +289,6 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                     </p>
                   )}
                 </div>
-                <Button
-                  variant="light"
-                  isIconOnly
-                  onPress={onClose}
-                  aria-label="Tutup modal"
-                  className="sr-only"
-                >
-                  Tutup modal
-                </Button>
               </div>
             </ModalHeader>
 
@@ -316,10 +307,10 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                       role="radio"
                       aria-checked={type === t}
                       onPress={() => setType(t)}
-                      className={`min-h-[38px] flex items-center justify-center py-2 rounded-xl font-extrabold transition-all ${
+                      className={`min-h-[38px] flex items-center justify-center py-2 rounded-xl font-extrabold transition-all active:scale-[0.97] cursor-pointer ${
                         type === t
-                          ? 'bg-gradient-to-r from-[#0F766E] to-[#10B981] text-white shadow-md shadow-emerald-900/20'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-emerald-500 bg-transparent'
+                          ? 'bg-teal-600 text-white shadow-md shadow-teal-950/20'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-teal-500 bg-transparent'
                       }`}
                     >
                       {t === 'EXPENSE' ? 'Pengeluaran' : t === 'INCOME' ? 'Pemasukan' : 'Transfer'}
@@ -642,7 +633,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                 type="submit"
                 isLoading={isSubmitting}
                 isDisabled={isSubmitting || !amount}
-                className="bg-gradient-to-r from-[#0F766E] to-[#10B981] hover:from-[#0F766E]/90 hover:to-[#10B981]/90 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-lg shadow-emerald-900/25 px-5 min-h-[40px] flex items-center gap-2"
+                className="bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-lg shadow-teal-950/25 px-5 min-h-[40px] flex items-center gap-2 active:scale-[0.97] transition-all cursor-pointer"
               >
                 {isSubmitting ? (
                   <>

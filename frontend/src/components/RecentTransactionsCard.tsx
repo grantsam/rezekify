@@ -140,7 +140,7 @@ export const RecentTransactionsCard: React.FC<RecentTransactionsCardProps> = ({
                   aria-label={`Buka detail transaksi ${tx.description || 'tanpa keterangan'}`}
                   className={`w-full py-3 flex items-center justify-between gap-3 first:pt-0 last:pb-0 text-left transition-colors ${
                     onOpenTransaction
-                      ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-zinc-900/50 rounded-xl px-2 -mx-2'
+                      ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-zinc-900/50 rounded-xl px-2 -mx-2 active:scale-[0.99] transition-all select-none'
                       : 'cursor-default'
                   }`}
                 >
