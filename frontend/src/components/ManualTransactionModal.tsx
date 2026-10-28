@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { PlusCircle, Loader2, Save, Calendar, Tag, CreditCard, FileText, Lock } from 'lucide-react';
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Button, Select, SelectItem } from '@heroui/react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Account, Category, Transaction, TransactionCreateRequest, TransactionUpdateRequest, Vault } from '../types/api';
 import { apiFetch, updateTransaction } from '../services/apiClient';
 import { formatRupiah } from '../utils/formatters';
@@ -251,7 +252,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
       backdrop="blur"
       motionProps={MODAL_MOTION_PROPS}
       classNames={{
-        base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white rounded-[28px] shadow-2xl shadow-black/10 max-w-lg text-left select-none',
+        base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white rounded-[28px] shadow-2xl shadow-black/10 w-full max-w-lg text-left select-none',
         backdrop: 'bg-black/60 backdrop-blur-md',
         closeButton: 'hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl',
       }}
@@ -301,21 +302,31 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
               )}
 
               <div className="space-y-4">
-                <div className="grid grid-cols-3 gap-2 bg-slate-100 dark:bg-zinc-900/60 p-1.5 rounded-2xl border border-slate-200 dark:border-zinc-800/80 text-xs" role="radiogroup" aria-label="Tipe Transaksi">
+                <div className="relative flex bg-slate-100 dark:bg-zinc-900/60 p-1.5 rounded-2xl border border-slate-200 dark:border-zinc-800/80 text-xs select-none overflow-hidden" role="radiogroup" aria-label="Tipe Transaksi">
+                  <motion.div
+                    className="absolute top-1.5 bottom-1.5 rounded-xl bg-teal-600 shadow-md shadow-teal-950/20 pointer-events-none"
+                    initial={false}
+                    animate={{
+                      left: type === 'EXPENSE' ? '6px' : type === 'INCOME' ? 'calc(33.333% + 2px)' : 'calc(66.666% - 2px)',
+                      width: 'calc(33.333% - 4px)',
+                    }}
+                    transition={{ type: 'spring', stiffness: 500, damping: 38 }}
+                  />
                   {(['EXPENSE', 'INCOME', 'TRANSFER'] as const).map((t) => (
-                    <Button
+                    <button
                       key={t}
+                      type="button"
                       role="radio"
                       aria-checked={type === t}
-                      onPress={() => setType(t)}
-                      className={`min-h-[38px] flex items-center justify-center py-2 rounded-xl font-extrabold transition-all active:scale-[0.97] cursor-pointer ${
+                      onClick={() => setType(t)}
+                      className={`relative z-10 min-h-[38px] flex-1 flex items-center justify-center py-2 rounded-xl font-extrabold transition-colors duration-200 cursor-pointer ${
                         type === t
-                          ? 'bg-teal-600 text-white shadow-md shadow-teal-950/20'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-teal-500 bg-transparent'
+                          ? 'text-white'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-teal-500'
                       }`}
                     >
                       {t === 'EXPENSE' ? 'Pengeluaran' : t === 'INCOME' ? 'Pemasukan' : 'Transfer'}
-                    </Button>
+                    </button>
                   ))}
                 </div>
 
@@ -355,11 +366,20 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                   />
                 </div>
 
-                {type !== 'TRANSFER' ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor="account-select" className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
-                        <CreditCard className="w-3.5 h-3.5 text-emerald-500" />
+                <AnimatePresence mode="wait" initial={false}>
+                  {type !== 'TRANSFER' ? (
+                    <motion.div
+                      key="standard-fields"
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -8 }}
+                      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                      className="space-y-4"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label htmlFor="account-select" className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
+                            <CreditCard className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                         <span>Pilih Akun <span className="sr-only">Rekening / Akun</span>*</span>
                       </label>
                       <Select
@@ -455,8 +475,16 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                       </Select>
                     </div>
                   </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                </motion.div>
+              ) : (
+                  <motion.div
+                    key="transfer-fields"
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                  >
                     <div>
                       <label htmlFor="from-account-select" className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">
                         Dari Rekening Asal <span className="sr-only">Dari Akun</span>*
@@ -547,62 +575,74 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                         ]}
                       </Select>
                     </div>
-                  </div>
+                  </motion.div>
                 )}
+              </AnimatePresence>
 
+              <AnimatePresence initial={false}>
                 {type === 'EXPENSE' && fixedBillVaults.length > 0 && (
-                  <div>
-                    <label
-                      htmlFor="vault-select"
-                      className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5 flex items-center gap-1.5"
-                    >
-                      <Lock className="w-3.5 h-3.5 text-violet-500" />
-                      <span>Hubungkan ke Pos Tagihan (Opsional)</span>
-                    </label>
-                    <Select
-                      id="vault-select"
-                      name="vault_id"
-                      role="combobox"
-                      aria-label="Hubungkan ke Pos Tagihan (Opsional)"
-                      selectedKeys={selectedVaultId ? [selectedVaultId] : ['none']}
-                      onSelectionChange={(keys) => {
-                        const selected = Array.from(keys)[0] as string;
-                        handleVaultChange(selected === 'none' ? '' : (selected || ''));
-                      }}
-                      onChange={(e) => {
-                        handleVaultChange(e.target.value === 'none' ? '' : (e.target.value || ''));
-                      }}
-                      disallowEmptySelection
-                      placeholder="-- Tidak dihubungkan --"
-                      className="w-full"
-                      classNames={{
-                        trigger:
-                          'bg-slate-50 dark:bg-[#0c0c0e] border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-white text-xs font-bold rounded-2xl min-h-[40px]',
-                        popoverContent:
-                          'bg-white dark:bg-[#141417] border border-slate-200 dark:border-zinc-800/80 text-slate-900 dark:text-white',
-                        value: 'text-slate-900 dark:text-white text-xs font-bold',
-                      }}
-                    >
-                      {[
-                        <SelectItem key="none" textValue="Tidak dihubungkan" className="text-slate-400 font-medium">
-                          -- Tidak dihubungkan --
-                        </SelectItem>,
-                        ...fixedBillVaults.map((vault) => {
-                          const label = `${vault.name} (Target: ${formatRupiah(vault.target_amount)} - Tempo: ${vault.target_date || '-'})`;
-                          return (
-                            <SelectItem
-                              key={vault.id}
-                              textValue={label}
-                              className="text-slate-700 dark:text-slate-200 hover:bg-zinc-800/50 font-medium"
-                            >
-                              {label}
-                            </SelectItem>
-                          );
-                        }),
-                      ]}
-                    </Select>
-                  </div>
+                  <motion.div
+                    key="vault-select-wrapper"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                    className="overflow-hidden"
+                  >
+                    <div>
+                      <label
+                        htmlFor="vault-select"
+                        className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5 flex items-center gap-1.5"
+                      >
+                        <Lock className="w-3.5 h-3.5 text-violet-500" />
+                        <span>Hubungkan ke Pos Tagihan (Opsional)</span>
+                      </label>
+                      <Select
+                        id="vault-select"
+                        name="vault_id"
+                        role="combobox"
+                        aria-label="Hubungkan ke Pos Tagihan (Opsional)"
+                        selectedKeys={selectedVaultId ? [selectedVaultId] : ['none']}
+                        onSelectionChange={(keys) => {
+                          const selected = Array.from(keys)[0] as string;
+                          handleVaultChange(selected === 'none' ? '' : (selected || ''));
+                        }}
+                        onChange={(e) => {
+                          handleVaultChange(e.target.value === 'none' ? '' : (e.target.value || ''));
+                        }}
+                        disallowEmptySelection
+                        placeholder="-- Tidak dihubungkan --"
+                        className="w-full"
+                        classNames={{
+                          trigger:
+                            'bg-slate-50 dark:bg-[#0c0c0e] border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-white text-xs font-bold rounded-2xl min-h-[40px]',
+                          popoverContent:
+                            'bg-white dark:bg-[#141417] border border-slate-200 dark:border-zinc-800/80 text-slate-900 dark:text-white',
+                          value: 'text-slate-900 dark:text-white text-xs font-bold',
+                        }}
+                      >
+                        {[
+                          <SelectItem key="none" textValue="Tidak dihubungkan" className="text-slate-400 font-medium">
+                            -- Tidak dihubungkan --
+                          </SelectItem>,
+                          ...fixedBillVaults.map((vault) => {
+                            const label = `${vault.name} (Target: ${formatRupiah(vault.target_amount)} - Tempo: ${vault.target_date || '-'})`;
+                            return (
+                              <SelectItem
+                                key={vault.id}
+                                textValue={label}
+                                className="text-slate-700 dark:text-slate-200 hover:bg-zinc-800/50 font-medium"
+                              >
+                                {label}
+                              </SelectItem>
+                            );
+                          }),
+                        ]}
+                      </Select>
+                    </div>
+                  </motion.div>
                 )}
+              </AnimatePresence>
 
                 <div>
                   <label htmlFor="date-input" className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">

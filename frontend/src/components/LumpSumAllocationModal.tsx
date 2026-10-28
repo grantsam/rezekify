@@ -6,6 +6,8 @@ import {
   ModalBody,
   ModalFooter,
   Button,
+  Select,
+  SelectItem,
 } from '@heroui/react';
 import {
   Sparkles,
@@ -426,21 +428,47 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
                     <Wallet className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                     <span>Rekening Sumber</span>
                   </label>
-                  <select
+                  <Select
                     id="source-account-select"
-                    value={selectedAccountId}
-                    onChange={(e) => setSelectedAccountId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-zinc-900/90 border border-slate-200/80 dark:border-zinc-800 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50 min-h-[44px] transition-all cursor-pointer"
+                    name="source_account_id"
+                    role="combobox"
+                    aria-label="Rekening Sumber"
+                    placeholder="Pilih rekening sumber (opsional)"
+                    selectedKeys={selectedAccountId ? [selectedAccountId] : ['none']}
+                    onSelectionChange={(keys) => {
+                      const selected = Array.from(keys)[0] as string;
+                      setSelectedAccountId(selected === 'none' ? '' : (selected || ''));
+                    }}
+                    onChange={(e) => {
+                      setSelectedAccountId(e.target.value === 'none' ? '' : (e.target.value || ''));
+                    }}
+                    disallowEmptySelection
+                    className="w-full"
+                    classNames={{
+                      trigger:
+                        'bg-slate-50 dark:bg-zinc-900/90 border border-slate-200/80 dark:border-zinc-800 text-slate-900 dark:text-white text-xs font-semibold rounded-2xl min-h-[44px]',
+                      popoverContent:
+                        'bg-white dark:bg-[#141417] border border-slate-200 dark:border-zinc-800/80 text-slate-900 dark:text-white',
+                      value: 'text-slate-900 dark:text-white text-xs font-semibold',
+                    }}
                   >
-                    <option value="">Pilih rekening sumber (opsional)</option>
-                    {accounts
-                      .filter((a) => a.is_active)
-                      .map((acc) => (
-                        <option key={acc.id} value={acc.id}>
-                          {acc.name} — {formatRupiah(acc.current_balance)}
-                        </option>
-                      ))}
-                  </select>
+                    {[
+                      <SelectItem key="none" textValue="Pilih rekening sumber (opsional)" className="text-slate-400 font-medium">
+                        Pilih rekening sumber (opsional)
+                      </SelectItem>,
+                      ...accounts
+                        .filter((a) => a.is_active)
+                        .map((acc) => (
+                          <SelectItem
+                            key={acc.id}
+                            textValue={`${acc.name} — ${formatRupiah(acc.current_balance)}`}
+                            className="text-slate-700 dark:text-slate-200 hover:bg-zinc-800/50 font-medium"
+                          >
+                            {acc.name} — {formatRupiah(acc.current_balance)}
+                          </SelectItem>
+                        )),
+                    ]}
+                  </Select>
                 </div>
               </div>
 

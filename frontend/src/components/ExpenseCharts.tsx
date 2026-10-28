@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Button, Card, CardBody } from '@heroui/react';
+import { Card, CardBody } from '@heroui/react';
+import { motion } from 'framer-motion';
 import { BarChart3, AlertCircle, CheckCircle2, AlertTriangle, TrendingUp, TrendingDown, Target, ArrowDownUp } from 'lucide-react';
 import { apiFetch } from '../services/apiClient';
 import { formatRupiah } from '../utils/formatters';
@@ -151,51 +152,57 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
               <div
                 role="tablist"
                 aria-label="Pilih rentang waktu analitik"
-                className="flex items-center bg-slate-100 dark:bg-zinc-900/60 p-1 rounded-2xl text-xs border border-slate-200/80 dark:border-zinc-800/80 shrink-0 gap-1 overflow-x-auto"
+                className="relative flex items-center bg-slate-100 dark:bg-zinc-900/60 p-1 rounded-2xl text-xs border border-slate-200/80 dark:border-zinc-800/80 shrink-0 select-none overflow-hidden"
               >
-                <Button
-                  size="sm"
-                  variant="light"
+                <motion.div
+                  className="absolute top-1 bottom-1 rounded-xl bg-teal-600 shadow-md shadow-teal-950/20 pointer-events-none"
+                  initial={false}
+                  animate={{
+                    left: period === 'daily' ? '4px' : period === 'monthly' ? 'calc(33.333% + 1px)' : 'calc(66.666% - 2px)',
+                    width: 'calc(33.333% - 3px)',
+                  }}
+                  transition={{ type: 'spring', stiffness: 500, damping: 38 }}
+                />
+                <button
+                  type="button"
                   role="tab"
                   aria-selected={period === 'daily'}
-                  onPress={() => handlePeriodChange('daily')}
-                  className={`min-h-[36px] px-3 py-1 rounded-xl font-extrabold transition-all text-xs ${
+                  onClick={() => handlePeriodChange('daily')}
+                  className={`relative z-10 min-h-[36px] px-3.5 py-1.5 rounded-xl font-extrabold transition-colors duration-200 text-xs flex-1 text-center cursor-pointer ${
                     period === 'daily'
-                      ? 'bg-teal-600 text-white shadow-md shadow-teal-950/20'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-teal-500 bg-transparent'
+                      ? 'text-white'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-teal-500'
                   }`}
                 >
                   Harian
-                </Button>
-                <Button
-                  size="sm"
-                  variant="light"
+                </button>
+                <button
+                  type="button"
                   role="tab"
                   aria-selected={period === 'monthly'}
-                  onPress={() => handlePeriodChange('monthly')}
-                  className={`min-h-[36px] px-3 py-1 rounded-xl font-extrabold transition-all text-xs ${
+                  onClick={() => handlePeriodChange('monthly')}
+                  className={`relative z-10 min-h-[36px] px-3.5 py-1.5 rounded-xl font-extrabold transition-colors duration-200 text-xs flex-1 text-center cursor-pointer ${
                     period === 'monthly'
-                      ? 'bg-teal-600 text-white shadow-md shadow-teal-950/20'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-teal-500 bg-transparent'
+                      ? 'text-white'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-teal-500'
                   }`}
                 >
                   Bulanan
-                </Button>
-                <Button
-                  size="sm"
+                </button>
+                <button
+                  type="button"
                   role="tab"
                   aria-selected={period === 'cashflow'}
-                  variant="light"
-                  onPress={() => handlePeriodChange('cashflow')}
-                  className={`min-h-[36px] px-3 py-1 text-xs font-extrabold rounded-xl transition-all ${
+                  onClick={() => handlePeriodChange('cashflow')}
+                  className={`relative z-10 min-h-[36px] px-3.5 py-1.5 text-xs font-extrabold rounded-xl transition-colors duration-200 flex-1 text-center flex items-center justify-center gap-1 cursor-pointer ${
                     period === 'cashflow'
-                      ? 'bg-teal-600 text-white shadow-md shadow-teal-950/20'
-                      : 'text-slate-500 dark:text-zinc-400 hover:text-teal-500 bg-transparent'
+                      ? 'text-white'
+                      : 'text-slate-500 dark:text-zinc-400 hover:text-teal-500'
                   }`}
-                  startContent={<ArrowDownUp className="w-3 h-3 shrink-0" />}
                 >
-                  Arus Kas
-                </Button>
+                  <ArrowDownUp className="w-3 h-3 shrink-0" />
+                  <span>Arus Kas</span>
+                </button>
               </div>
             </div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-h-[28px]">
