@@ -10,7 +10,6 @@ import {
   ShoppingBag,
   RotateCcw,
 } from 'lucide-react';
-import { motion, useMotionValue, useTransform, useSpring } from 'framer-motion';
 import { formatRupiah } from '../../utils/formatters';
 
 const BASELINE_LIQUID = 810000;
@@ -34,34 +33,13 @@ export default function HeroSection() {
       ? baselineRunway
       : Math.max(0, Math.floor((BASELINE_LIQUID - simulatedExpense) / DAYS_REMAINING));
 
-  const mouseX = useMotionValue(0);
-  const mouseY = useMotionValue(0);
-
-  const springConfig = { stiffness: 150, damping: 20 };
-  const rotateX = useSpring(useTransform(mouseY, [-0.5, 0.5], ['3deg', '-3deg']), springConfig);
-  const rotateY = useSpring(useTransform(mouseX, [-0.5, 0.5], ['-3deg', '3deg']), springConfig);
-
-  const handleMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
-    const x = (event.clientX - rect.left) / rect.width - 0.5;
-    const y = (event.clientY - rect.top) / rect.height - 0.5;
-    mouseX.set(x);
-    mouseY.set(y);
-  };
-
-  const handleMouseLeave = () => {
-    mouseX.set(0);
-    mouseY.set(0);
-  };
-
   return (
     <section
      id="beranda"
      className="relative pt-32 sm:pt-36 lg:pt-40 pb-16 lg:pb-24 overflow-hidden select-none"
     >
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-radial from-emerald-500/20 via-teal-600/10 to-transparent rounded-full blur-[130px] pointer-events-none -z-10" />
-      <div className="absolute top-1/3 right-[5%] w-[500px] h-[500px] bg-gradient-to-br from-emerald-500/20 to-emerald-400/10 rounded-full blur-[110px] pointer-events-none -z-10 animate-pulse duration-[6000ms]" />
+      <div className="hidden sm:block absolute top-1/3 right-0 -mr-20 w-[500px] h-[500px] bg-gradient-to-br from-emerald-500/20 to-emerald-400/10 rounded-full blur-[110px] pointer-events-none -z-10" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-8 items-center">
@@ -97,7 +75,7 @@ export default function HeroSection() {
             <div className="flex flex-wrap items-center gap-4 pt-1">
               <button
                 onClick={() => navigate('/register')}
-                className="px-8 py-3.5 rounded-full text-sm font-bold text-white bg-gradient-to-r from-teal-600 to-emerald-500 shadow-lg shadow-emerald-500/25 hover:shadow-xl hover:shadow-emerald-500/40 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-300 flex items-center gap-2 group"
+                className="px-8 py-3.5 rounded-full text-sm font-bold text-white bg-teal-600 hover:bg-teal-500 active:bg-teal-700 shadow-lg shadow-teal-950/30 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-300 flex items-center gap-2 group"
               >
                 Mulai Sekarang
                 <svg
@@ -163,12 +141,7 @@ export default function HeroSection() {
 
           <div className="lg:col-span-6 relative flex justify-center lg:justify-end items-center py-6 lg:py-0 px-4 sm:px-6 [perspective:1000px]">
 
-            <motion.div
-              onMouseMove={handleMouseMove}
-              onMouseLeave={handleMouseLeave}
-              style={{ rotateX, rotateY, transformStyle: 'preserve-3d' }}
-              className="relative w-full max-w-md lg:max-w-lg space-y-4 my-4"
-            >
+            <div className="relative w-full max-w-md lg:max-w-lg space-y-4 my-4">
 
               <div className="absolute -top-8 left-0 text-amber-400 animate-pulse duration-[1000ms] pointer-events-none z-30">
                 <svg className="w-6 h-6" viewBox="0 0 24 24" fill="currentColor">
@@ -217,11 +190,7 @@ export default function HeroSection() {
               {/* Live Telemetry Card with Animated Perimeter Border Beam */}
               <div className="relative rounded-3xl p-[1px] overflow-hidden shadow-2xl transition-all duration-500">
                 {/* Subtle glowing perimeter border beam */}
-                <motion.div
-                  className="absolute -inset-[100%] bg-[conic-gradient(from_0deg,transparent_0_300deg,#10b981_340deg,transparent_360deg)] opacity-60 dark:opacity-80 pointer-events-none"
-                  animate={{ rotate: 360 }}
-                  transition={{ repeat: Infinity, duration: 8, ease: "linear" }}
-                />
+                <div className="absolute -inset-[100%] bg-[conic-gradient(from_0deg,transparent_0_300deg,#10b981_340deg,transparent_360deg)] opacity-60 dark:opacity-80 pointer-events-none animate-[spin_8s_linear_infinite]" />
 
                 <div className="relative w-full bg-white/90 dark:bg-[#141417]/95 backdrop-blur-xl rounded-[23px] p-6 border border-white/60 dark:border-zinc-800/80">
                   <div className="flex items-center justify-between border-b border-slate-200/50 dark:border-zinc-800/80 pb-3.5 mb-4">
@@ -331,13 +300,10 @@ export default function HeroSection() {
                   {/* 5 Rising Chart Bars */}
                   <div className="mt-4 pt-3.5 border-t border-slate-200/50 dark:border-zinc-800/80 flex items-end justify-between gap-2.5 h-16 px-2">
                     {CHART_BARS.map((bar, idx) => (
-                      <motion.div
+                      <div
                         key={idx}
-                        className={`w-full rounded-t-md ${bar.bg}`}
-                        initial={{ height: '0%' }}
-                        whileInView={{ height: bar.targetHeight }}
-                        transition={{ duration: 0.6, delay: idx * 0.08, ease: [0.16, 1, 0.3, 1] }}
-                        viewport={{ once: true }}
+                        className={"w-full rounded-t-md transition-all duration-700 ease-out " + bar.bg}
+                        style={{ height: bar.targetHeight }}
                       />
                     ))}
                   </div>
@@ -354,7 +320,7 @@ export default function HeroSection() {
                 </div>
               </div>
 
-            </motion.div>
+            </div>
 
           </div>
 

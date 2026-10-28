@@ -1,15 +1,9 @@
 import { useState } from 'react';
 import { Zap, ShieldCheck, TrendingUp, Target, Clock } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useCountUp } from '../../hooks/useCountUp';
 
 export default function BenefitsSection() {
   const [activeTab, setActiveTab] = useState(0);
-
-  const countHemat = useCountUp(85, { suffix: '%' });
-  const countKontrol = useCountUp(100, { suffix: '%' });
-  const countKeputusan = useCountUp(3.5, { decimals: 1, suffix: 'x' });
-  const countTujuan = useCountUp(2, { suffix: 'x Lipat' });
 
   const benefits = [
     {
@@ -17,10 +11,10 @@ export default function BenefitsSection() {
       number: '01',
       title: 'Hemat Waktu',
       shortDesc: 'Pencatatan otomatis & terstruktur dalam hitungan detik.',
-      fullDesc: 'Tidak perlu lagi mencatat transaksi manual satu per satu. Teknologi AI OCR akan memproses foto struk belanja dan memindahkan data transaksi secara otomatis.',
-      highlightVal: countHemat.count,
-      highlightRef: countHemat.ref,
-      highlightLabel: 'Waktu Pencatatan Terhemat',
+      fullDesc: 'Tidak perlu lagi mencatat transaksi manual satu per satu. Teknologi AI OCR memproses foto struk belanja, audio voice note, dan teks santai secara instan.',
+      highlightVal: 'Instan',
+      highlightRef: null,
+      highlightLabel: 'Input Multimodal (Teks, Foto, Suara)',
       metricIcon: <Zap className="w-6 h-6 text-white" />,
       icon: <Clock className="w-5 h-5" />,
     },
@@ -29,10 +23,10 @@ export default function BenefitsSection() {
       number: '02',
       title: 'Kontrol Penuh',
       shortDesc: 'Atur keuangan sesuai tujuan dan batasan anggaranmu.',
-      fullDesc: 'Kuasai alur pengeluaran dengan batasan budget bulanan yang fleksibel serta notifikasi peringatan otomatis sebelum anggaran kamu membengkak.',
-      highlightVal: countKontrol.count,
-      highlightRef: countKontrol.ref,
-      highlightLabel: 'Transparansi Cashflow',
+      fullDesc: 'Kuasai alur pengeluaran dengan batasan anggaran bulanan serta pemisahan kas bebas pakai dari pos komitmen rutin secara deterministik.',
+      highlightVal: '100%',
+      highlightRef: null,
+      highlightLabel: 'Akurasi Rumus Deterministik',
       metricIcon: <ShieldCheck className="w-6 h-6 text-white" />,
       icon: <ShieldCheck className="w-5 h-5" />,
     },
@@ -41,10 +35,10 @@ export default function BenefitsSection() {
       number: '03',
       title: 'Keputusan Lebih Baik',
       shortDesc: 'Berdasarkan data histori & insight AI yang akurat.',
-      fullDesc: 'Ambil langkah finansial yang bijak berdasarkan analisa kebiasaan belanja dan proyeksi rasio kecukupan tabungan dari asisten kecerdasan buatan.',
-      highlightVal: countKeputusan.count,
-      highlightRef: countKeputusan.ref,
-      highlightLabel: 'Keputusan Lebih Terarah',
+      fullDesc: 'Ambil langkah finansial bijak dengan simulasi belanja in-cockpit untuk mengetahui dampak pembelian terhadap sisa jatah harian sebelum uang dikeluarkan.',
+      highlightVal: 'Harian',
+      highlightRef: null,
+      highlightLabel: 'Simulasi Safe Runway Dinamis',
       metricIcon: <TrendingUp className="w-6 h-6 text-white" />,
       icon: <TrendingUp className="w-5 h-5" />,
     },
@@ -53,10 +47,10 @@ export default function BenefitsSection() {
       number: '04',
       title: 'Raih Tujuan Finansial',
       shortDesc: 'Wujudkan tabungan, investasi, dan mimpi masa depan.',
-      fullDesc: 'Capai target impian seperti liburan, pembelian kendaraan, hingga dana darurat dengan tracker progress tabungan interaktif yang konsisten.',
-      highlightVal: countTujuan.count,
-      highlightRef: countTujuan.ref,
-      highlightLabel: 'Target Finansial Lebih Cepat',
+      fullDesc: 'Amankan dana darurat dan pos tabungan masa depan dengan fitur kunci gembok pos yang mencegah penggunaan kas secara tidak sengaja.',
+      highlightVal: 'Terkunci',
+      highlightRef: null,
+      highlightLabel: 'Proteksi Dana Komitmen & Pos',
       metricIcon: <Target className="w-6 h-6 text-white" />,
       icon: <Target className="w-5 h-5" />,
     },
@@ -186,29 +180,29 @@ export default function BenefitsSection() {
                   </div>
                 </div>
 
-                <div className="mt-6 pt-4 p-4 rounded-2xl bg-emerald-500/10 dark:bg-zinc-900/60 backdrop-blur-xl border border-white/40 dark:border-zinc-800/80 space-y-3 relative z-10">
+                <div className="mt-6 pt-4 p-4 rounded-2xl bg-teal-500/10 dark:bg-zinc-900/60 backdrop-blur-xl border border-slate-200/80 dark:border-zinc-800/80 space-y-3 relative z-10">
                   <div className="flex justify-between items-center text-xs font-bold text-slate-800 dark:text-slate-200">
-                    <span>Proyeksi Dampak Keuangan</span>
-                    <span className="text-emerald-400">Terverifikasi AI</span>
+                    <span>Mekanisme Mesin Finansial</span>
+                    <span className="text-teal-600 dark:text-teal-400 font-extrabold text-[10px] uppercase tracking-wider bg-teal-500/15 border border-teal-500/30 px-2 py-0.5 rounded-md">Deterministic Core</span>
                   </div>
 
                   <div className="space-y-2">
                     <div className="flex justify-between text-xs text-slate-600 dark:text-slate-300 font-medium">
-                      <span>Efisiensi Pengelolaan</span>
-                      <span className="font-bold text-emerald-400">+38%</span>
+                      <span>Pemisahan Kas Bebas vs Pos Tagihan</span>
+                      <span className="font-bold text-teal-600 dark:text-teal-400">Terproteksi</span>
                     </div>
                     <div className="w-full h-2 bg-slate-900/10 dark:bg-slate-700/60 rounded-full overflow-hidden">
-                      <div className="h-full bg-gradient-to-r from-teal-600 to-emerald-500 rounded-full w-[82%] transition-all duration-700" />
+                      <div className="h-full bg-gradient-to-r from-teal-700 to-teal-500 rounded-full w-full" />
                     </div>
                   </div>
 
                   <div className="space-y-2">
                     <div className="flex justify-between text-xs text-slate-600 dark:text-slate-300 font-medium">
-                      <span>Konsistensi Tabungan</span>
-                      <span className="font-bold text-emerald-400">94%</span>
+                      <span>Deteksi Dini Komitmen &amp; Tagihan H-7</span>
+                      <span className="font-bold text-teal-600 dark:text-teal-400">Proaktif</span>
                     </div>
                     <div className="w-full h-2 bg-slate-900/10 dark:bg-slate-700/60 rounded-full overflow-hidden">
-                      <div className="h-full bg-gradient-to-r from-emerald-500 to-emerald-400 rounded-full w-[94%] transition-all duration-700" />
+                      <div className="h-full bg-gradient-to-r from-teal-700 to-teal-500 rounded-full w-full" />
                     </div>
                   </div>
                 </div>

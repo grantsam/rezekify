@@ -142,8 +142,8 @@ export default function FeaturesSection() {
                       <p className="text-[10px] text-slate-500 dark:text-zinc-400">Mengekstrak Struk Belanja...</p>
                     </div>
                   </div>
-                  <span className="text-[10px] font-bold text-[#10B981] bg-[#10B981]/15 px-2 py-0.5 rounded-full">
-                    99.8%
+                  <span className="text-[10px] font-bold text-teal-700 dark:text-teal-300 bg-teal-500/15 border border-teal-500/30 px-2.5 py-0.5 rounded-full">
+                    Otomatis
                   </span>
                 </div>
 

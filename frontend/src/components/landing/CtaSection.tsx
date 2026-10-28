@@ -38,7 +38,7 @@ export default function CtaSection() {
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.98 }}
                   onClick={() => navigate('/register')}
-                  className="px-8 py-4 rounded-full text-sm font-bold text-white bg-gradient-to-r from-[#0F766E] to-[#10B981] hover:from-[#0F766E]/90 hover:to-[#10B981]/90 shadow-lg hover:shadow-emerald-500/30 transition-all flex items-center gap-2"
+                  className="px-8 py-4 rounded-full text-sm font-bold text-white bg-teal-600 hover:bg-teal-500 active:bg-teal-700 shadow-lg shadow-teal-950/30 transition-all flex items-center gap-2"
                 >
                   Mulai Sekarang <ArrowRight className="w-4 h-4 ml-2 inline" />
                 </motion.button>
@@ -85,17 +85,17 @@ export default function CtaSection() {
                 <div className="space-y-3 pt-1 text-left">
 
                   <div className="flex justify-end">
-                    <div className="bg-emerald-500 text-white p-3 rounded-2xl rounded-tr-none max-w-[85%] shadow-md">
+                    <div className="bg-zinc-800 text-zinc-100 border border-zinc-700/60 p-3 rounded-2xl rounded-tr-none max-w-[85%] shadow-md">
                       <p className="text-xs font-semibold">
                         "Catat pemasukan gajian bulan ini Rp 7.500.000 masuk ke BCA" <Banknote className="w-4 h-4 text-emerald-400 inline ml-1" />
                       </p>
-                      <span className="text-[9px] font-medium text-emerald-100 block text-right mt-1">10:42 AM</span>
+                      <span className="text-[10px] font-semibold text-zinc-400 block text-right mt-1">10:42 AM</span>
                     </div>
                   </div>
 
                   <div className="flex justify-start">
                     <div className="bg-white/90 dark:bg-white/20 backdrop-blur-md border border-emerald-500/30 dark:border-white/20 text-slate-800 dark:text-white p-3.5 rounded-2xl rounded-tl-none max-w-[90%] space-y-2 shadow-md">
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-teal-700 dark:text-emerald-300">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-200">
                         <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                         <span>Pemasukan Berhasil Dicatat!</span>
                       </div>
@@ -115,7 +115,7 @@ export default function CtaSection() {
                         </p>
                       </div>
 
-                      <p className="text-[10px] text-teal-700 dark:text-emerald-200/90 italic font-medium">
+                      <p className="text-[10px] text-emerald-950 dark:text-emerald-100 italic font-semibold">
                         "Saldo BCA diperbarui. Proyeksi tabungan bulan ini naik +25%!"
                       </p>
                     </div>
@@ -125,7 +125,7 @@ export default function CtaSection() {
 
                 <div className="pt-2">
                   <div className="bg-white/90 dark:bg-white/10 backdrop-blur-md border border-emerald-500/30 dark:border-white/20 rounded-full px-4 py-2 flex items-center justify-between text-xs text-slate-500 dark:text-slate-300 shadow-inner">
-                    <span className="text-[11px] opacity-70">Tulis transaksi atau kirim foto...</span>
+                    <span className="text-[11px] text-slate-700 dark:text-slate-200 font-medium">Tulis transaksi atau kirim foto...</span>
                     <div className="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center font-bold text-xs">
                       <ArrowRight className="w-3.5 h-3.5" />
                     </div>

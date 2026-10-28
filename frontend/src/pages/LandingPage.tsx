@@ -1,14 +1,15 @@
+import React from 'react';
 import Navbar from '../components/landing/Navbar';
 import HeroSection from '../components/landing/HeroSection';
-import AboutSection from '../components/landing/AboutSection';
-import FeaturesSection from '../components/landing/FeatureSection';
-import BenefitsSection from '../components/landing/BenefitSection';
-import HowItWorksSection from '../components/landing/WorkflowSection';
-import FaqSection from '../components/landing/FaqSection';
-import CtaSection from '../components/landing/CtaSection';
-import FooterSection from '../components/landing/FooterSection';
-
 import ScrollReveal from '../components/common/ScrollReveal';
+
+const AboutSection = React.lazy(() => import('../components/landing/AboutSection'));
+const FeaturesSection = React.lazy(() => import('../components/landing/FeatureSection'));
+const BenefitsSection = React.lazy(() => import('../components/landing/BenefitSection'));
+const HowItWorksSection = React.lazy(() => import('../components/landing/WorkflowSection'));
+const FaqSection = React.lazy(() => import('../components/landing/FaqSection'));
+const CtaSection = React.lazy(() => import('../components/landing/CtaSection'));
+const FooterSection = React.lazy(() => import('../components/landing/FooterSection'));
 
 export default function LandingPage() {
   return (
@@ -18,34 +19,38 @@ export default function LandingPage() {
       <main>
         <HeroSection />
 
-        <ScrollReveal direction="up" delay={0.1}>
-          <AboutSection />
-        </ScrollReveal>
+        <React.Suspense fallback={null}>
+          <ScrollReveal direction="up" delay={0.1}>
+            <AboutSection />
+          </ScrollReveal>
 
-        <ScrollReveal direction="up" delay={0.1}>
-          <FeaturesSection />
-        </ScrollReveal>
+          <ScrollReveal direction="up" delay={0.1}>
+            <FeaturesSection />
+          </ScrollReveal>
 
-        <ScrollReveal direction="up" delay={0.1}>
-          <BenefitsSection />
-        </ScrollReveal>
+          <ScrollReveal direction="up" delay={0.1}>
+            <BenefitsSection />
+          </ScrollReveal>
 
-        <ScrollReveal direction="up" delay={0.1}>
-          <HowItWorksSection />
-        </ScrollReveal>
+          <ScrollReveal direction="up" delay={0.1}>
+            <HowItWorksSection />
+          </ScrollReveal>
 
-        <ScrollReveal direction="up" delay={0.1}>
-          <FaqSection />
-        </ScrollReveal>
+          <ScrollReveal direction="up" delay={0.1}>
+            <FaqSection />
+          </ScrollReveal>
 
-        <ScrollReveal direction="none" delay={0.1}>
-          <CtaSection />
-        </ScrollReveal>
+          <ScrollReveal direction="none" delay={0.1}>
+            <CtaSection />
+          </ScrollReveal>
+        </React.Suspense>
       </main>
-      
-      <ScrollReveal direction="up" delay={0.1}>
-        <FooterSection />
-      </ScrollReveal>
+
+      <React.Suspense fallback={null}>
+        <ScrollReveal direction="up" delay={0.1}>
+          <FooterSection />
+        </ScrollReveal>
+      </React.Suspense>
     </div>
   );
 }

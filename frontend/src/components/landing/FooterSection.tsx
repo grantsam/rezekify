@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { MapPin, Mail, Phone, CheckCircle2 } from 'lucide-react';
 // @ts-ignore
-import rezekifyLogo from '../../assets/icon_text_rezekify.png';
+import rezekifyLogo from '../../assets/icon_text_rezekify.webp';
 // @ts-ignore
-import vigrisLabsLogo from '../../assets/icon_text_vigrislabs.png';
+import vigrisLabsLogo from '../../assets/icon_text_vigrislabs.webp';
 
 export default function FooterSection() {
   const [email, setEmail] = useState('');
@@ -92,6 +92,8 @@ export default function FooterSection() {
               <img
                 src={rezekifyLogo}
                 alt="Rezekify Logo"
+                width={160}
+                height={48}
                 className="h-11 sm:h-12 w-auto object-contain"
                 onError={(e) => {
                   (e.target as HTMLElement).style.display = 'none';
@@ -108,6 +110,8 @@ export default function FooterSection() {
                 <img
                   src={vigrisLabsLogo}
                   alt="Vigris Labs Logo"
+                  width={112}
+                  height={28}
                   className="h-7 w-auto object-contain"
                   onError={(e) => {
                     (e.target as HTMLElement).style.display = 'none';
@@ -117,16 +121,16 @@ export default function FooterSection() {
 
               <div className="space-y-0.5 border-l border-slate-200 dark:border-zinc-800/80 pl-2.5">
                 <p className="text-[9px] uppercase font-bold text-[#10B981] tracking-wider">Developed By</p>
-                <h4 className="text-xs font-extrabold text-slate-900 dark:text-white leading-snug">Vigris Labs</h4>
+                <p className="text-xs font-extrabold text-slate-900 dark:text-white leading-snug">Vigris Labs</p>
                 <p className="text-[9px] text-slate-500 dark:text-slate-400">Software & AI Innovations</p>
               </div>
             </div>
           </div>
 
           <div className="w-full lg:w-[18%] space-y-4">
-            <h4 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-white">
+            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-white">
               Navigasi
-            </h4>
+            </h3>
             <ul className="space-y-2 text-xs sm:text-sm font-medium">
               {navLinks.map((link, idx) => (
                 <li key={idx}>
@@ -142,9 +146,9 @@ export default function FooterSection() {
           </div>
 
           <div className="w-full lg:w-[24%] space-y-4">
-            <h4 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-white">
+            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-white">
               Kontak
-            </h4>
+            </h3>
             <ul className="space-y-2.5 text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-normal">
               <li className="flex items-start gap-2">
                 <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
@@ -166,9 +170,9 @@ export default function FooterSection() {
           </div>
 
           <div className="w-full lg:w-[26%] space-y-4">
-            <h4 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-white">
+            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-white">
               Berlangganan Update
-            </h4>
+            </h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-normal">
               Dapatkan berita rilis fitur terbaru dan tips finansial bulanan dari Vigris Labs.
             </p>
@@ -185,7 +189,7 @@ export default function FooterSection() {
                 />
                 <button
                   type="submit"
-                  className="absolute right-1 top-1 bottom-1 px-4 rounded-full bg-emerald-500 hover:bg-teal-600 text-white font-bold text-xs transition-all"
+                  className="absolute right-1 top-1 bottom-1 px-4 rounded-full bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white font-bold text-xs transition-all shadow-sm"
                 >
                   Kirim
                 </button>
