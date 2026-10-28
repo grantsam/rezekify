@@ -32,6 +32,7 @@ import {
 import { Category, CategoryType } from '../types/api';
 import { apiClient } from '../services/apiClient';
 import { formatRupiah } from '../utils/formatters';
+import { MODAL_MOTION_PROPS } from '../utils/motion';
 
 export interface CategoryManagerModalProps {
   isOpen: boolean;
@@ -41,16 +42,16 @@ export interface CategoryManagerModalProps {
 }
 
 export const COLOR_SWATCHES = [
-  { label: 'Slate', value: '#64748b' },
-  { label: 'Red', value: '#ef4444' },
-  { label: 'Amber', value: '#f59e0b' },
-  { label: 'Emerald', value: '#10b981' },
   { label: 'Cyan', value: '#06b6d4' },
   { label: 'Blue', value: '#3b82f6' },
   { label: 'Indigo', value: '#6366f1' },
-  { label: 'Purple', value: '#8b5cf6' },
+  { label: 'Violet', value: '#8b5cf6' },
   { label: 'Pink', value: '#ec4899' },
-  { label: 'Rose', value: '#f43f5e' },
+  { label: 'Coral', value: '#f97316' },
+  { label: 'Teal', value: '#14b8a6' },
+  { label: 'Amber', value: '#f59e0b' },
+  { label: 'Zinc', value: '#71717a' },
+  { label: 'Fuchsia', value: '#d946ef' },
 ];
 
 export const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -283,7 +284,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       backdrop="blur"
-      disableAnimation
+      motionProps={MODAL_MOTION_PROPS}
       classNames={{
         base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white max-w-xl max-h-[90vh] overflow-y-auto rounded-[28px] shadow-2xl shadow-black/10 text-left select-none',
         backdrop: 'bg-black/60 backdrop-blur-md',

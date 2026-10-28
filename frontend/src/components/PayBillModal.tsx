@@ -11,6 +11,7 @@ import { Receipt, Loader2, AlertCircle, Calendar } from 'lucide-react';
 import { Account, Vault } from '../types/api';
 import { payBillVault } from '../services/apiClient';
 import { formatRupiah } from '../utils/formatters';
+import { MODAL_MOTION_PROPS } from '../utils/motion';
 
 export interface PayBillModalProps {
   isOpen: boolean;
@@ -98,7 +99,7 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
       onClose={handleClose}
       placement="center"
       backdrop="blur"
-      disableAnimation
+      motionProps={MODAL_MOTION_PROPS}
       classNames={{
         base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 rounded-[32px] shadow-2xl p-6 max-w-md w-full text-slate-900 dark:text-zinc-100',
         backdrop: 'bg-black/60 backdrop-blur-md',
@@ -224,7 +225,7 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
                   Pencatatan Otomatis & Siklus Baru:
                 </p>
                 <p className="text-[11px] leading-relaxed">
-                  Pembayaran akan dicatat di buku besar, memotong saldo rekening, mengosongkan alokasi terkumpul, dan memajukan jatuh tempo tagihan ke bulan depan.
+                  Pembayaran akan dicatat di riwayat transaksi, memotong saldo rekening, mengosongkan dana terkumpul, dan memajukan jatuh tempo tagihan ke bulan depan.
                 </p>
               </div>
             </ModalBody>

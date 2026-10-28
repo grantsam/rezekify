@@ -4,6 +4,7 @@ import { Chip, Button, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter,
 import { motion, AnimatePresence } from 'framer-motion';
 import { Account, Category, Transaction, TransactionFilterParams, Vault } from '../types/api';
 import { formatRupiah } from '../utils/formatters';
+import { MODAL_MOTION_PROPS } from '../utils/motion';
 
 interface Props {
   transactions: Transaction[];
@@ -271,10 +272,10 @@ export const TransactionsTable: React.FC<Props> = ({
     !categories?.length
   ) {
     return (
-      <div className="bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] p-8 text-center text-slate-500 dark:text-slate-400 shadow-xl">
+      <div className="bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] p-8 text-center text-slate-500 dark:text-zinc-400 shadow-xl">
         <Clock className="w-8 h-8 mx-auto mb-2 text-emerald-500" />
         <p className="text-sm font-extrabold text-slate-800 dark:text-white">Belum ada transaksi.</p>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-medium">
+        <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 font-medium">
           Gunakan Omni-Input bar di atas atau catat manual untuk memulai mutasi ledger.
         </p>
       </div>
@@ -357,7 +358,7 @@ export const TransactionsTable: React.FC<Props> = ({
           <h3 className="font-black text-base sm:text-lg">Riwayat Transaksi Ledger</h3>
           <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium mt-0.5">Pencatatan ganda deterministik & reversal otomatis</p>
         </div>
-        <span className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">
+        <span className="text-xs font-extrabold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">
           {totalCount} mutasi
         </span>
       </div>
@@ -532,18 +533,18 @@ export const TransactionsTable: React.FC<Props> = ({
                         {isIncome ? (
                           <ArrowDownLeft className="w-5 h-5 text-emerald-500" />
                         ) : (
-                          <ArrowUpRight className="w-5 h-5 text-slate-600 dark:text-slate-300" />
+                          <ArrowUpRight className="w-5 h-5 text-slate-600 dark:text-zinc-300" />
                         )}
                       </div>
                       <div className="min-w-0">
                         <p className="font-extrabold text-xs sm:text-sm text-slate-900 dark:text-white truncate">{tx.description}</p>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">{dateStr}</p>
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium mt-0.5">{dateStr}</p>
                       </div>
                     </div>
                     <div className="text-right whitespace-nowrap shrink-0">
                       <span
                         className={`text-xs sm:text-sm font-black font-mono tabular-nums ${
-                          isIncome ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'
+                          isIncome ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-900 dark:text-white'
                         }`}
                       >
                         {isIncome ? `+ ${formattedAmount}` : `- ${formattedAmount}`}
@@ -570,8 +571,11 @@ export const TransactionsTable: React.FC<Props> = ({
                       <Chip
                         size="sm"
                         variant="flat"
-                        color={isIncome ? 'success' : 'default'}
-                        className="text-[10px] h-5 px-1.5 font-bold"
+                        className={`text-[10px] h-5 px-1.5 font-bold ${
+                          isIncome
+                            ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-500/10'
+                            : 'text-rose-700 dark:text-rose-400 bg-rose-500/10'
+                        }`}
                       >
                         {isIncome ? 'Pemasukan' : 'Pengeluaran'}
                       </Chip>
@@ -626,7 +630,7 @@ export const TransactionsTable: React.FC<Props> = ({
           <tbody className="divide-y divide-slate-200/80 dark:divide-zinc-800/80 text-xs sm:text-sm">
             {displayTransactions.length === 0 ? (
               <tr>
-                <td colSpan={3} className="py-10 px-4 text-center text-slate-500 dark:text-slate-400 text-xs font-medium">
+                <td colSpan={3} className="py-10 px-4 text-center text-slate-500 dark:text-zinc-400 text-xs font-medium">
                   {hasActiveFilters
                     ? 'Tidak ada transaksi yang sesuai dengan filter pencarian.'
                     : 'Belum ada transaksi.'}
@@ -658,12 +662,12 @@ export const TransactionsTable: React.FC<Props> = ({
                             {isIncome ? (
                               <ArrowDownLeft className="w-5 h-5 text-emerald-500" />
                             ) : (
-                              <ArrowUpRight className="w-5 h-5 text-slate-600 dark:text-slate-300" />
+                              <ArrowUpRight className="w-5 h-5 text-slate-600 dark:text-zinc-300" />
                             )}
                           </div>
                           <div>
                             <p className="font-extrabold text-sm text-slate-900 dark:text-white">{tx.description}</p>
-                            <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-slate-500 dark:text-slate-400 font-medium">
+                            <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-slate-500 dark:text-zinc-400 font-medium">
                               <span>{dateStr}</span>
                               <Chip size="sm" variant="flat" color={channelChipProps.color} className="text-[10px] h-5 px-1.5 font-bold">
                                 {channelChipProps.label}
@@ -682,8 +686,11 @@ export const TransactionsTable: React.FC<Props> = ({
                               <Chip
                                 size="sm"
                                 variant="flat"
-                                color={isIncome ? 'success' : 'default'}
-                                className="text-[10px] h-5 px-1.5 font-bold"
+                                className={`text-[10px] h-5 px-1.5 font-bold ${
+                                  isIncome
+                                    ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-500/10'
+                                    : 'text-rose-700 dark:text-rose-400 bg-rose-500/10'
+                                }`}
                               >
                                 {isIncome ? 'Pemasukan' : 'Pengeluaran'}
                               </Chip>
@@ -694,7 +701,7 @@ export const TransactionsTable: React.FC<Props> = ({
                       <td className="py-3.5 px-6 text-right whitespace-nowrap">
                         <span
                           className={`text-sm font-black font-mono tabular-nums ${
-                            isIncome ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'
+                            isIncome ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-900 dark:text-white'
                           }`}
                         >
                           {isIncome ? `+ ${formattedAmount}` : `- ${formattedAmount}`}
@@ -773,6 +780,7 @@ export const TransactionsTable: React.FC<Props> = ({
         isOpen={Boolean(txToDelete)}
         onClose={() => setTxToDelete(null)}
         backdrop="blur"
+        motionProps={MODAL_MOTION_PROPS}
         classNames={{
           base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white rounded-[28px] shadow-2xl',
           backdrop: 'bg-black/60 backdrop-blur-md',

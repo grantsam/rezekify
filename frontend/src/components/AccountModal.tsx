@@ -3,6 +3,7 @@ import { Loader2, Building2, Wallet, Coins, AlertTriangle, CreditCard } from 'lu
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Button } from '@heroui/react';
 import { Account, AccountType } from '../types/api';
 import { apiFetch, updateAccount, deactivateAccount } from '../services/apiClient';
+import { MODAL_MOTION_PROPS } from '../utils/motion';
 
 export interface AccountModalProps {
   isOpen: boolean;
@@ -142,6 +143,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       isOpen={isOpen}
       onClose={handleClose}
       backdrop="blur"
+      motionProps={MODAL_MOTION_PROPS}
       classNames={{
         base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white rounded-[28px] shadow-2xl shadow-black/10 text-left select-none',
         backdrop: 'bg-black/60 backdrop-blur-md',

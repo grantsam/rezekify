@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
-import { Button } from '@heroui/react';
+import { Button, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from '@heroui/react';
 import { Plus, AlertCircle, PiggyBank, X, Sparkles } from 'lucide-react';
 import { Account, Vault } from '../types/api';
 import { VaultCard } from './VaultCard';
+import { MODAL_MOTION_PROPS } from '../utils/motion';
 
 const DepositVaultModal = React.lazy(() => import('./DepositVaultModal').then(m => ({ default: m.DepositVaultModal })));
 const PayBillModal = React.lazy(() => import('./PayBillModal').then(m => ({ default: m.PayBillModal })));
@@ -27,7 +27,7 @@ export interface VaultsViewProps {
 export const VaultsView: React.FC<VaultsViewProps> = ({
   vaults,
   accounts,
-  isLoading: _isLoading,
+  isLoading,
   errorMessage,
   onDismissError,
   onToggleLock,
@@ -42,6 +42,21 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
   const [localDepositVault, setLocalDepositVault] = useState<Vault | null>(null);
   const [localPayBillVault, setLocalPayBillVault] = useState<Vault | null>(null);
   const [isLumpSumModalOpen, setIsLumpSumModalOpen] = useState(false);
+  const [vaultIdToDelete, setVaultIdToDelete] = useState<string | null>(null);
+  const [isDeletingVault, setIsDeletingVault] = useState(false);
+
+  const vaultToDelete = vaults.find((v) => v.id === vaultIdToDelete) ?? null;
+
+  const handleConfirmDeleteVault = async () => {
+    if (!vaultIdToDelete) return;
+    setIsDeletingVault(true);
+    try {
+      await onDeleteVault(vaultIdToDelete);
+    } finally {
+      setIsDeletingVault(false);
+      setVaultIdToDelete(null);
+    }
+  };
 
   const handleDeposit = (vault: Vault) => {
     if (onDepositVault) {
@@ -70,20 +85,15 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
   const countSavings = vaults.filter((v) => v.vault_type === 'SAVINGS').length;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, ease: 'easeOut' }}
-      className="space-y-6 text-left select-none"
-    >
+    <div className="space-y-6 text-left select-none">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 p-5 rounded-[28px] shadow-xl shadow-black/5">
         <div>
           <h2 className="text-lg font-black text-slate-900 dark:text-white tracking-tight">
-            Komitmen & Vaults
+            Tagihan &amp; Tabungan
           </h2>
           <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium mt-0.5">
-            Alokasi pos dana aman dan sinking funds untuk mengunci kas operasional.
+            Kelola pos tagihan rutin dan tabungan untuk mengunci kas operasionalmu.
           </p>
         </div>
 
@@ -102,11 +112,11 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
           <Button
             size="sm"
             onPress={onOpenCreateVault}
-            aria-label="+ Tambah Vault"
+            aria-label="+ Tambah Pos"
             startContent={<Plus className="w-4 h-4" />}
             className="bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white font-extrabold min-h-[40px] px-5 rounded-2xl text-xs shadow-lg shadow-emerald-900/20 transition-all"
           >
-            + Tambah Vault
+            + Tambah Pos
           </Button>
         </div>
       </div>
@@ -121,7 +131,7 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
             <AlertCircle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
             <div>
               <p className="font-extrabold text-xs uppercase tracking-wider mb-0.5 text-rose-700 dark:text-rose-400">
-                Gagal Memproses Vault
+                Gagal Memproses Pos
               </p>
               <p className="text-slate-800 dark:text-rose-200 font-medium">{errorMessage}</p>
             </div>
@@ -196,11 +206,42 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
       </div>
 
       {/* Bento Grid */}
-      {filteredVaults.length === 0 ? (
+      {isLoading ? (
+        <div data-testid="vaults-loading-skeleton" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="bg-white/80 dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] p-5 shadow-md animate-pulse space-y-4 min-h-[220px] flex flex-col justify-between"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-2xl bg-slate-200 dark:bg-zinc-800" />
+                  <div className="space-y-1.5">
+                    <div className="h-3.5 w-28 bg-slate-200 dark:bg-zinc-800 rounded-lg" />
+                    <div className="h-2.5 w-16 bg-slate-100 dark:bg-zinc-800/60 rounded" />
+                  </div>
+                </div>
+                <div className="w-7 h-7 rounded-xl bg-slate-200 dark:bg-zinc-800" />
+              </div>
+
+              <div className="space-y-2 bg-slate-50/80 dark:bg-zinc-900/60 p-3.5 rounded-2xl border border-slate-200/80 dark:border-zinc-800/80">
+                <div className="flex justify-between">
+                  <div className="h-3 w-20 bg-slate-200 dark:bg-zinc-800 rounded" />
+                  <div className="h-3 w-16 bg-slate-200 dark:bg-zinc-800 rounded" />
+                </div>
+                <div className="h-2.5 w-full bg-slate-200 dark:bg-zinc-800 rounded-full" />
+                <div className="h-3 w-10 bg-slate-200 dark:bg-zinc-800 rounded" />
+              </div>
+
+              <div className="h-9 w-full bg-slate-200 dark:bg-zinc-800 rounded-xl" />
+            </div>
+          ))}
+        </div>
+      ) : filteredVaults.length === 0 ? (
         <div className="bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[32px] p-8 flex flex-col items-center justify-center text-center shadow-xl">
           <PiggyBank className="w-12 h-12 text-emerald-500 mb-3 stroke-[1.5]" />
           <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white mb-1">
-            Belum ada komitmen atau vault aktif
+            Belum ada pos tagihan atau tabungan
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mb-4 font-medium">
             Buat pos tagihan rutin bulanan atau tabungan masa depan untuk mengamankan kas operasional Anda.
@@ -210,7 +251,7 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
             onPress={onOpenCreateVault}
             className="bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white font-extrabold rounded-2xl text-xs min-h-[40px] px-5 shadow-lg shadow-emerald-900/20"
           >
-            Buat Vault Pertama
+            Buat Pos Pertama
           </Button>
         </div>
       ) : (
@@ -221,13 +262,61 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
               vault={vault}
               onToggleLock={onToggleLock}
               onEdit={onEditVault}
-              onDelete={onDeleteVault}
+              onDelete={setVaultIdToDelete}
               onDeposit={handleDeposit}
               onPayBill={handlePayBill}
             />
           ))}
         </div>
       )}
+
+      {/* Delete Confirmation Safety Modal */}
+      <Modal
+        isOpen={Boolean(vaultIdToDelete)}
+        onClose={() => setVaultIdToDelete(null)}
+        backdrop="blur"
+        motionProps={MODAL_MOTION_PROPS}
+        classNames={{
+          base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white rounded-[28px] shadow-2xl',
+          backdrop: 'bg-black/60 backdrop-blur-md',
+          closeButton: 'hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl',
+        }}
+      >
+        <ModalContent>
+          {() => (
+            <>
+              <ModalHeader>
+                <h3 className="font-extrabold text-base sm:text-lg text-slate-900 dark:text-white">Konfirmasi Hapus Pos</h3>
+              </ModalHeader>
+              <ModalBody>
+                <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 font-medium">
+                  Apakah Anda yakin ingin menghapus pos <strong className="text-slate-900 dark:text-white font-extrabold">"{vaultToDelete?.name}"</strong>?
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-medium">
+                  Pos yang sudah terkunci tidak dapat dihapus. Riwayat transaksi tetap tersimpan.
+                </p>
+              </ModalBody>
+              <ModalFooter>
+                <Button
+                  variant="light"
+                  onPress={() => setVaultIdToDelete(null)}
+                  className="text-slate-600 dark:text-slate-300 font-bold rounded-xl text-xs"
+                >
+                  Batal
+                </Button>
+                <Button
+                  color="danger"
+                  isLoading={isDeletingVault}
+                  onPress={handleConfirmDeleteVault}
+                  className="bg-rose-600 hover:bg-rose-500 font-extrabold text-white rounded-xl text-xs shadow-md"
+                >
+                  Ya, Hapus
+                </Button>
+              </ModalFooter>
+            </>
+          )}
+        </ModalContent>
+      </Modal>
 
       <React.Suspense fallback={null}>
         {accounts && localDepositVault && (
@@ -267,6 +356,6 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
           accounts={accounts || []}
         />
       </React.Suspense>
-    </motion.div>
+    </div>
   );
 };

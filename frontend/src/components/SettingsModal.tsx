@@ -30,6 +30,7 @@ import {
   updateUserProfile,
 } from '../services/apiClient';
 import { SettingsResponse, AIProtocolType } from '../types/api';
+import { MODAL_MOTION_PROPS } from '../utils/motion';
 
 export interface SettingsModalProps {
   isOpen: boolean;
@@ -237,7 +238,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       backdrop="blur"
-      disableAnimation
+      motionProps={MODAL_MOTION_PROPS}
       classNames={{
         base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white max-w-2xl max-h-[90vh] overflow-y-auto rounded-[28px] shadow-2xl shadow-black/10 text-left select-none',
         backdrop: 'bg-black/60 backdrop-blur-md',
@@ -314,7 +315,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }`}
                 >
                   <Calendar className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Siklus & Ambang Batas</span>
+                  <span className="hidden sm:inline">Gajian &amp; Jatah Harian</span>
                   <span className="sm:hidden">Siklus</span>
                 </Button>
               </div>
@@ -430,7 +431,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <span className="text-xs font-extrabold text-slate-900 dark:text-white">Shared Platform</span>
                       </div>
                       <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed font-medium whitespace-normal">
-                        Infrastruktur rotary pool bersama gratis dari Rezekify. Tanpa konfigurasi.
+                        Kuota AI gratis bersama dari Rezekify. Tanpa konfigurasi.
                       </p>
                     </Button>
 
@@ -693,7 +694,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         Ambang Batas Jatah Harian Aman (IDR)
                       </label>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mb-2">
-                        Batas minimum pengeluaran harian aman. Bila jatah harian berada di bawah nominal ini, status runway menjadi WARNING.
+                        Batas minimum pengeluaran harian aman. Bila jatah harian berada di bawah nominal ini, statusnya menjadi Waspada.
                       </p>
                       <div className="space-y-2">
                         <div className="relative">
@@ -709,7 +710,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           />
                         </div>
                         <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300 bg-white/80 dark:bg-zinc-900/60 p-3 rounded-xl border border-slate-200/80 dark:border-zinc-800/80">
-                          <span className="font-semibold">Preview Ambang Batas:</span>
+                          <span className="font-semibold">Pratinjau Ambang Batas:</span>
                           <span className="font-extrabold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
                             Rp {Number(safeRunwayThreshold || 0).toLocaleString('id-ID')} / hari
                           </span>

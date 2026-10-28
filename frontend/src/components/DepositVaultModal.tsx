@@ -11,6 +11,7 @@ import { PiggyBank, Loader2, AlertCircle } from 'lucide-react';
 import { Account, Vault } from '../types/api';
 import { depositVault } from '../services/apiClient';
 import { formatRupiah } from '../utils/formatters';
+import { MODAL_MOTION_PROPS } from '../utils/motion';
 
 export interface DepositVaultModalProps {
   isOpen: boolean;
@@ -108,7 +109,7 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
       onClose={handleClose}
       placement="center"
       backdrop="blur"
-      disableAnimation
+      motionProps={MODAL_MOTION_PROPS}
       classNames={{
         base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 rounded-[32px] shadow-2xl p-6 max-w-md w-full text-slate-900 dark:text-zinc-100',
         backdrop: 'bg-black/60 backdrop-blur-md',
@@ -198,7 +199,7 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
                   htmlFor="source-account-select"
                   className="text-xs font-bold text-slate-700 dark:text-zinc-300"
                 >
-                  Verifikasi Saldo Rekening (Opsional)
+                  Kurangi dari Rekening (Opsional)
                 </label>
                 <select
                   id="source-account-select"
@@ -206,7 +207,7 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
                   onChange={(e) => setSelectedAccountId(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-100 dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50 min-h-[40px]"
                 >
-                  <option value="">Pilih rekening sumber (opsional)</option>
+                  <option value="">Tidak memotong rekening</option>
                   {accounts
                     .filter((a) => a.is_active)
                     .map((acc) => (
@@ -226,7 +227,7 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed font-medium">
-                  Dana akan langsung dikunci (<span className="text-emerald-500 font-bold">is_locked</span>) agar kas operasional harian terlindungi.
+                  Saldo rekening yang dipilih langsung berkurang, lalu dana dikunci agar kas harianmu tetap terlindungi.
                 </p>
               </div>
             </ModalBody>

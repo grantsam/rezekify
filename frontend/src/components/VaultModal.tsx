@@ -3,6 +3,7 @@ import { Loader2, PiggyBank, Receipt, Lock, Pencil } from 'lucide-react';
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Button } from '@heroui/react';
 import { Vault, VaultType } from '../types/api';
 import { apiFetch, apiClient } from '../services/apiClient';
+import { MODAL_MOTION_PROPS } from '../utils/motion';
 
 export interface VaultModalProps {
   isOpen: boolean;
@@ -164,7 +165,7 @@ export const VaultModal: React.FC<VaultModalProps> = ({
       isOpen={isOpen}
       onClose={handleClose}
       backdrop="blur"
-      disableAnimation
+      motionProps={MODAL_MOTION_PROPS}
       classNames={{
         base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white rounded-[28px] shadow-2xl shadow-black/10 text-left select-none',
         backdrop: 'bg-black/60 backdrop-blur-md',

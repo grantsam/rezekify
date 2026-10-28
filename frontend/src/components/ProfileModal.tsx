@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Button } from '@heroui/react';
-import { User as UserIcon, Mail, Send, KeyRound, ShieldCheck } from 'lucide-react';
+import { User as UserIcon, Mail, Send, ShieldCheck, AlertCircle } from 'lucide-react';
 import { User } from '../types/api';
+import { MODAL_MOTION_PROPS } from '../utils/motion';
 
 interface ProfileModalProps {
   isOpen: boolean;
@@ -21,24 +22,31 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     user?.telegram_chat_id != null ? String(user.telegram_chat_id) : ''
   );
   const [isLoading, setIsLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setFullName(user?.full_name || '');
     setTelegramId(user?.telegram_chat_id != null ? String(user.telegram_chat_id) : '');
+    setErrorMsg(null);
   }, [user]);
 
   const handleSave = async () => {
     if (!onUpdateProfile) return;
     setIsLoading(true);
+    setErrorMsg(null);
     try {
       const parsedTelegramId = telegramId.trim() !== '' ? Number(telegramId) : null;
+      if (telegramId.trim() !== '' && isNaN(parsedTelegramId as number)) {
+        setErrorMsg('Telegram Chat ID harus berupa angka.');
+        return;
+      }
       await onUpdateProfile({
         full_name: fullName,
         telegram_chat_id: isNaN(parsedTelegramId as number) ? null : parsedTelegramId,
       });
       onClose();
-    } catch (err) {
-      console.error('Failed to update profile:', err);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Gagal menyimpan perubahan profil. Coba lagi.');
     } finally {
       setIsLoading(false);
     }
@@ -49,6 +57,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       backdrop="blur"
+      motionProps={MODAL_MOTION_PROPS}
       classNames={{
         base: 'bg-white/95 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-2xl text-slate-900 dark:text-white max-w-md mx-4 select-none',
         header: 'border-b border-slate-200/80 dark:border-zinc-800/80 pb-4',
@@ -69,6 +78,16 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         </ModalHeader>
 
         <ModalBody className="py-6 space-y-4 text-left">
+          {errorMsg && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-start gap-2 text-xs text-rose-600 dark:text-rose-300 font-medium"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
           {/* Field: Nama Lengkap */}
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-bold text-slate-700 dark:text-zinc-300">
@@ -118,23 +137,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               />
             </div>
             <p className="text-[11px] text-slate-500 dark:text-zinc-500 mt-0.5">
-              Diperlukan untuk menerima alert otomatis dan input via bot Telegram
+              Diperlukan untuk menerima notifikasi otomatis dan input via bot Telegram
             </p>
           </div>
 
-          {/* Status Otentikasi Box */}
-          <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-between gap-3 mt-2">
-            <div className="flex items-center gap-2.5">
-              <ShieldCheck className="w-5 h-5 text-emerald-500 shrink-0" />
-              <div>
-                <p className="text-xs font-extrabold text-slate-800 dark:text-white">Status Otentikasi</p>
-                <p className="text-[11px] text-slate-500 dark:text-zinc-400">Sesi terenkripsi & aktif</p>
-              </div>
+          {/* Status Autentikasi Box */}
+          <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center gap-2.5 mt-2">
+            <ShieldCheck className="w-5 h-5 text-emerald-500 shrink-0" />
+            <div>
+              <p className="text-xs font-extrabold text-slate-800 dark:text-white">Status Autentikasi</p>
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                Sesi terenkripsi &amp; aktif · Ganti kata sandi lewat "Lupa kata sandi" di halaman masuk
+              </p>
             </div>
-            <Button size="sm" variant="flat" className="text-xs font-bold rounded-xl bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-slate-200 min-h-[32px]">
-              <KeyRound className="w-3.5 h-3.5 mr-1" />
-              Ganti Password
-            </Button>
           </div>
         </ModalBody>
 

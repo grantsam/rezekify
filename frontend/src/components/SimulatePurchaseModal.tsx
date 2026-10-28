@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Loader2, CheckCircle2, AlertTriangle, Calculator, TrendingDown } from 'lucide-react';
 import { Modal, ModalContent, ModalHeader, ModalBody, Button } from '@heroui/react';
 import { apiFetch } from '../services/apiClient';
+import { MODAL_MOTION_PROPS } from '../utils/motion';
 
 export interface SimulatePurchaseResponse {
   current_daily_runway: number;
@@ -82,6 +83,7 @@ export const SimulatePurchaseModal: React.FC<SimulatePurchaseModalProps> = ({
       onClose={handleClose}
       backdrop="blur"
       size="lg"
+      motionProps={MODAL_MOTION_PROPS}
       classNames={{
         base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white rounded-[28px] shadow-2xl shadow-black/10 max-h-[90vh] text-left select-none',
         backdrop: 'bg-black/60 backdrop-blur-md',

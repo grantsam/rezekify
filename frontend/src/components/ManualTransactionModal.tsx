@@ -4,6 +4,7 @@ import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Button, Selec
 import { Account, Category, Transaction, TransactionCreateRequest, TransactionUpdateRequest, Vault } from '../types/api';
 import { apiFetch, updateTransaction } from '../services/apiClient';
 import { formatRupiah } from '../utils/formatters';
+import { MODAL_MOTION_PROPS } from '../utils/motion';
 
 export interface TransactionModalProps {
   isOpen: boolean;
@@ -248,7 +249,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       backdrop="blur"
-      disableAnimation
+      motionProps={MODAL_MOTION_PROPS}
       classNames={{
         base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white rounded-[28px] shadow-2xl shadow-black/10 max-w-lg text-left select-none',
         backdrop: 'bg-black/60 backdrop-blur-md',
