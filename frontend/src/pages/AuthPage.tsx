@@ -162,9 +162,9 @@ export const AuthPage: React.FC = () => {
 
       <div className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center relative z-10 pt-16 lg:pt-0">
         <motion.div
-          initial={{ opacity: 0, x: -30 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.6, ease: [0.21, 0.47, 0.32, 0.98] }}
+          initial={{ opacity: 0, x: -32, filter: 'blur(4px)' }}
+          animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
+          transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
           className="lg:col-span-6 space-y-6 text-left hidden lg:block pr-2"
         >
           <div>
@@ -257,12 +257,12 @@ export const AuthPage: React.FC = () => {
         </motion.div>
 
         <motion.div
-          initial={{ opacity: 0, y: 20, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.5, ease: [0.21, 0.47, 0.32, 0.98] }}
-          className="lg:col-span-6 w-full"
+          initial={{ opacity: 0, y: 32, scale: 0.96, filter: 'blur(6px)' }}
+          animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+          transition={{ duration: 0.55, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+          className="lg:col-span-6 w-full flex justify-center"
         >
-          <div className="bg-white/90 dark:bg-[#141417] backdrop-blur-3xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[36px] p-6 sm:p-10 shadow-2xl shadow-black/20 relative z-10 text-left transition-all w-full min-h-[580px] sm:min-h-[620px] flex flex-col justify-between">
+          <div className="bg-white/90 dark:bg-[#141417] backdrop-blur-3xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[36px] p-6 sm:p-10 shadow-2xl shadow-black/20 relative z-10 text-left transition-all w-full max-w-[480px] min-h-[580px] sm:min-h-[620px] flex flex-col justify-between">
             <div>
               <div className="text-center mb-6 space-y-2">
                 <h2 className="sr-only">Rezekify</h2>
@@ -281,31 +281,40 @@ export const AuthPage: React.FC = () => {
                 </p>
               </div>
 
-              {/* Tab Switcher for Login / Register */}
+              {/* Tab Switcher with fluid sliding pill */}
               {(mode === 'login' || mode === 'register') && (
-                <div className="flex bg-slate-100 dark:bg-zinc-900/60 p-1.5 rounded-2xl border border-slate-200/80 dark:border-zinc-800/80 mb-6">
-                  <Button
-                    variant="light"
-                    onPress={() => handleTabChange('login')}
-                    className={`flex-1 py-3 text-xs font-extrabold rounded-xl transition-all ${
+                <div className="relative flex bg-slate-100 dark:bg-zinc-900/60 p-1.5 rounded-2xl border border-slate-200/80 dark:border-zinc-800/80 mb-6 select-none overflow-hidden">
+                  <motion.div
+                    className="absolute top-1.5 bottom-1.5 rounded-xl bg-teal-600 shadow-md shadow-teal-950/30"
+                    initial={false}
+                    animate={{
+                      left: mode === 'login' ? '6px' : 'calc(50% + 3px)',
+                      width: 'calc(50% - 9px)',
+                    }}
+                    transition={{ type: 'spring', stiffness: 500, damping: 38 }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleTabChange('login')}
+                    className={`relative z-10 flex-1 py-3 text-xs font-extrabold rounded-xl transition-colors duration-200 cursor-pointer text-center ${
                       mode === 'login'
-                        ? 'bg-teal-600 text-white shadow-md shadow-teal-950/30'
-                        : 'text-slate-600 dark:text-zinc-400 hover:text-teal-500 bg-transparent'
+                        ? 'text-white'
+                        : 'text-slate-600 dark:text-zinc-400 hover:text-teal-500'
                     }`}
                   >
                     Masuk (Login)
-                  </Button>
-                  <Button
-                    variant="light"
-                    onPress={() => handleTabChange('register')}
-                    className={`flex-1 py-3 text-xs font-extrabold rounded-xl transition-all ${
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleTabChange('register')}
+                    className={`relative z-10 flex-1 py-3 text-xs font-extrabold rounded-xl transition-colors duration-200 cursor-pointer text-center ${
                       mode === 'register'
-                        ? 'bg-teal-600 text-white shadow-md shadow-teal-950/30'
-                        : 'text-slate-600 dark:text-zinc-400 hover:text-teal-500 bg-transparent'
+                        ? 'text-white'
+                        : 'text-slate-600 dark:text-zinc-400 hover:text-teal-500'
                     }`}
                   >
                     Daftar Akun
-                  </Button>
+                  </button>
                 </div>
               )}
 
@@ -365,29 +374,36 @@ export const AuthPage: React.FC = () => {
                 >
                   {(mode === 'login' || mode === 'register') && (
                     <>
-                      {mode === 'register' && (
-                        <motion.div
-                          initial={{ opacity: 0, y: -4 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ duration: 0.18, ease: 'easeOut' }}
-                        >
-                          <label htmlFor="auth-fullname" className="block text-xs font-extrabold text-slate-800 dark:text-zinc-200 mb-1.5">
-                            Nama Lengkap
-                          </label>
-                          <div className="relative">
-                            <User className="w-4 h-4 text-emerald-500 absolute left-3.5 top-3.5 pointer-events-none" />
-                            <input
-                              id="auth-fullname"
-                              type="text"
-                              required
-                              value={fullName}
-                              onChange={(e) => setFullName(e.target.value)}
-                              placeholder="Nama Lengkap Anda"
-                              className="w-full bg-white dark:bg-[#0c0c0e] border border-slate-200 dark:border-zinc-800 rounded-2xl pl-10 pr-4 py-3 text-sm placeholder-slate-400 dark:placeholder-zinc-500 text-slate-900 dark:text-white focus:outline-none focus:border-zinc-600 focus:ring-1 focus:ring-zinc-600 transition-all shadow-sm"
-                            />
-                          </div>
-                        </motion.div>
-                      )}
+                      <AnimatePresence initial={false}>
+                        {mode === 'register' && (
+                          <motion.div
+                            key="register-fullname"
+                            initial={{ opacity: 0, height: 0, y: -16 }}
+                            animate={{ opacity: 1, height: 'auto', y: 0 }}
+                            exit={{ opacity: 0, height: 0, y: -16 }}
+                            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                            className="overflow-hidden"
+                          >
+                            <div className="pb-1">
+                              <label htmlFor="auth-fullname" className="block text-xs font-extrabold text-slate-800 dark:text-zinc-200 mb-1.5">
+                                Nama Lengkap
+                              </label>
+                              <div className="relative">
+                                <User className="w-4 h-4 text-emerald-500 absolute left-3.5 top-3.5 pointer-events-none" />
+                                <input
+                                  id="auth-fullname"
+                                  type="text"
+                                  required
+                                  value={fullName}
+                                  onChange={(e) => setFullName(e.target.value)}
+                                  placeholder="Nama Lengkap Anda"
+                                  className="w-full bg-white dark:bg-[#0c0c0e] border border-slate-200 dark:border-zinc-800 rounded-2xl pl-10 pr-4 py-3 text-sm placeholder-slate-400 dark:placeholder-zinc-500 text-slate-900 dark:text-white focus:outline-none focus:border-zinc-600 focus:ring-1 focus:ring-zinc-600 transition-all shadow-sm"
+                                />
+                              </div>
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
 
                       <div>
                         <label htmlFor="auth-email" className="block text-xs font-extrabold text-slate-800 dark:text-zinc-200 mb-1.5">
@@ -455,10 +471,19 @@ export const AuthPage: React.FC = () => {
                           {isSubmitting ? (
                             <Loader2 className="w-5 h-5 animate-spin text-white" />
                           ) : (
-                            <>
-                              <span>{mode === 'login' ? 'Masuk ke Rezekify' : 'Buat Akun Sekarang'}</span>
-                              <ArrowRight className="w-4 h-4" />
-                            </>
+                            <AnimatePresence mode="wait" initial={false}>
+                              <motion.span
+                                key={mode}
+                                initial={{ opacity: 0, y: 6 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -6 }}
+                                transition={{ duration: 0.16, ease: 'easeOut' }}
+                                className="inline-flex items-center gap-2"
+                              >
+                                <span>{mode === 'login' ? 'Masuk ke Rezekify' : 'Buat Akun Sekarang'}</span>
+                                <ArrowRight className="w-4 h-4" />
+                              </motion.span>
+                            </AnimatePresence>
                           )}
                         </Button>
                       </motion.div>
