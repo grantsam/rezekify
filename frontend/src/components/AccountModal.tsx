@@ -14,7 +14,7 @@ export interface AccountModalProps {
 const ACCOUNT_TYPE_OPTIONS: { type: AccountType; label: string; icon: React.FC<{ className?: string }> }[] = [
   { type: 'BANK', label: 'Bank', icon: Building2 },
   { type: 'EWALLET', label: 'E-Wallet', icon: Wallet },
-  { type: 'CASH', label: 'Cash', icon: Coins },
+  { type: 'CASH', label: 'Tunai', icon: Coins },
   { type: 'LIABILITY', label: 'PayLater / Kredit', icon: CreditCard },
 ];
 
@@ -114,7 +114,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       await onSuccess();
       handleClose();
     } catch (err: any) {
-      setErrorMsg(err?.message || (isEditMode ? 'Gagal memperbarui rekening.' : 'Gagal membuat akun baru.'));
+      setErrorMsg(err?.message || (isEditMode ? 'Gagal memperbarui rekening.' : 'Gagal membuat rekening baru.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -157,19 +157,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             }}
           >
             <ModalHeader id="account-modal-title">
-              <div className="flex items-center justify-between w-full pr-6">
+              <div className="flex items-center justify-between w-full">
                 <h3 id="account-modal-title" className="font-extrabold text-base sm:text-lg text-slate-900 dark:text-white">
-                  {isEditMode ? 'Edit Rekening' : 'Tambah Akun Baru'}
+                  {isEditMode ? 'Edit Rekening' : 'Tambah Rekening'}
                 </h3>
-                <Button
-                  variant="light"
-                  isIconOnly
-                  onPress={handleClose}
-                  aria-label="Tutup modal"
-                  className="sr-only"
-                >
-                  Tutup modal
-                </Button>
               </div>
             </ModalHeader>
             <ModalBody>
@@ -201,21 +192,21 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
                 <div>
                   <span className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">Tipe Akun</span>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-100 dark:bg-zinc-900/60 p-1.5 rounded-2xl border border-slate-200 dark:border-zinc-800/80 text-xs" role="radiogroup" aria-label="Tipe Akun">
+                  <div className="grid grid-cols-2 gap-2 bg-slate-100 dark:bg-zinc-900/60 p-1.5 rounded-2xl border border-slate-200 dark:border-zinc-800/80 text-xs" role="radiogroup" aria-label="Tipe Akun">
                     {ACCOUNT_TYPE_OPTIONS.map(({ type, label, icon: Icon }) => (
                       <Button
                         key={type}
                         role="radio"
                         onPress={() => setAccountType(type)}
                         aria-checked={accountType === type}
-                        className={`flex items-center justify-center gap-1.5 py-2 rounded-xl font-extrabold transition-all min-h-[38px] ${
+                        className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl font-extrabold transition-all min-h-[38px] ${
                           accountType === type
-                            ? 'bg-gradient-to-r from-[#0F766E] to-[#10B981] text-white shadow-md shadow-emerald-900/20'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-emerald-500 bg-transparent'
+                            ? 'bg-teal-600 text-white shadow-md shadow-teal-950/20'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-teal-500 bg-transparent'
                         }`}
                       >
-                        <Icon className="w-3.5 h-3.5" />
-                        <span>{label}</span>
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{label}</span>
                       </Button>
                     ))}
                   </div>
@@ -233,7 +224,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       step="any"
                       value={initialBalance}
                       onChange={(e) => setInitialBalance(e.target.value)}
-                      placeholder={accountType === 'LIABILITY' ? 'Contoh: 750.000' : '0'}
+                      placeholder={accountType === 'LIABILITY' ? 'Contoh: 750000' : '0'}
                       className="w-full bg-slate-50 dark:bg-[#0c0c0e] border border-slate-200 dark:border-zinc-800 focus:border-zinc-600 rounded-2xl px-4 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 outline-none transition-all font-mono font-bold"
                     />
                     {accountType === 'LIABILITY' && (
@@ -318,7 +309,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   type="submit"
                   isLoading={isSubmitting}
                   isDisabled={isSubmitting}
-                  className="bg-gradient-to-r from-[#0F766E] to-[#10B981] hover:from-[#0F766E]/90 hover:to-[#10B981]/90 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-lg shadow-emerald-900/25 px-5 min-h-[38px]"
+                  className="bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-lg shadow-teal-950/25 px-5 min-h-[38px]"
                 >
                   {isSubmitting ? (
                     <>
@@ -326,7 +317,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       <span>Menyimpan...</span>
                     </>
                   ) : (
-                    <span>{isEditMode ? 'Simpan Perubahan' : 'Simpan Akun'}</span>
+                    <span>{isEditMode ? 'Simpan Perubahan' : 'Simpan Rekening'}</span>
                   )}
                 </Button>
               </div>

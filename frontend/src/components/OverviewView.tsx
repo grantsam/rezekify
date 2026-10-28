@@ -1,4 +1,5 @@
 import React from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Button, Chip, Card, CardBody, Progress } from '@heroui/react';
 import {
   Building2,
@@ -23,6 +24,8 @@ import { DashboardSummaryResponse, Vault, Account, Transaction } from '../types/
 import { formatRupiah } from '../utils/formatters';
 import { generateSurvivalGuidance, SurvivalGuidance } from '../utils/survivalGuidance';
 import { ExpenseCharts } from './ExpenseCharts';
+import { CycleSummaryBand } from './CycleSummaryBand';
+import { TopCategoriesCard } from './TopCategoriesCard';
 import { UpcomingBillsCard } from './UpcomingBillsCard';
 import { RecentTransactionsCard } from './RecentTransactionsCard';
 import { QuickCaptureBar } from './QuickCaptureBar';
@@ -44,6 +47,7 @@ export interface OverviewViewProps {
   onOpenChat?: (prompt?: string) => void;
   onDepositVault?: (vault: Vault) => void;
   onPayBillVault?: (vault: Vault) => void;
+  onOpenTransaction?: (tx: Transaction) => void;
   onRefreshData?: () => Promise<void> | void;
 }
 
@@ -59,10 +63,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   onOpenCreateAccount,
   onOpenManualModal,
   onOpenLumpSumModal,
+  onOpenChat,
   onDepositVault,
   onPayBillVault,
+  onOpenTransaction,
   onRefreshData,
 }) => {
+  const [, setSearchParams] = useSearchParams();
   const [isQuickCaptureLoading, setIsQuickCaptureLoading] = React.useState<boolean>(false);
   const [quickCaptureToast, setQuickCaptureToast] = React.useState<{ text: string; isError?: boolean } | null>(null);
   const [isSimulationOpen, setIsSimulationOpen] = React.useState<boolean>(false);
@@ -275,6 +282,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   const spentPercentage = dailyRunway > 0 ? Math.min(100, Math.max(0, Math.round((todaySpent / dailyRunway) * 100))) : (todaySpent > 0 ? 100 : 0);
 
+  const handleOpenCashflowTab = () => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('period', 'cashflow');
+      return next;
+    }, { replace: true });
+  };
+
   return (
     <div className="space-y-6 text-left pb-8">
       {/* 1. ONBOARDING BANNER (JIKA REKENING KOSONG) */}
@@ -297,7 +312,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             <Button
               onPress={onOpenCreateAccount}
               startContent={<Building2 className="w-4 h-4" />}
-              className="font-extrabold text-xs py-2.5 px-5 min-h-[42px] rounded-2xl shrink-0 bg-emerald-500 hover:bg-emerald-600 text-white shadow-lg shadow-emerald-900/25 transition-all"
+              className="font-extrabold text-xs py-2.5 px-5 min-h-[42px] rounded-2xl shrink-0 bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white shadow-lg shadow-teal-950/25 transition-all"
             >
               + Tambah Rekening Pertama
             </Button>
@@ -315,8 +330,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           onDismissToast={() => setQuickCaptureToast(null)}
           draftText={quickCaptureDraft}
           onDraftConsumed={() => setQuickCaptureDraft(undefined)}
+          onOpenChat={onOpenChat}
         />
       </div>
+
+      {/* CYCLE CONTEXT: income vs expense for the running financial cycle */}
+      <CycleSummaryBand refreshTrigger={refreshTrigger} onOpenCashflowTab={handleOpenCashflowTab} />
 
       {/* ACCOUNT CAPSULE STRIP (REVOLUT / WISE STYLE) */}
       {accounts && accounts.length > 0 && (
@@ -768,7 +787,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       </AnimatePresence>
 
       {/* CONTEXTUAL SURVIVAL GUIDANCE BANNER */}
-      {survivalGuidance.tone !== 'HEALTHY' && (
+      {activeAccounts.length > 0 && survivalGuidance.tone !== 'HEALTHY' && (
         <div
           data-testid="survival-guidance-banner"
           className={`rounded-2xl p-4 border transition-all ${guidanceTheme.containerClass}`}
@@ -831,8 +850,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
       {/* 3. TIER 2: BENTO GRID ANALITIK & TRANSAKSI TERAKHIR (SPAN 7:5) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className="lg:col-span-7 w-full min-h-[380px] h-full flex flex-col">
+        <div className="lg:col-span-7 w-full flex flex-col gap-6">
           <ExpenseCharts refreshTrigger={refreshTrigger} />
+          <TopCategoriesCard refreshTrigger={refreshTrigger} />
         </div>
 
         <div className="lg:col-span-5 w-full min-h-[380px] h-full flex flex-col">
@@ -840,6 +860,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             transactions={transactions ?? []}
             isLoading={isLoading}
             onViewAll={onNavigateToLedger}
+            onOpenTransaction={onOpenTransaction}
           />
         </div>
       </div>

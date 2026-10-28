@@ -8,6 +8,7 @@ export interface RecentTransactionsCardProps {
   transactions: Transaction[];
   isLoading?: boolean;
   onViewAll?: () => void;
+  onOpenTransaction?: (tx: Transaction) => void;
 }
 
 function formatDate(dateStr: string): string {
@@ -25,10 +26,29 @@ function formatDate(dateStr: string): string {
   }
 }
 
+/**
+ * Derives the transaction kind without trusting `tx.type` (optional on list
+ * payloads). Account entries use the ledger convention (CREDIT = money left
+ * the account = expense); category-only entries are the opposite.
+ */
+function inferTransactionType(tx: Transaction): 'EXPENSE' | 'INCOME' | 'TRANSFER' | null {
+  if (tx.type) return tx.type;
+  const entries = tx.ledger_entries ?? [];
+  const accountEntries = entries.filter((e) => e.account_id);
+  if (accountEntries.length >= 2) return 'TRANSFER';
+  const entry = accountEntries[0] ?? entries[0];
+  if (!entry) return null;
+  if (entry.account_id) {
+    return entry.entry_type === 'CREDIT' ? 'EXPENSE' : 'INCOME';
+  }
+  return entry.entry_type === 'DEBIT' ? 'EXPENSE' : 'INCOME';
+}
+
 export const RecentTransactionsCard: React.FC<RecentTransactionsCardProps> = ({
   transactions,
   isLoading = false,
   onViewAll,
+  onOpenTransaction,
 }) => {
   const displayItems = transactions.slice(0, 5);
 
@@ -52,9 +72,9 @@ export const RecentTransactionsCard: React.FC<RecentTransactionsCardProps> = ({
             variant="flat"
             onPress={onViewAll}
             endContent={<ArrowRight className="w-3.5 h-3.5" />}
-            className="shrink-0 min-w-0 max-w-[200px] bg-slate-100 dark:bg-zinc-800 hover:bg-zinc-700 text-slate-700 dark:text-slate-200 hover:text-emerald-500 dark:hover:text-emerald-400 border border-slate-200/80 dark:border-zinc-800/80 min-h-[36px] rounded-xl text-xs font-bold px-3 transition-all"
+            className="shrink-0 bg-slate-100 dark:bg-zinc-800/90 hover:bg-zinc-700/80 text-slate-700 dark:text-zinc-200 hover:text-teal-600 dark:hover:text-teal-400 border border-slate-200/80 dark:border-zinc-800/80 min-h-[36px] rounded-xl text-xs font-bold px-3 transition-all"
           >
-            <span className="truncate">Lihat Semua<span className="hidden xl:inline"> di Buku Besar</span></span>
+            <span>Lihat Semua</span>
           </Button>
         )}
       </div>
@@ -89,44 +109,66 @@ export const RecentTransactionsCard: React.FC<RecentTransactionsCardProps> = ({
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-zinc-800/60 my-auto">
             {displayItems.map((tx) => {
-              const txType = tx.type || (tx.ledger_entries?.some((e) => e.category_id) ? 'EXPENSE' : 'EXPENSE');
+              const txType = inferTransactionType(tx);
               const amount = tx.amount ?? tx.ledger_entries?.[0]?.amount ?? 0;
               const categoryName = tx.category_name;
               const accountName = tx.account_name;
+              const toneClass =
+                txType === 'INCOME'
+                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                  : txType === 'TRANSFER'
+                  ? 'bg-sky-500/15 border-sky-500/30 text-sky-600 dark:text-sky-400'
+                  : txType === 'EXPENSE'
+                  ? 'bg-rose-500/15 border-rose-500/30 text-rose-600 dark:text-rose-400'
+                  : 'bg-slate-100 dark:bg-zinc-800 border-slate-200/80 dark:border-zinc-700/60 text-slate-500 dark:text-zinc-400';
+              const amountClass =
+                txType === 'INCOME'
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : txType === 'TRANSFER'
+                  ? 'text-sky-600 dark:text-sky-400'
+                  : txType === 'EXPENSE'
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : 'text-slate-500 dark:text-zinc-400';
+              const amountPrefix = txType === 'INCOME' ? '+ ' : txType === 'TRANSFER' ? '↔ ' : txType === 'EXPENSE' ? '- ' : '';
 
               return (
-                <div key={tx.id} className="py-3 flex items-center justify-between gap-3 first:pt-0 last:pb-0">
+                <button
+                  key={tx.id}
+                  type="button"
+                  onClick={() => onOpenTransaction?.(tx)}
+                  disabled={!onOpenTransaction}
+                  aria-label={`Buka detail transaksi ${tx.description || 'tanpa keterangan'}`}
+                  className={`w-full py-3 flex items-center justify-between gap-3 first:pt-0 last:pb-0 text-left transition-colors ${
+                    onOpenTransaction
+                      ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-zinc-900/50 rounded-xl px-2 -mx-2'
+                      : 'cursor-default'
+                  }`}
+                >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
-                        txType === 'INCOME'
-                          ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-                          : txType === 'TRANSFER'
-                          ? 'bg-sky-500/15 border-sky-500/30 text-sky-600 dark:text-sky-400'
-                          : 'bg-rose-500/15 border-rose-500/30 text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${toneClass}`}>
                       {txType === 'INCOME' ? (
                         <ArrowDownLeft className="w-4 h-4" />
                       ) : txType === 'TRANSFER' ? (
                         <ArrowLeftRight className="w-4 h-4" />
-                      ) : (
+                      ) : txType === 'EXPENSE' ? (
                         <ArrowUpRight className="w-4 h-4" />
+                      ) : (
+                        <Receipt className="w-4 h-4" />
                       )}
                     </div>
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{tx.description || 'Tanpa keterangan'}</p>
                       <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                        <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">
+                        <span className="text-[10px] text-slate-400 dark:text-zinc-500 font-mono">
                           {formatDate(tx.transaction_date || tx.created_at || '')}
                         </span>
                         {accountName && (
-                          <span className="text-[10px] bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-slate-300 font-medium px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-zinc-800/80">
+                          <span className="text-[10px] bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 font-medium px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-zinc-800/80">
                             {accountName}
                           </span>
                         )}
                         {categoryName && (
-                          <span className="text-[10px] bg-slate-100/80 dark:bg-zinc-900/80 text-slate-500 dark:text-slate-400 px-1.5 py-0.5 rounded border border-slate-200/60 dark:border-zinc-800/60">
+                          <span className="text-[10px] bg-slate-100/80 dark:bg-zinc-900/80 text-slate-500 dark:text-zinc-400 px-1.5 py-0.5 rounded border border-slate-200/60 dark:border-zinc-800/60">
                             {categoryName}
                           </span>
                         )}
@@ -135,20 +177,12 @@ export const RecentTransactionsCard: React.FC<RecentTransactionsCardProps> = ({
                   </div>
 
                   <div className="text-right shrink-0">
-                    <span
-                      className={`text-xs font-mono tabular-nums font-bold ${
-                        txType === 'INCOME'
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : txType === 'TRANSFER'
-                          ? 'text-sky-600 dark:text-sky-400'
-                          : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {txType === 'INCOME' ? '+ ' : txType === 'TRANSFER' ? '↔ ' : '- '}
+                    <span className={`text-xs font-mono tabular-nums font-bold ${amountClass}`}>
+                      {amountPrefix}
                       {formatRupiah(Math.abs(amount))}
                     </span>
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>

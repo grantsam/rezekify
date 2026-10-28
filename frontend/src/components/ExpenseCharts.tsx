@@ -10,11 +10,11 @@ interface Props {
   refreshTrigger?: number;
 }
 
-export const PALETTE = ['#10B981', '#06B6D4', '#3B82F6', '#8B5CF6', '#F59E0B', '#EC4899', '#14B8A6'];
+export const PALETTE = ['#06B6D4', '#3B82F6', '#8B5CF6', '#EC4899', '#F97316', '#14B8A6', '#D946EF'];
 export const CIRCUMFERENCE = 2 * Math.PI * 60; // radius 60 ≈ 376.991
 
 export function resolveCategoryColor(color: string | null | undefined, index: number): string {
-  if (!color || color.toLowerCase() === '#64748b') {
+  if (!color || color.toLowerCase() === '#71717a' || color.toLowerCase() === '#64748b') {
     return PALETTE[index % PALETTE.length];
   }
   return color;
@@ -141,9 +141,9 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
       <CardBody className="p-5 sm:p-6 flex flex-col justify-between flex-1">
         <div>
           <div className="mb-6 space-y-2">
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-500 shadow-xs">
+                <div className="p-2 rounded-2xl bg-teal-500/10 border border-teal-500/30 text-teal-600 dark:text-teal-400 shadow-xs">
                   <BarChart3 className="w-5 h-5" />
                 </div>
                 <h3 className="font-extrabold text-base sm:text-lg text-slate-900 dark:text-white">Analitik Pengeluaran Terarah</h3>
@@ -151,7 +151,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
               <div
                 role="tablist"
                 aria-label="Pilih rentang waktu analitik"
-                className="flex items-center bg-slate-100 dark:bg-zinc-900/60 p-1 rounded-2xl text-xs border border-slate-200/80 dark:border-zinc-800/80 shrink-0 gap-1"
+                className="flex items-center bg-slate-100 dark:bg-zinc-900/60 p-1 rounded-2xl text-xs border border-slate-200/80 dark:border-zinc-800/80 shrink-0 gap-1 overflow-x-auto"
               >
                 <Button
                   size="sm"
@@ -159,13 +159,13 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                   role="tab"
                   aria-selected={period === 'daily'}
                   onPress={() => handlePeriodChange('daily')}
-                  className={`min-h-[38px] px-2.5 py-1 rounded-xl font-extrabold transition-all text-xs ${
+                  className={`min-h-[36px] px-3 py-1 rounded-xl font-extrabold transition-all text-xs ${
                     period === 'daily'
-                      ? 'bg-gradient-to-r from-emerald-600 to-teal-500 text-white shadow-md shadow-emerald-900/20'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-emerald-500 bg-transparent'
+                      ? 'bg-teal-600 text-white shadow-md shadow-teal-950/20'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-teal-500 bg-transparent'
                   }`}
                 >
-                  Harian (Daily)
+                  Harian
                 </Button>
                 <Button
                   size="sm"
@@ -173,32 +173,32 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                   role="tab"
                   aria-selected={period === 'monthly'}
                   onPress={() => handlePeriodChange('monthly')}
-                  className={`min-h-[38px] px-2.5 py-1 rounded-xl font-extrabold transition-all text-xs ${
+                  className={`min-h-[36px] px-3 py-1 rounded-xl font-extrabold transition-all text-xs ${
                     period === 'monthly'
-                      ? 'bg-gradient-to-r from-emerald-600 to-teal-500 text-white shadow-md shadow-emerald-900/20'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-emerald-500 bg-transparent'
+                      ? 'bg-teal-600 text-white shadow-md shadow-teal-950/20'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-teal-500 bg-transparent'
                   }`}
                 >
-                  Bulanan (Monthly)
+                  Bulanan
                 </Button>
                 <Button
                   size="sm"
                   role="tab"
                   aria-selected={period === 'cashflow'}
-                  variant={period === 'cashflow' ? 'solid' : 'light'}
+                  variant="light"
                   onPress={() => handlePeriodChange('cashflow')}
-                  className={`h-7 px-2.5 text-[11px] font-extrabold rounded-lg transition-all min-h-[38px] ${
+                  className={`min-h-[36px] px-3 py-1 text-xs font-extrabold rounded-xl transition-all ${
                     period === 'cashflow'
-                      ? 'bg-emerald-500 text-white shadow-xs'
-                      : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-teal-600 text-white shadow-md shadow-teal-950/20'
+                      : 'text-slate-500 dark:text-zinc-400 hover:text-teal-500 bg-transparent'
                   }`}
                   startContent={<ArrowDownUp className="w-3 h-3 shrink-0" />}
                 >
-                  Arus Kas (Cashflow)
+                  Arus Kas
                 </Button>
               </div>
             </div>
-            <div className="flex items-center justify-between gap-2 min-h-[28px]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-h-[28px]">
               <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium truncate">
                 {period === 'daily'
                   ? 'Tren belanja 7 hari terakhir vs ambang batas Daily Safe Runway'
@@ -212,7 +212,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                   className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-700 dark:text-amber-300 text-xs font-mono font-extrabold shadow-xs select-none tabular-nums shrink-0"
                 >
                   <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
-                  <span>Batas Aman: Rp {threshold.toLocaleString('id-ID')}/hari</span>
+                  <span>Batas Aman: Rp {Number(threshold).toLocaleString('id-ID')}/hari</span>
                 </div>
               )}
             </div>
