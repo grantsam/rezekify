@@ -10,6 +10,7 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
+from rezekify.core.timezone import app_day_bounds_utc, app_day_start_utc, app_today, to_app_date
 from rezekify.db.models import (
     Account,
     AccountType,
@@ -38,8 +39,9 @@ class UpcomingBill(NamedTuple):
     name: str
     target_amount: Decimal
     allocated_amount: Decimal
-    target_date: date
+    target_date: Optional[date]
     days_until_due: int
+    vault_id: Optional[UUID] = None
 
 
 class SurvivalGuidance(NamedTuple):
@@ -187,7 +189,7 @@ class RunwayService:
         and safe daily spending threshold for a user."""
         global _last_runway_sweep
         if today is None:
-            today = date.today()
+            today = app_today()
 
         now = time.time()
 
@@ -281,7 +283,7 @@ class RunwayService:
 
         upcoming_bills = self.get_upcoming_bills(user_id=user_id, today=today)
 
-        today_str = today.isoformat()
+        day_start_utc, day_end_utc = app_day_bounds_utc(today)
         today_spent = (
             self.db.query(func.coalesce(func.sum(LedgerEntry.amount), Decimal("0.00")))
             .join(Transaction, LedgerEntry.transaction_id == Transaction.id)
@@ -290,7 +292,8 @@ class RunwayService:
                 Transaction.user_id == user_id,
                 LedgerEntry.entry_type == EntryType.DEBIT,
                 or_(Category.category_type == CategoryType.EXPENSE, Category.id.is_(None)),
-                func.date(Transaction.transaction_date) == today_str,
+                Transaction.transaction_date >= day_start_utc,
+                Transaction.transaction_date < day_end_utc,
             )
             .scalar()
         ) or Decimal("0.00")
@@ -321,7 +324,7 @@ class RunwayService:
     def get_upcoming_bills(self, user_id: UUID, today: Optional[date] = None) -> List[UpcomingBill]:
         """Retrieves fixed commitments (FIXED_BILL) with due date within 7 days and unmet target."""
         if today is None:
-            today = date.today()
+            today = app_today()
 
         fixed_bills = (
             self.db.query(Vault)
@@ -347,6 +350,7 @@ class RunwayService:
                         allocated_amount=bill.allocated_amount,
                         target_date=bill.target_date,
                         days_until_due=days_due,
+                        vault_id=bill.id,
                     )
                 )
 
@@ -390,15 +394,15 @@ class RunwayService:
     ) -> DailySpendingBreakdownReport:
         """Computes continuous daily spending over the last N days benchmarked against safe runway."""
         if today is None:
-            today = date.today()
+            today = app_today()
 
         start_date = today - timedelta(days=days - 1)
-        end_date = today
+        range_start_utc, range_end_utc = app_day_bounds_utc(start_date)[0], app_day_bounds_utc(today)[1]
 
         rows = (
             self.db.query(
-                func.date(Transaction.transaction_date).label("tx_date"),
-                func.coalesce(func.sum(LedgerEntry.amount), Decimal("0.00")).label("total_amount"),
+                Transaction.transaction_date.label("tx_date"),
+                LedgerEntry.amount.label("amount"),
             )
             .join(LedgerEntry, LedgerEntry.transaction_id == Transaction.id)
             .outerjoin(Category, LedgerEntry.category_id == Category.id)
@@ -406,17 +410,17 @@ class RunwayService:
                 Transaction.user_id == user_id,
                 LedgerEntry.entry_type == EntryType.DEBIT,
                 or_(Category.category_type == CategoryType.EXPENSE, Category.id.is_(None)),
-                func.date(Transaction.transaction_date) >= start_date.isoformat(),
-                func.date(Transaction.transaction_date) <= end_date.isoformat(),
+                Transaction.transaction_date >= range_start_utc,
+                Transaction.transaction_date < range_end_utc,
             )
-            .group_by(func.date(Transaction.transaction_date))
             .all()
         )
 
+        # Bucket by app-local calendar date; per-day sums stay exact across dialects
         date_totals: Dict[date, Decimal] = {}
         for row in rows:
-            d = date.fromisoformat(row.tx_date) if isinstance(row.tx_date, str) else row.tx_date
-            date_totals[d] = Decimal(str(row.total_amount))
+            d = to_app_date(row.tx_date)
+            date_totals[d] = date_totals.get(d, Decimal("0.00")) + Decimal(str(row.amount))
 
         current_runway = self.calculate_runway(user_id=user_id, today=today)
         safe_threshold = current_runway.daily_safe_runway
@@ -451,7 +455,7 @@ class RunwayService:
     ) -> CategorySpendingBreakdownReport:
         """Computes spending distribution grouped by category for the current billing cycle."""
         if today is None:
-            today = date.today()
+            today = app_today()
 
         user = self.db.query(User).filter_by(id=user_id).one()
         cycle_day = user.monthly_cycle_day
@@ -488,8 +492,8 @@ class RunwayService:
                 Transaction.user_id == user_id,
                 LedgerEntry.entry_type == EntryType.DEBIT,
                 or_(Category.category_type == CategoryType.EXPENSE, Category.id.is_(None)),
-                func.date(Transaction.transaction_date) >= cycle_start.isoformat(),
-                func.date(Transaction.transaction_date) <= cycle_end.isoformat(),
+                Transaction.transaction_date >= app_day_start_utc(cycle_start),
+                Transaction.transaction_date < app_day_start_utc(cycle_end + timedelta(days=1)),
             )
             .group_by(Category.id, Category.name, Category.color, Category.monthly_budget)
             .order_by(func.sum(LedgerEntry.amount).desc())
@@ -545,7 +549,7 @@ class RunwayService:
     ) -> CashflowSummaryReport:
         """Computes net cashflow, savings rate, and financial health status for current billing cycle."""
         if today is None:
-            today = date.today()
+            today = app_today()
 
         user = self.db.query(User).filter_by(id=user_id).one()
         cycle_day = user.monthly_cycle_day
@@ -585,8 +589,8 @@ class RunwayService:
             .filter(
                 Transaction.user_id == user_id,
                 LedgerEntry.entry_type == EntryType.CREDIT,
-                func.date(Transaction.transaction_date) >= cycle_start.isoformat(),
-                func.date(Transaction.transaction_date) <= cycle_end.isoformat(),
+                Transaction.transaction_date >= app_day_start_utc(cycle_start),
+                Transaction.transaction_date < app_day_start_utc(cycle_end + timedelta(days=1)),
                 or_(
                     Category.category_type == CategoryType.INCOME,
                     and_(LedgerEntry.account_id.is_(None), LedgerEntry.vault_id.is_(None)),
@@ -603,8 +607,8 @@ class RunwayService:
             .filter(
                 Transaction.user_id == user_id,
                 LedgerEntry.entry_type == EntryType.DEBIT,
-                func.date(Transaction.transaction_date) >= cycle_start.isoformat(),
-                func.date(Transaction.transaction_date) <= cycle_end.isoformat(),
+                Transaction.transaction_date >= app_day_start_utc(cycle_start),
+                Transaction.transaction_date < app_day_start_utc(cycle_end + timedelta(days=1)),
                 or_(
                     Category.category_type == CategoryType.EXPENSE,
                     and_(LedgerEntry.account_id.is_(None), LedgerEntry.vault_id.is_(None)),

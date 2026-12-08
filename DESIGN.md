@@ -9,39 +9,38 @@
 
 ## 1. Color Tokens & Surface Hierarchy
 
-### Base Surfaces (Modern Zinc Studio)
-- **Background Root:** `#0c0c0e` (warm obsidian / charcoal) — Root dark canvas establishing neutral baseline contrast.
-- **Card Surface:** `#141417` (`bg-[#141417]`) — Elevated card and container background.
-- **Borders:** `border-zinc-800/80` or `border-white/[0.08]` for micro-delineation with zero harsh lines.
-- **Card Hover / Accent Surface:** `hover:bg-zinc-800/40`, `hover:border-zinc-700/60`.
-- **Input Fields & Insets:** `bg-[#0c0c0e]` or `bg-zinc-900/60`, border `border-zinc-800`.
-- **Accent & Focus States:** Subdued monochromatic focus indicator: `focus-within:border-zinc-600 focus-within:ring-1 focus-within:ring-zinc-600`.
-- **Monochromatic Text Hierarchy:**
-  - Primary text: `text-white` (`#ffffff`)
-  - Secondary text: `text-zinc-400` (`#a1a1aa`)
-  - Caption / tertiary: `text-zinc-500` (`#71717a`)
+### 1.1. Color Synergy & Semantic Isolation Principles
+- **Principle 1 (Action vs Telemetry Isolation)**: Emerald (`#10b981`) is strictly reserved for positive financial health telemetry (Healthy runway status, Income credits, balanced state). Interactive CTA buttons and brand chrome must NOT overload pure Emerald; they use Rezekify Teal (`#0d9488` / `#0f766e`) or High-Contrast Monochromatic Neutral (`bg-zinc-900 dark:bg-white text-zinc-900 dark:text-zinc-900`).
+- **Principle 2 (Categorical Palette vs Financial Flow)**: Expense category badges must NEVER collide with financial status (e.g. green badges for expenses or red badges for income). The categorical palette is restricted to non-telemetry hues: Cyan, Blue, Violet, Purple, Pink, Orange/Coral, and Neutral Zinc. Pure Emerald and Pure Red are banned from general expense category swatches.
+- **Principle 3 (Dual-Theme Contrast Calibration - Light vs Dark WCAG AA)**:
+  - Dark mode (`#0c0c0e` / `#141417`): Uses luminous tints (`text-emerald-400`, `text-amber-400`, `text-rose-400`, `text-teal-400`) ensuring AAA contrast (> 8:1).
+  - Light mode (`#ffffff` / `#f8fafc`): Enforces deep high-contrast shades (`text-emerald-700`, `text-amber-800`, `text-rose-700`, `text-teal-800`) to guarantee WCAG AA (> 4.5:1), completely eliminating the washed-out 2.1:1 contrast failure of amber-500/emerald-500 on light canvases.
+- **Principle 4 (Single-Temperature Neutral Standard)**: Eliminate the Slate-on-Zinc temperature clash. Dark mode strictly pairs warm obsidian canvas (`#0c0c0e`) and card surfaces (`#141417`, `zinc-800` borders) with neutral Zinc typography (`text-zinc-100`, `text-zinc-300`, `text-zinc-400`, `text-zinc-500`). Cool-blue Slate tokens are purged from dark mode.
 
-### Telemetry Indicators (Traffic Light Status)
-- **Healthy / Income / Balanced:** Emerald
-  - Text: `text-emerald-400`, `text-emerald-300`
-  - Background: `bg-emerald-500/10`, `bg-emerald-500/20`
-  - Border: `border-emerald-500/20`, `border-emerald-500/30`
-  - Primary Action CTA: `bg-emerald-500 hover:bg-emerald-600 text-white`
-- **Warning / Impending Bills / Fixed Commitments:** Amber
-  - Text: `text-amber-400`, `text-amber-300`
-  - Background: `bg-amber-500/10`, `bg-amber-950/40`
-  - Border: `border-amber-500/30`, `border-amber-500/40`
-  - H-7 Impending Bills Banner: `bg-amber-950/40 border-amber-500/30 text-amber-300`
-- **Critical / Expense / Recording Active / Destructive:** Rose
-  - Text: `text-rose-400`, `text-rose-200`
-  - Background: `bg-rose-500/10`, `bg-rose-950/80`
-  - Border: `border-rose-500/30`, `border-rose-500/40`
-  - Recording Pulse & Destructive Action: `bg-rose-600 hover:bg-rose-500 text-white`
-- **Info / Brand AI / Lock State:** Indigo
-  - Text: `text-indigo-300`, `text-indigo-400`
-  - Background: `bg-indigo-500/10`, `bg-indigo-950/40`
-  - Border: `border-indigo-500/30`
-  - Primary Submit Action: `bg-indigo-600 hover:bg-indigo-500 text-white`
+### 1.2. Surface Tokens & Elevation (Modern Zinc Studio)
+- **Root Canvas:** `#0c0c0e`
+- **Card Surface:** `#141417`
+- **Subsurface / Insets:** `bg-zinc-900/60` or `#0c0c0e`
+- **Borders:** `border-zinc-800/80` or `border-white/[0.08]`
+- **Interactive Hovers:** `hover:bg-zinc-800/40`, `hover:border-zinc-700/60`
+- **Typography scale:** `text-white` (Primary), `text-zinc-400` (Secondary), `text-zinc-500` (Tertiary)
+
+### 1.3. Telemetry Indicators (Traffic Light Status - Light & Dark Calibrated)
+- **Healthy / Income / Safe Runway (Emerald):**
+  - Dark: `text-emerald-400`, `bg-emerald-500/15`, `border-emerald-500/20`
+  - Light: `text-emerald-700`, `bg-emerald-50`, `border-emerald-200`
+- **Warning / Impending Bills H-7 (Amber):**
+  - Dark: `text-amber-400`, `bg-amber-950/40`, `border-amber-500/30`
+  - Light: `text-amber-800`, `bg-amber-50`, `border-amber-200`
+- **Critical / Expense / Active Recording (Rose):**
+  - Dark: `text-rose-400`, `bg-rose-950/60`, `border-rose-500/30`
+  - Light: `text-rose-700`, `bg-rose-50`, `border-rose-200`
+
+### 1.4. Brand & Interactive Chrome Tokens (Rezekify Teal)
+- **Brand Primary:** Teal-600 to Emerald-500 gradient or solid Teal-600 (`#0d9488` / `#0f766e`)
+- **CTA Actions:** `bg-teal-600 hover:bg-teal-500 text-white` (decoupled from financial health state)
+- **Focus Rings:** `focus-visible:ring-2 focus-visible:ring-teal-500/70`
+- **Selection Highlight:** `selection:bg-teal-500/30` (replaces outdated generic indigo selection)
 
 ---
 
@@ -120,18 +119,19 @@
 - **Tab Segmentation:**
   - EXPENSE (`PENGELUARAN`) vs INCOME (`PEMASUKAN`) segmentation pill tabs.
   - Category list filtered reactively by active tab.
-- **Curated 10-Color Swatch Palette:**
-  - Standardized hex tokens providing optimal dark slate readability:
-    1. **Slate:** `#64748b`
-    2. **Red:** `#ef4444`
-    3. **Amber:** `#f59e0b`
-    4. **Emerald:** `#10b981`
-    5. **Cyan:** `#06b6d4`
-    6. **Blue:** `#3b82f6`
-    7. **Indigo:** `#6366f1`
-    8. **Purple:** `#8b5cf6`
-    9. **Pink:** `#ec4899`
-    10. **Rose:** `#f43f5e`
+- **Curated Swatch Palette:**
+  - Standardized hex tokens reflecting Principle 2 (removing Red and pure Emerald to avoid collisions with financial telemetry):
+    1. Cyan (`#06b6d4`)
+    2. Blue (`#3b82f6`)
+    3. Indigo (`#6366f1`)
+    4. Violet (`#8b5cf6`)
+    5. Pink (`#ec4899`)
+    6. Coral / Orange (`#f97316`)
+    7. Teal (`#14b8a6`)
+    8. Amber (`#f59e0b` - for utility/fixed commitments only)
+    9. Slate / Zinc (`#71717a`)
+    10. Fuchsia (`#d946ef`)
+  - Explicitly note: "Expense categories avoid pure Emerald (#10b981) and pure Red (#ef4444) to prevent visual ambiguity with ledger credit/debit badges."
   - Interactive selection state: `ring-2 ring-white scale-110 shadow-lg` with centered checkmark indicator.
 - **12 Curated Lucide Icon Mappings:**
   - Curated set for universal household financial classification:

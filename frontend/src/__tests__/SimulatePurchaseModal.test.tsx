@@ -125,7 +125,7 @@ describe('SimulatePurchaseModal Component', () => {
     const handleClose = vi.fn();
     render(<SimulatePurchaseModal isOpen={true} onClose={handleClose} />);
 
-    fireEvent.click(screen.getByLabelText(/Tutup modal/i));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
 

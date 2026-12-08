@@ -36,4 +36,31 @@ describe('ChatTelemetryStrip Component', () => {
     render(<ChatTelemetryStrip telemetry={null} onResetChat={vi.fn()} />);
     expect(screen.getByText(/memuat data/i)).toBeInTheDocument();
   });
+
+  it('uses animate-pulse instead of animate-ping on loading dot when telemetry is null', () => {
+    const { container } = render(<ChatTelemetryStrip telemetry={null} onResetChat={vi.fn()} />);
+    expect(container.querySelector('.animate-ping')).toBeNull();
+    expect(container.querySelector('.animate-pulse')).not.toBeNull();
+  });
+
+  it('renders back button and triggers onNavigateToOverview when provided', () => {
+    const handleNavigate = vi.fn();
+    render(
+      <ChatTelemetryStrip
+        telemetry={sampleTelemetry}
+        onResetChat={vi.fn()}
+        onNavigateToOverview={handleNavigate}
+      />
+    );
+    const backBtn = screen.getByRole('button', { name: /kembali ke ringkasan/i });
+    expect(backBtn).toBeInTheDocument();
+    expect(screen.getByText('Ringkasan')).toBeInTheDocument();
+    fireEvent.click(backBtn);
+    expect(handleNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not render back button when onNavigateToOverview is not provided', () => {
+    render(<ChatTelemetryStrip telemetry={sampleTelemetry} onResetChat={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: /kembali ke ringkasan/i })).not.toBeInTheDocument();
+  });
 });

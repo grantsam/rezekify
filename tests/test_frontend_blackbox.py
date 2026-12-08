@@ -89,7 +89,7 @@ def test_frontend_static_assets_integrity_and_caching():
         assert "text/css" in resp.headers.get("Content-Type", "")
 
     # Verify SVG logo asset
-    svg_resp = requests.get(f"{BASE_URL}/vite.svg", timeout=10)
+    svg_resp = requests.get(f"{BASE_URL}/favicon.svg", timeout=10)
     assert svg_resp.status_code == 200
     assert "image/svg+xml" in svg_resp.headers.get("Content-Type", "")
 

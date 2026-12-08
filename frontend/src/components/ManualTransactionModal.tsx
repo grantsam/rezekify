@@ -1,11 +1,23 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { PlusCircle, Loader2, Save, Calendar, Tag, CreditCard, FileText, Lock } from 'lucide-react';
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Button, Select, SelectItem } from '@heroui/react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
 import { Account, Category, Transaction, TransactionCreateRequest, TransactionUpdateRequest, Vault } from '../types/api';
 import { apiFetch, updateTransaction } from '../services/apiClient';
 import { formatRupiah } from '../utils/formatters';
-import { MODAL_MOTION_PROPS } from '../utils/motion';
+import { MODAL_MOTION_PROPS, PILL_SPRING, TAUT_EASE, useHasBeenOpened, useLatchedValue } from '../utils/motion';
+
+const FIELD_SWITCH_VARIANTS = {
+  initial: { opacity: 0, y: 8 },
+  enter: { opacity: 1, y: 0, transition: { duration: 0.2, ease: TAUT_EASE } },
+  exit: { opacity: 0, y: -8, transition: { duration: 0.14, ease: TAUT_EASE } },
+};
+
+const VAULT_SELECT_VARIANTS = {
+  initial: { opacity: 0, height: 0 },
+  enter: { opacity: 1, height: 'auto', transition: { duration: 0.22, ease: TAUT_EASE } },
+  exit: { opacity: 0, height: 0, transition: { duration: 0.14, ease: TAUT_EASE } },
+};
 
 export interface TransactionModalProps {
   isOpen: boolean;
@@ -34,7 +46,9 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
   mode,
   onSubmit,
 }) => {
-  const activeTx = transaction ?? initialTransaction;
+  const rawTx = transaction ?? initialTransaction;
+  const hasOpened = useHasBeenOpened(isOpen);
+  const activeTx = useLatchedValue(rawTx, isOpen);
   const isEdit = mode === 'edit' || Boolean(activeTx);
 
   const fixedBillVaults = (vaults || []).filter((v) => v.vault_type === 'FIXED_BILL');
@@ -56,6 +70,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isOpen) return;
     if (isEdit && activeTx) {
       isVaultManuallyModified.current = false;
       setDescription(activeTx.description || '');
@@ -140,7 +155,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
 
   // ponytail: client-side keyword heuristic for auto-reconciliation link candidate; upgrade to server embeddings if alias collisions occur.
   useEffect(() => {
-    if (isEdit || !description.trim() || type !== 'EXPENSE' || isVaultManuallyModified.current) return;
+    if (!isOpen || isEdit || !description.trim() || type !== 'EXPENSE' || isVaultManuallyModified.current) return;
     const lowerDesc = description.toLowerCase();
     const candidate = fixedBillVaults.find((v) => {
       const vName = v.name.toLowerCase();
@@ -166,7 +181,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
     observer.observe(node, { attributes: true, attributeFilter: ['aria-labelledby'] });
   }, [titleId]);
 
-  if (!isOpen || (isEdit && !activeTx)) return null;
+  if (!hasOpened || (isEdit && ((isOpen && !rawTx) || !activeTx))) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -302,33 +317,39 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
               )}
 
               <div className="space-y-4">
-                <div className="relative flex bg-slate-100 dark:bg-zinc-900/60 p-1.5 rounded-2xl border border-slate-200 dark:border-zinc-800/80 text-xs select-none overflow-hidden" role="radiogroup" aria-label="Tipe Transaksi">
-                  <motion.div
-                    className="absolute top-1.5 bottom-1.5 rounded-xl bg-teal-600 shadow-md shadow-teal-950/20 pointer-events-none"
-                    initial={false}
-                    animate={{
-                      left: type === 'EXPENSE' ? '6px' : type === 'INCOME' ? 'calc(33.333% + 2px)' : 'calc(66.666% - 2px)',
-                      width: 'calc(33.333% - 4px)',
-                    }}
-                    transition={{ type: 'spring', stiffness: 500, damping: 38 }}
-                  />
-                  {(['EXPENSE', 'INCOME', 'TRANSFER'] as const).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      role="radio"
-                      aria-checked={type === t}
-                      onClick={() => setType(t)}
-                      className={`relative z-10 min-h-[38px] flex-1 flex items-center justify-center py-2 rounded-xl font-extrabold transition-colors duration-200 cursor-pointer ${
-                        type === t
-                          ? 'text-white'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-teal-500'
-                      }`}
-                    >
-                      {t === 'EXPENSE' ? 'Pengeluaran' : t === 'INCOME' ? 'Pemasukan' : 'Transfer'}
-                    </button>
-                  ))}
-                </div>
+                <LayoutGroup id="manual-tx-type-tabs">
+                  <div className="relative flex bg-slate-100 dark:bg-zinc-900/60 p-1.5 rounded-2xl border border-slate-200 dark:border-zinc-800/80 text-xs select-none overflow-hidden" role="radiogroup" aria-label="Tipe Transaksi">
+                    {(['EXPENSE', 'INCOME', 'TRANSFER'] as const).map((t) => {
+                      const isActive = type === t;
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          role="radio"
+                          aria-checked={isActive}
+                          onClick={() => setType(t)}
+                          className={`relative min-h-[38px] flex-1 flex items-center justify-center py-2 rounded-xl font-extrabold transition-colors duration-200 cursor-pointer ${
+                            isActive
+                              ? 'text-white'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-teal-500'
+                          }`}
+                        >
+                          {isActive && (
+                            <motion.div
+                              layoutId="manual-tx-type-pill"
+                              data-testid="manual-tx-type-pill"
+                              transition={PILL_SPRING}
+                              className="absolute inset-0 rounded-xl bg-teal-600 shadow-md shadow-teal-950/20 pointer-events-none"
+                            />
+                          )}
+                          <span className="relative z-10">
+                            {t === 'EXPENSE' ? 'Pengeluaran' : t === 'INCOME' ? 'Pemasukan' : 'Transfer'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </LayoutGroup>
 
                 <div>
                   <label htmlFor="amount-input" className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">
@@ -370,10 +391,10 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                   {type !== 'TRANSFER' ? (
                     <motion.div
                       key="standard-fields"
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -8 }}
-                      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                      variants={FIELD_SWITCH_VARIANTS}
+                      initial="initial"
+                      animate="enter"
+                      exit="exit"
                       className="space-y-4"
                     >
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -479,10 +500,10 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
               ) : (
                   <motion.div
                     key="transfer-fields"
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                    variants={FIELD_SWITCH_VARIANTS}
+                    initial="initial"
+                    animate="enter"
+                    exit="exit"
                     className="grid grid-cols-1 sm:grid-cols-2 gap-3"
                   >
                     <div>
@@ -583,10 +604,10 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                 {type === 'EXPENSE' && fixedBillVaults.length > 0 && (
                   <motion.div
                     key="vault-select-wrapper"
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                    variants={VAULT_SELECT_VARIANTS}
+                    initial="initial"
+                    animate="enter"
+                    exit="exit"
                     className="overflow-hidden"
                   >
                     <div>

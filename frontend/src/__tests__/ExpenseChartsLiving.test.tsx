@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { ExpenseCharts, PALETTE, resolveCategoryColor } from '../components/ExpenseCharts';
+import * as AuthContextModule from '../context/AuthContext';
 import * as apiClient from '../services/apiClient';
 
 describe('ExpenseCharts Living SVG & Stability', () => {
@@ -33,6 +34,16 @@ describe('ExpenseCharts Living SVG & Stability', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: { id: 'charts-user', email: 'charts@example.test', full_name: 'Charts' },
+      token: 'charts-token',
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      register: vi.fn(),
+      logout: vi.fn(),
+    });
+    vi.spyOn(apiClient, 'getAuthToken').mockReturnValue('charts-token');
   });
 
   it('locks container height at min-h-[380px] with flex flex-col justify-between', async () => {
@@ -79,7 +90,7 @@ describe('ExpenseCharts Living SVG & Stability', () => {
     expect(dailyContainer.className).toContain('flex-col');
     expect(dailyContainer.className).toContain('justify-between');
 
-    const monthlyBtn = screen.getByRole('tab', { name: /Bulanan \(Monthly\)/i });
+    const monthlyBtn = screen.getByRole('tab', { name: /Bulanan/i });
     fireEvent.click(monthlyBtn);
 
     await waitFor(() => {
@@ -164,6 +175,32 @@ describe('ExpenseCharts Living SVG & Stability', () => {
     });
   });
 
+  it('centers SVG beacon ping ring using fill-box transformOrigin and respects reduced motion', async () => {
+    vi.spyOn(apiClient, 'apiFetch').mockResolvedValue(mockDailyData);
+
+    const { container } = render(
+      <MemoryRouter>
+        <ExpenseCharts />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Min')).toBeInTheDocument();
+    });
+
+    const dayNode = container.querySelector('[data-testid="chart-node-1"]');
+    expect(dayNode).toBeInTheDocument();
+    fireEvent.mouseEnter(dayNode!);
+
+    await waitFor(() => {
+      const pingCircle = container.querySelector('[data-testid="living-chart-beacon"] .animate-ping') as SVGCircleElement | null;
+      expect(pingCircle).toBeInTheDocument();
+      expect(pingCircle?.style.transformBox).toBe('fill-box');
+      expect(pingCircle?.style.transformOrigin).toBe('center');
+      expect(pingCircle?.getAttribute('class')).toContain('motion-reduce:animate-none');
+    });
+  });
+
   it('renders Monthly View with SVG Donut Ring and category ribbons breakdown', async () => {
     vi.spyOn(apiClient, 'apiFetch').mockResolvedValue(mockMonthlyData);
 
@@ -172,7 +209,7 @@ describe('ExpenseCharts Living SVG & Stability', () => {
         <ExpenseCharts />
       </MemoryRouter>
     );
-    const monthlyBtn = screen.getByRole('tab', { name: /Bulanan \(Monthly\)/i });
+    const monthlyBtn = screen.getByRole('tab', { name: /Bulanan/i });
     fireEvent.click(monthlyBtn);
 
     await waitFor(() => {
@@ -213,7 +250,7 @@ describe('ExpenseCharts Living SVG & Stability', () => {
     const card = container.firstChild as HTMLElement;
     expect(card.className).toContain('min-h-[380px]');
 
-    const monthlyBtn = screen.getByRole('tab', { name: /Bulanan \(Monthly\)/i });
+    const monthlyBtn = screen.getByRole('tab', { name: /Bulanan/i });
     fireEvent.click(monthlyBtn);
 
     await waitFor(() => {
@@ -221,7 +258,7 @@ describe('ExpenseCharts Living SVG & Stability', () => {
     });
     expect(card.className).toContain('min-h-[380px]');
 
-    const dailyBtn = screen.getByRole('tab', { name: /Harian \(Daily\)/i });
+    const dailyBtn = screen.getByRole('tab', { name: /Harian/i });
     fireEvent.click(dailyBtn);
 
     await waitFor(() => {
@@ -249,7 +286,7 @@ describe('ExpenseCharts Living SVG & Stability', () => {
         <ExpenseCharts />
       </MemoryRouter>
     );
-    const monthlyBtn = screen.getByRole('tab', { name: /Bulanan \(Monthly\)/i });
+    const monthlyBtn = screen.getByRole('tab', { name: /Bulanan/i });
     fireEvent.click(monthlyBtn);
 
     await waitFor(() => {
@@ -362,7 +399,7 @@ describe('ExpenseCharts Living SVG & Stability', () => {
       </MemoryRouter>
     );
 
-    const monthlyBtn = screen.getByRole('tab', { name: /Bulanan \(Monthly\)/i });
+    const monthlyBtn = screen.getByRole('tab', { name: /Bulanan/i });
     fireEvent.click(monthlyBtn);
 
     await waitFor(() => {
@@ -379,7 +416,7 @@ describe('ExpenseCharts Living SVG & Stability', () => {
     expect(overBudgetFill.style.width).toBe('100%');
   });
 
-  it('renders 3-tab toggle including "Arus Kas (Cashflow)" and updates URL search param', async () => {
+  it('renders 3-tab toggle including "Arus Kas" and updates URL search param', async () => {
     vi.spyOn(apiClient, 'apiFetch').mockResolvedValue(mockDailyData);
 
     function LocationDisplay() {
@@ -398,7 +435,7 @@ describe('ExpenseCharts Living SVG & Stability', () => {
       expect(screen.getByText('Min')).toBeInTheDocument();
     });
 
-    const cashflowBtn = screen.getByRole('tab', { name: /Arus Kas \(Cashflow\)/i });
+    const cashflowBtn = screen.getByRole('tab', { name: /Arus Kas/i });
     expect(cashflowBtn).toBeInTheDocument();
     expect(cashflowBtn).toHaveAttribute('aria-selected', 'false');
 

@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { CategoryManagerModal } from '../components/CategoryManagerModal';
+import { CategoryManagerModal, COLOR_SWATCHES } from '../components/CategoryManagerModal';
 import { Category } from '../types/api';
 import { apiClient } from '../services/apiClient';
 
@@ -132,7 +132,7 @@ describe('CategoryManagerModal Component', () => {
       name: 'Asuransi Medis',
       category_type: 'EXPENSE',
       icon: 'heart',
-      color: '#f43f5e',
+      color: '#ec4899',
     };
 
     const createSpy = vi.spyOn(apiClient, 'createCategory').mockResolvedValue(newCategory);
@@ -150,9 +150,9 @@ describe('CategoryManagerModal Component', () => {
     const nameInput = screen.getByLabelText(/Nama Kategori/i);
     fireEvent.change(nameInput, { target: { value: 'Asuransi Medis' } });
 
-    // Pick Rose color (#f43f5e)
-    const roseColorBtn = screen.getByLabelText(/Warna Rose/i);
-    fireEvent.click(roseColorBtn);
+    // Pick Pink color (#ec4899)
+    const pinkColorBtn = screen.getByLabelText(/Warna Pink/i);
+    fireEvent.click(pinkColorBtn);
 
     // Pick Heart icon
     const heartIconBtn = screen.getByLabelText(/Ikon Kesehatan/i);
@@ -166,7 +166,7 @@ describe('CategoryManagerModal Component', () => {
         name: 'Asuransi Medis',
         category_type: 'EXPENSE',
         icon: 'heart',
-        color: '#f43f5e',
+        color: '#ec4899',
         monthly_budget: null,
       });
       expect(handleSuccess).toHaveBeenCalled();
@@ -427,5 +427,15 @@ describe('CategoryManagerModal Component', () => {
 
     expect(screen.getByText('Rp 1.500.000/bln')).toBeInTheDocument();
     expect(screen.getByText('Tanpa limit')).toBeInTheDocument();
+  });
+
+  it('COLOR_SWATCHES enforces non-telemetry categorical hues (bans pure red and pure emerald)', () => {
+    const hexValues = COLOR_SWATCHES.map((s) => s.value.toLowerCase());
+    expect(hexValues).not.toContain('#ef4444'); // Banned: Collides with expense/debit
+    expect(hexValues).not.toContain('#10b981'); // Banned: Collides with income/runway safe
+    expect(hexValues).toContain('#06b6d4'); // Cyan
+    expect(hexValues).toContain('#f97316'); // Coral
+    expect(hexValues).toContain('#14b8a6'); // Teal
+    expect(COLOR_SWATCHES.length).toBe(10);
   });
 });

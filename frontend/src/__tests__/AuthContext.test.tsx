@@ -3,11 +3,219 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import * as apiClient from '../services/apiClient';
+import { useDashboardData } from '../hooks/useDashboardData';
+import { useTransactionsLedger } from '../hooks/useTransactionsLedger';
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+const profile = { id: 'same-user', email: 'test@example.com', full_name: 'Test User' };
+const wrapper = ({ children }: { children: React.ReactNode }) => <AuthProvider>{children}</AuthProvider>;
 
 describe('AuthContext and useAuth hook', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.restoreAllMocks();
+  });
+
+  it('logout evicts locally before the network settles', async () => {
+    apiClient.setAuthToken('active-token');
+    const logoutRequest = deferred<unknown>();
+    vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint) =>
+      (endpoint === '/auth/logout' ? logoutRequest.promise : profile) as any);
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
+
+    let logout!: Promise<void>;
+    act(() => { logout = result.current.logout(); });
+    expect(apiClient.getAuthToken()).toBeNull();
+    expect(result.current.user).toBeNull();
+    expect(result.current.token).toBeNull();
+    expect(result.current.isAuthenticated).toBe(false);
+    expect(result.current.isLoading).toBe(false);
+    await act(async () => { logoutRequest.resolve({}); await logout; });
+  });
+
+  it.each(['success', 'failure'] as const)('late auth initialization cannot undo logout (%s)', async (outcome) => {
+    apiClient.setAuthToken('old-token');
+    const init = deferred<typeof profile>();
+    const login = deferred<{ access_token: string }>();
+    vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint) => {
+      if (endpoint === '/auth/me') return init.promise as any;
+      if (endpoint === '/auth/login') return login.promise as any;
+      return {} as any;
+    });
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await act(async () => { await result.current.logout(); });
+    let pendingLogin!: Promise<void>;
+    act(() => { pendingLogin = result.current.login('test@example.com', 'password'); });
+    await act(async () => {
+      if (outcome === 'success') init.resolve(profile);
+      else init.reject(new Error('Expired initialization'));
+    });
+    expect(result.current.user).toBeNull();
+    expect(result.current.token).toBeNull();
+    expect(result.current.isLoading).toBe(true);
+    expect(apiClient.getAuthToken()).toBeNull();
+    vi.mocked(apiClient.apiFetch).mockResolvedValue(profile);
+    await act(async () => { login.resolve({ access_token: 'new-token' }); await pendingLogin; });
+    expect(result.current.user).toEqual(profile);
+    expect(result.current.token).toBe('new-token');
+  });
+
+  it.each(['login', 'register'] as const)('ignores a delayed %s credential response after logout', async (method) => {
+    const request = deferred<{ access_token: string; user: typeof profile }>();
+    vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint) =>
+      (endpoint === `/auth/${method}` ? request.promise : {}) as any);
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    let pending!: Promise<void>;
+    act(() => {
+      pending = method === 'login'
+        ? result.current.login('test@example.com', 'password')
+        : result.current.register('test@example.com', 'password', 'Test User');
+    });
+    await act(async () => { await result.current.logout(); });
+    await act(async () => { request.resolve({ access_token: 'obsolete', user: profile }); await pending; });
+    expect(result.current.user).toBeNull();
+    expect(result.current.isAuthenticated).toBe(false);
+    expect(result.current.isLoading).toBe(false);
+    expect(apiClient.getAuthToken()).toBeNull();
+  });
+
+  it('late logout completion cannot evict a same-user relogin', async () => {
+    apiClient.setAuthToken('same-token');
+    const logoutRequest = deferred<unknown>();
+    vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint) => {
+      if (endpoint === '/auth/logout') return logoutRequest.promise as any;
+      if (endpoint === '/auth/login') return { access_token: 'same-token' } as any;
+      return { ...profile } as any;
+    });
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
+    let logout!: Promise<void>;
+    act(() => { logout = result.current.logout(); });
+    await act(async () => { await result.current.login('test@example.com', 'password'); });
+    await act(async () => { logoutRequest.resolve({}); await logout; });
+    expect(result.current.isAuthenticated).toBe(true);
+    expect(result.current.token).toBe('same-token');
+    expect(apiClient.getAuthToken()).toBe('same-token');
+  });
+
+  it('unmounted initialization cannot clear a later provider credential', async () => {
+    apiClient.setAuthToken('old-token');
+    const init = deferred<typeof profile>();
+    vi.spyOn(apiClient, 'apiFetch').mockReturnValue(init.promise);
+    const { unmount } = renderHook(() => useAuth(), { wrapper });
+    unmount();
+    apiClient.setAuthToken('new-provider-token');
+    await act(async () => { init.reject(new Error('Old provider failure')); });
+    expect(apiClient.getAuthToken()).toBe('new-provider-token');
+  });
+
+  it.each(['different-user', 'same-user'] as const)('real client keeps new dashboard data after old refresh and logout 401 (%s)', async (identity) => {
+    apiClient.setAuthToken('old-token');
+    const nextToken = identity === 'same-user' ? 'old-token' : 'new-token';
+    const nextProfile = identity === 'same-user' ? profile : { ...profile, id: 'new-user' };
+    const refresh = deferred<Response>();
+    const logoutResponse = deferred<Response>();
+    let signedInAgain = false;
+    const summary = {
+      total_liquid_cash: 100, vault_locked_cash: 0, operational_free_cash: 100,
+      days_remaining: 10, daily_safe_runway: 10, health_status: 'HEALTHY', upcoming_bills: [],
+    };
+    const response = (data: unknown, status = 200) => ({ ok: status === 200, status, json: async () => data }) as Response;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const endpoint = String(url);
+      if (endpoint.endsWith('/auth/logout')) return logoutResponse.promise;
+      if (endpoint.endsWith('/auth/login')) {
+        signedInAgain = true;
+        return response({ access_token: nextToken });
+      }
+      if (endpoint.endsWith('/auth/me')) return response(signedInAgain ? nextProfile : profile);
+      if (endpoint.endsWith('/auth/refresh')) return refresh.promise;
+      if (endpoint.endsWith('/dashboard/summary')) {
+        if (!signedInAgain) return response({ detail: 'Expired' }, 401);
+        const authorization = (init?.headers as Record<string, string>).Authorization;
+        return response({ ...summary, daily_safe_runway: authorization === `Bearer ${nextToken}` ? 5 : 999 });
+      }
+      return response([]);
+    });
+    const { result } = renderHook(() => ({
+      auth: useAuth(), dashboard: useDashboardData(), ledger: useTransactionsLedger(),
+    }), { wrapper });
+    await waitFor(() => expect(fetchSpy.mock.calls.some(([url]) => String(url).endsWith('/auth/refresh'))).toBe(true));
+    let logout!: Promise<void>;
+    act(() => { logout = result.current.auth.logout(); });
+    await act(async () => { await result.current.auth.login('test@example.com', 'password'); });
+    await waitFor(() => expect(result.current.dashboard.summary?.daily_safe_runway).toBe(5));
+    await act(async () => { refresh.resolve(response({ access_token: 'obsolete-token' })); });
+    expect(apiClient.getAuthToken()).toBe(nextToken);
+    await act(async () => { await result.current.dashboard.refreshAll(); });
+    expect(result.current.dashboard.summary?.daily_safe_runway).toBe(5);
+    await act(async () => {
+      logoutResponse.resolve(response({ detail: 'Old logout expired' }, 401));
+      await logout;
+    });
+    expect(apiClient.getAuthToken()).toBe(nextToken);
+    expect(result.current.auth.user?.id).toBe(nextProfile.id);
+    expect(result.current.auth.isAuthenticated).toBe(true);
+    expect(result.current.dashboard.error).toBeNull();
+    expect(fetchSpy.mock.calls.filter(([url]) => String(url).endsWith('/dashboard/summary'))).toHaveLength(3);
+  });
+
+  it('keeps both hooks isolated through a batched same-user same-token relogin', async () => {
+    apiClient.setAuthToken('same-token');
+    const summary = {
+      total_liquid_cash: 100, vault_locked_cash: 0, operational_free_cash: 100,
+      days_remaining: 10, daily_safe_runway: 10, health_status: 'HEALTHY', upcoming_bills: [],
+    };
+    const oldDashboard = deferred<typeof summary>();
+    const newDashboard = deferred<typeof summary>();
+    const oldLedger = deferred<any>();
+    const newLedger = deferred<any>();
+    const summaryRequests = [oldDashboard, newDashboard];
+    vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint) => {
+      if (endpoint === '/auth/me') return profile as any;
+      if (endpoint === '/auth/login') return { access_token: 'same-token' } as any;
+      if (endpoint === '/auth/logout') return {} as any;
+      if (endpoint === '/dashboard/summary') return summaryRequests.shift()!.promise as any;
+      return [] as any;
+    });
+    vi.spyOn(apiClient, 'getTransactions').mockReturnValueOnce(oldLedger.promise).mockReturnValueOnce(newLedger.promise);
+    const { result } = renderHook(() => ({
+      auth: useAuth(), dashboard: useDashboardData(), ledger: useTransactionsLedger(),
+    }), { wrapper });
+    await waitFor(() => expect(result.current.auth.isAuthenticated).toBe(true));
+    const oldUser = result.current.auth.user;
+    await act(async () => {
+      await result.current.auth.logout();
+      await result.current.auth.login('test@example.com', 'password');
+    });
+    expect(result.current.auth.user).not.toBe(oldUser);
+    expect(result.current.auth.user?.id).toBe('same-user');
+    expect(result.current.auth.token).toBe('same-token');
+    await act(async () => {
+      oldDashboard.resolve(summary);
+      oldLedger.reject(new Error('Old ledger failure'));
+    });
+    expect(result.current.dashboard.summary).toBeNull();
+    expect(result.current.dashboard.lastUpdatedAt).toBeNull();
+    expect(result.current.dashboard.refreshKey).toBe(0);
+    expect(result.current.dashboard.isLoading).toBe(true);
+    expect(result.current.ledger.error).toBeNull();
+    expect(result.current.ledger.isLoading).toBe(true);
+    await act(async () => {
+      newDashboard.resolve({ ...summary, daily_safe_runway: 5 });
+      newLedger.resolve([]);
+    });
+    expect(result.current.dashboard.summary?.daily_safe_runway).toBe(5);
+    expect(result.current.dashboard.hasLoaded).toBe(true);
+    expect(result.current.ledger.transactions).toEqual([]);
+    expect(result.current.ledger.isLoading).toBe(false);
   });
 
   it('throws an error when useAuth is used outside AuthProvider', () => {

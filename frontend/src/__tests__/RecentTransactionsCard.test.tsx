@@ -43,7 +43,7 @@ describe('RecentTransactionsCard Component', () => {
     expect(incomeEl).toBeInTheDocument();
     expect(incomeEl).toHaveClass('tabular-nums');
 
-    const viewAllBtn = screen.getByRole('button', { name: /lihat semua di buku besar/i });
+    const viewAllBtn = screen.getByRole('button', { name: /Lihat Semua/i });
     fireEvent.click(viewAllBtn);
     expect(handleViewAll).toHaveBeenCalledTimes(1);
   });
@@ -51,5 +51,35 @@ describe('RecentTransactionsCard Component', () => {
   it('renders friendly empty state when no transactions exist', () => {
     render(<RecentTransactionsCard transactions={[]} isLoading={false} onViewAll={vi.fn()} />);
     expect(screen.getByText(/belum ada transaksi/i)).toBeInTheDocument();
+  });
+
+  it('calls onOpenTransaction with the tapped transaction', () => {
+    const handleOpen = vi.fn();
+    render(<RecentTransactionsCard transactions={sampleTransactions} onOpenTransaction={handleOpen} />);
+
+    fireEvent.click(screen.getByText('Makan Nasi Padang'));
+
+    expect(handleOpen).toHaveBeenCalledTimes(1);
+    expect(handleOpen.mock.calls[0][0].id).toBe('tx-1');
+  });
+
+  it('infers income from ledger entries when type is missing', () => {
+    const withoutType: Transaction[] = [
+      {
+        id: 'tx-3',
+        description: 'Setoran Klien',
+        source_channel: 'TELEGRAM',
+        amount: 750000,
+        transaction_date: new Date().toISOString(),
+        ledger_entries: [
+          { id: 'le-1', account_id: 'acc-1', entry_type: 'DEBIT', amount: 750000 },
+          { id: 'le-2', entry_type: 'CREDIT', amount: 750000 },
+        ],
+      },
+    ];
+    render(<RecentTransactionsCard transactions={withoutType} />);
+
+    // A DEBIT account entry means money entered the account -> income
+    expect(screen.getByText(/\+ Rp\s*750[.,]000/)).toBeInTheDocument();
   });
 });

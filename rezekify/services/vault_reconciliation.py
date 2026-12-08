@@ -10,6 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from rezekify.core.timezone import app_today
 from rezekify.db.models import EntryType, Transaction, Vault, VaultType
 from rezekify.services.runway import RunwayService
 
@@ -98,7 +99,7 @@ class VaultReconciliationService:
         if not description or not description.strip():
             return None
 
-        current_date = today or date.today()
+        current_date = today or app_today()
         vaults = [
             v
             for v in (

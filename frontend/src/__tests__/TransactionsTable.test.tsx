@@ -108,7 +108,7 @@ describe('TransactionsTable Component', () => {
   it('filters transactions by search query matching description or source_channel', () => {
     render(<TransactionsTable transactions={mockTransactions} onDelete={vi.fn()} />);
 
-    const searchInput = screen.getByPlaceholderText(/Cari transaksi atau channel/i);
+    const searchInput = screen.getByPlaceholderText(/Cari transaksi/i);
 
     // Search by description
     fireEvent.change(searchInput, { target: { value: 'Nasi Padang' } });
@@ -331,7 +331,7 @@ describe('TransactionsTable Component', () => {
       />
     );
 
-    const searchInput = screen.getByPlaceholderText(/Cari transaksi atau channel/i);
+    const searchInput = screen.getByPlaceholderText(/Cari transaksi/i);
 
     // Type in search input
     fireEvent.change(searchInput, { target: { value: 'Nasi Padang' } });
@@ -409,7 +409,7 @@ describe('TransactionsTable Component', () => {
       />
     );
 
-    const searchInput = screen.getByPlaceholderText(/Cari transaksi atau channel/i);
+    const searchInput = screen.getByPlaceholderText(/Cari transaksi/i);
     const searchWrapper = searchInput.parentElement;
     expect(searchWrapper).toHaveClass('min-w-[200px]', 'flex-1');
 

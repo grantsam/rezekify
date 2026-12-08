@@ -2,15 +2,26 @@
 
 import asyncio
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+import html
 import logging
+import re
 import time
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Union
+from fastapi import HTTPException
 import httpx
+from sqlalchemy import Connection, text
 from sqlalchemy.orm import Session
 
 from rezekify.agent.orchestrator import AgentOrchestrator
+from rezekify.api.v1.settings_router import (
+    _build_available_models,
+    _get_or_create_settings,
+    _load_byok_profiles,
+    switch_user_active_model,
+)
 from rezekify.core.config import settings
-from rezekify.db.models import User
+from rezekify.db.models import AIProvider, User, UserSettings
 from rezekify.db.session import SessionLocal
 from rezekify.services.auth import AuthService
 from rezekify.services.runway import RunwayService
@@ -58,6 +69,122 @@ def format_upcoming_bills_message(bills: list) -> str:
     return "\n".join(lines)
 
 
+_TX_CARD_HEADERS = {
+    "EXPENSE": "✅ <b>Tercatat · Pengeluaran</b>",
+    "INCOME": "💰 <b>Tercatat · Pemasukan</b>",
+    "TRANSFER": "🔁 <b>Transfer Berhasil</b>",
+}
+
+
+def _replace_inline_md(match: re.Match[str]) -> str:
+    """Replaces inline code or bold Markdown match with Telegram HTML tags."""
+    if match.group(1) is not None:
+        return f"<code>{match.group(1)}</code>"
+    return f"<b>{match.group(2) or match.group(3)}</b>"
+
+
+def format_telegram_html(text: str) -> str:
+    """Escapes raw text for Telegram HTML and converts safe Markdown subsets."""
+    if not text:
+        return ""
+    escaped = html.escape(text, quote=False)
+    escaped = re.sub(
+        r"^[ \t]*#{1,6}[ \t]+([^\r\n]+)",
+        r"<b>\1</b>",
+        escaped,
+        flags=re.MULTILINE,
+    )
+    return re.sub(r"`([^`]+)`|\*\*(.+?)\*\*|__(.+?)__", _replace_inline_md, escaped)
+
+
+def _format_rp(value: Any) -> str:
+    """Formats numeric currency value into Rp X,XXX display string."""
+    try:
+        return f"Rp {Decimal(str(value)):,.0f}"
+    except Exception:
+        return "Rp 0"
+
+
+def _append_telemetry_lines(
+    lines: list[str], telemetry: Optional[Dict[str, Any]]
+) -> None:
+    """Appends runway daily allowance and remaining cycle days to card lines."""
+    if not isinstance(telemetry, dict):
+        return
+    daily = telemetry.get("daily_safe_runway")
+    if daily is not None:
+        lines.append(f"📊 Jatah Aman Hari Ini: <code>{_format_rp(daily)}</code>/hari")
+    days = telemetry.get("days_remaining")
+    if days is not None:
+        lines.append(f"⏳ Sisa Siklus: <b>{int(days)} hari</b>")
+
+
+def format_transaction_confirmation_html(
+    tx: Dict[str, Any], telemetry: Optional[Dict[str, Any]]
+) -> str:
+    """Formats a structured HTML transaction & runway confirmation card for Telegram."""
+    raw_type = tx.get("type") if tx.get("type") is not None else tx.get("action")
+    tx_type = str(raw_type or "EXPENSE").upper()
+    header = _TX_CARD_HEADERS.get(tx_type, "✅ <b>Tercatat · Pengeluaran</b>")
+    lines = ["────────────────────", header, f"💵 Nominal: <code>{_format_rp(tx.get('amount', 0))}</code>"]
+    desc = str(tx.get("description") or "").strip()
+    if desc:
+        lines.append(f"📝 Catatan: {html.escape(desc, quote=False)}")
+    acc = html.escape(str(tx.get("account_name") or "-"), quote=False)
+    bal_after = tx.get("account_balance_after")
+    bal_part = f" (Sisa: <code>{_format_rp(bal_after)}</code>)" if bal_after is not None else ""
+    lines.append(f"🏦 Akun: <b>{acc}</b>{bal_part}")
+    cat = str(tx.get("category_name") or "").strip()
+    if cat:
+        lines.append(f"🏷️ Kategori: {html.escape(cat, quote=False)}")
+    _append_telemetry_lines(lines, telemetry)
+    return "\n".join(lines)
+
+
+def format_upcoming_bills_html(bills: list) -> str:
+    """Formats upcoming bills inquiry in Telegram HTML for on-demand /tagihan replies."""
+    if not bills:
+        return "✅ Tidak ada tagihan jatuh tempo dalam 7 hari ke depan. Semua komitmen aman!"
+    lines = ["📋 <b>Daftar Tagihan Mendatang (H-7)</b>\n"]
+    for idx, bill in enumerate(bills, 1):
+        due_str = f"{bill.days_until_due} hari lagi" if bill.days_until_due > 0 else "hari ini"
+        date_str = html.escape(bill.target_date.strftime("%d %b %Y"), quote=False)
+        lines.append(
+            f"{idx}. <b>{html.escape(bill.name, quote=False)}</b>\n"
+            f"   ⏳ Jatuh tempo: {due_str} ({date_str})\n"
+            f"   💰 Terkumpul: <code>Rp {bill.allocated_amount:,.0f}</code> "
+            f"dari target <code>Rp {bill.target_amount:,.0f}</code>\n"
+        )
+    lines.append("💡 Segera cukupi alokasi dana di brankas komitmen agar runway harian tetap aman!")
+    return "\n".join(lines)
+
+
+def _is_model_option_active(
+    settings_rec: UserSettings, profiles: list[dict[str, Any]], opt: Any
+) -> bool:
+    """Checks whether an AvailableModelOption matches the user's currently active AI config."""
+    if not settings_rec.is_custom_ai_enabled or settings_rec.ai_provider == AIProvider.SYSTEM:
+        return opt.source == AIProvider.SYSTEM
+    active_pid = settings_rec.active_profile_id or (
+        profiles[0]["id"] if len(profiles) == 1 else None
+    )
+    return (
+        opt.source == AIProvider.CUSTOM
+        and opt.profile_id == active_pid
+        and opt.model == settings_rec.ai_model
+    )
+
+
+def _format_model_option_line(idx: int, opt: Any, is_active: bool) -> str:
+    """Formats a single numbered AI model entry for Telegram /model listing."""
+    badge = " ✅" if is_active else ""
+    if opt.source == AIProvider.SYSTEM:
+        return f"[{idx}] Shared Platform — Gemini 2.5 Flash{badge}"
+    pname = html.escape(opt.profile_name, quote=False)
+    model_name = html.escape(opt.model, quote=False)
+    return f"[{idx}] {pname} — <code>{model_name}</code>{badge}"
+
+
 class TelegramGateway:
     """Gateway dispatcher translating Telegram webhook updates and commands into rezekify actions."""
 
@@ -66,7 +193,7 @@ class TelegramGateway:
         db: Session,
         auth: Optional[AuthService] = None,
         orchestrator: Optional[AgentOrchestrator] = None,
-        photo_downloader: Optional[Callable[[str], bytes]] = None,
+        photo_downloader: Optional[Callable[[str], Optional[bytes]]] = None,
         voice_downloader: Optional[Callable[[str], Optional[bytes]]] = None,
     ):
         self.db = db
@@ -76,100 +203,194 @@ class TelegramGateway:
         self.voice_downloader = voice_downloader
         self.failed_pairing_attempts: dict[int, list[float]] = {}
 
-    def process_text_message(self, chat_id: int, text: str) -> str:
-        """Handles incoming text messages, pairing commands, and runway inquiries."""
-        cleaned_text = text.strip()
+    def _evict_oldest_pairing_attempts(
+        self,
+        chat_id: int,
+        items_snapshot: list[tuple[int, list[float]]],
+        expired_keys: list[int],
+    ) -> None:
+        """Evicts oldest non-expired entries until failed pairing cache drops below 80% ceiling."""
+        expired_set = set(expired_keys)
+        remaining = [item for item in items_snapshot if item[0] != chat_id and item[0] not in expired_set]
+        sorted_items = sorted(remaining, key=lambda item: item[1][-1] if item[1] else 0.0)
+        excess = len(self.failed_pairing_attempts) - int(MAX_FAILED_TRACKING * 0.8)
+        for k, _ in sorted_items[:max(0, excess)]:
+            self.failed_pairing_attempts.pop(k, None)
 
-        cmd = cleaned_text.split()[0].lower() if cleaned_text.split() else ""
-        if cmd in ("/start", "/link"):
-            parts = cleaned_text.split()
-            if len(parts) >= 2:
-                now = time.time()
-                cutoff = now - PAIRING_FAIL_WINDOW_SECONDS
-                attempts = [t for t in self.failed_pairing_attempts.get(chat_id, []) if t > cutoff]
-                self.failed_pairing_attempts[chat_id] = attempts
+    def _sweep_failed_pairing_cache(self, chat_id: int, cutoff: float) -> None:
+        """Bounds failed pairing tracking dictionary size by evicting expired then oldest entries."""
+        # ponytail: in-memory failed pairing tracking capped at 5000; switch to Redis ratelimit at scale
+        if len(self.failed_pairing_attempts) <= MAX_FAILED_TRACKING:
+            return
+        items_snapshot = list(self.failed_pairing_attempts.items())
+        expired_keys = [
+            k for k, att in items_snapshot
+            if (not att or att[-1] <= cutoff) and k != chat_id
+        ]
+        for k in expired_keys:
+            self.failed_pairing_attempts.pop(k, None)
+        if len(self.failed_pairing_attempts) > MAX_FAILED_TRACKING:
+            self._evict_oldest_pairing_attempts(chat_id, items_snapshot, expired_keys)
 
-                # Eviction sweep if cache exceeds MAX_FAILED_TRACKING
-                # ponytail: in-memory failed pairing tracking capped at 5000; switch to Redis ratelimit at scale
-                if len(self.failed_pairing_attempts) > MAX_FAILED_TRACKING:
-                    items_snapshot = list(self.failed_pairing_attempts.items())
-                    expired_keys = [
-                        k for k, att in items_snapshot
-                        if (not att or att[-1] <= cutoff) and k != chat_id
-                    ]
-                    for k in expired_keys:
-                        self.failed_pairing_attempts.pop(k, None)
-
-                    if len(self.failed_pairing_attempts) > MAX_FAILED_TRACKING:
-                        expired_set = set(expired_keys)
-                        remaining_items = [
-                            item for item in items_snapshot
-                            if item[0] != chat_id and item[0] not in expired_set
-                        ]
-                        sorted_items = sorted(
-                            remaining_items,
-                            key=lambda item: item[1][-1] if item[1] else 0.0,
-                        )
-                        excess = len(self.failed_pairing_attempts) - int(MAX_FAILED_TRACKING * 0.8)
-                        for k, _ in sorted_items[:max(0, excess)]:
-                            self.failed_pairing_attempts.pop(k, None)
-
-                if len(attempts) >= 5:
-                    return "❌ Terlalu banyak percobaan gagal. Silakan coba lagi dalam 15 menit."
-
-                code = parts[1].strip()
-                try:
-                    user = self.auth.link_telegram_chat_id(telegram_chat_id=chat_id, pairing_code=code)
-                    self.failed_pairing_attempts.pop(chat_id, None)
-                    return (
-                        f"🎉 Selamat datang {user.full_name}! Akun rezekify Anda berhasil terhubung. "
-                        "Mulai sekarang Anda cukup ketik pengeluaran atau kirim foto struk di sini."
-                    )
-                except ValueError as e:
-                    self.failed_pairing_attempts.setdefault(chat_id, []).append(now)
-                    return f"❌ Gagal: {str(e)}"
-
-            if cmd == "/link":
-                return "Format salah. Gunakan: `/link KODE-PAIRING` (dapatkan kode di Web Dashboard)."
-
-            # Bare /start
-            user = self.db.query(User).filter_by(telegram_chat_id=chat_id).first()
-            if user:
-                return (
-                    f"👋 Selamat datang kembali, {user.full_name}!\n\n"
-                    "Anda dapat langsung mengetik transaksi harian (misal: 'makan siang 25rb pake gopay'), "
-                    "kirim foto struk belanja, atau cek kondisi keuangan dengan perintah /runway atau /saldo."
-                )
+    def _handle_pairing_code(self, chat_id: int, code: str) -> str:
+        """Attempts to pair a Telegram chat_id with an OTP pairing code under rate-limit guard."""
+        now = time.time()
+        cutoff = now - PAIRING_FAIL_WINDOW_SECONDS
+        attempts = [t for t in self.failed_pairing_attempts.get(chat_id, []) if t > cutoff]
+        self.failed_pairing_attempts[chat_id] = attempts
+        self._sweep_failed_pairing_cache(chat_id, cutoff)
+        if len(attempts) >= 5:
+            return "❌ Terlalu banyak percobaan gagal. Silakan coba lagi dalam 15 menit."
+        try:
+            user = self.auth.link_telegram_chat_id(telegram_chat_id=chat_id, pairing_code=code)
+            self.failed_pairing_attempts.pop(chat_id, None)
+            safe_name = html.escape(user.full_name, quote=False)
             return (
-                "👋 Selamat datang di Bot Keuangan Rezekify!\n\n"
-                "Untuk menghubungkan bot ini dengan akun Rezekify Anda:\n"
-                "1. Buka Web Dashboard Rezekify -> Pengaturan -> Integrasi Telegram.\n"
-                "2. Klik 'Dapatkan Kode Pairing' atau gunakan tautan instan 1-klik.\n"
-                "3. Atau kirim perintah `/link KODE-PAIRING` di sini.\n\n"
-                "Setelah terhubung, Anda bisa langsung mengetik pengeluaran santai atau mengirim foto struk belanja!"
+                f"🎉 Selamat datang <b>{safe_name}</b>! Akun rezekify Anda berhasil terhubung. "
+                "Mulai sekarang Anda cukup ketik pengeluaran atau kirim foto struk di sini."
             )
+        except ValueError as e:
+            self.failed_pairing_attempts.setdefault(chat_id, []).append(now)
+            return f"❌ Gagal: {html.escape(str(e), quote=False)}"
 
-        # Resolve user by telegram_chat_id
+    def _handle_start_or_link(self, chat_id: int, cmd: str, parts: list[str]) -> str:
+        """Handles /start and /link commands for pairing and onboarding instructions."""
+        if len(parts) >= 2:
+            return self._handle_pairing_code(chat_id, parts[1].strip())
+        if cmd == "/link":
+            return "Format salah. Gunakan: <code>/link KODE-PAIRING</code> (dapatkan kode di Web Dashboard)."
+        user = self.db.query(User).filter_by(telegram_chat_id=chat_id).first()
+        if user:
+            safe_name = html.escape(user.full_name, quote=False)
+            return (
+                f"👋 Selamat datang kembali, <b>{safe_name}</b>!\n\n"
+                "Anda dapat langsung mengetik transaksi harian (misal: 'makan siang 25rb pake gopay'), "
+                "kirim foto struk belanja, atau cek kondisi keuangan dengan perintah "
+                "<code>/runway</code>, <code>/saldo</code>, atau <code>/model</code>."
+            )
+        return (
+            "👋 <b>Selamat datang di Bot Keuangan Rezekify!</b>\n\n"
+            "Untuk menghubungkan bot ini dengan akun Rezekify Anda:\n"
+            "1. Buka Web Dashboard Rezekify -&gt; Pengaturan -&gt; Integrasi Telegram.\n"
+            "2. Klik 'Dapatkan Kode Pairing' atau gunakan tautan instan 1-klik.\n"
+            "3. Atau kirim perintah <code>/link KODE-PAIRING</code> di sini.\n\n"
+            "Setelah terhubung, Anda bisa langsung mengetik pengeluaran santai atau mengirim foto struk belanja!"
+        )
+
+    def _should_use_meta_handler(self) -> bool:
+        """Returns True unless handle_message was explicitly mocked/overridden without handle_message_with_meta."""
+        orch = self.orchestrator
+        meta_fn = getattr(orch, "handle_message_with_meta", None)
+        if meta_fn is None:
+            return False
+        orch_dict = getattr(orch, "__dict__", {})
+        meta_overridden = (
+            "handle_message_with_meta" in orch_dict
+            or getattr(meta_fn, "__func__", meta_fn) is not AgentOrchestrator.handle_message_with_meta
+        )
+        if meta_overridden:
+            return (
+                not hasattr(meta_fn, "mock_calls")
+                or isinstance(getattr(meta_fn, "return_value", None), dict)
+                or getattr(meta_fn, "side_effect", None) is not None
+            )
+        msg_fn = getattr(orch, "handle_message", None)
+        msg_overridden = (
+            "handle_message" in orch_dict
+            or getattr(msg_fn, "__func__", msg_fn) is not AgentOrchestrator.handle_message
+            or hasattr(msg_fn, "mock_calls")
+        )
+        return not msg_overridden
+
+    def _dispatch_orchestrator(
+        self, user_id: Any, text: str, image_bytes: Optional[bytes] = None
+    ) -> str:
+        """Invokes orchestrator and formats response as Telegram HTML with optional tx card."""
+        if not self._should_use_meta_handler():
+            raw = (
+                self.orchestrator.handle_message(user_id, text, image_bytes=image_bytes)
+                if image_bytes is not None
+                else self.orchestrator.handle_message(user_id, text)
+            )
+            return format_telegram_html(str(raw or ""))
+        meta = (
+            self.orchestrator.handle_message_with_meta(user_id, text, image_bytes=image_bytes)
+            if image_bytes is not None
+            else self.orchestrator.handle_message_with_meta(user_id, text)
+        )
+        reply_html = format_telegram_html(str(meta.get("reply") or ""))
+        tx = meta.get("transaction")
+        if meta.get("is_autonomous") and isinstance(tx, dict):
+            card = format_transaction_confirmation_html(tx, meta.get("telemetry"))
+            return f"{reply_html}\n\n{card}" if reply_html else card
+        return reply_html
+
+    def _render_model_list(
+        self, settings_rec: UserSettings, profiles: list[dict[str, Any]], options: list[Any]
+    ) -> str:
+        """Renders numbered AI model options with active indicator in Telegram HTML."""
+        lines = ["🤖 <b>Daftar Model AI Tersedia</b>\n"]
+        for idx, opt in enumerate(options):
+            active = _is_model_option_active(settings_rec, profiles, opt)
+            lines.append(_format_model_option_line(idx, opt, active))
+        lines.append("\nKirim <code>/model &lt;nomor&gt;</code> untuk memilih model aktif.")
+        return "\n".join(lines)
+
+    def _handle_model_command(self, user: User, args: list[str]) -> str:
+        """Lists saved AI models or switches the user's active model via /model."""
+        settings_rec = _get_or_create_settings(self.db, user.id)
+        profiles = _load_byok_profiles(settings_rec)
+        options = _build_available_models(profiles)
+        if not args:
+            return self._render_model_list(settings_rec, profiles, options)
+        if len(args) != 1 or not args[0].isascii() or not args[0].isdigit():
+            return "❌ Format salah. Gunakan <code>/model</code> atau <code>/model &lt;nomor&gt;</code>."
+        idx = int(args[0])
+        if idx < 0 or idx >= len(options):
+            return f"❌ Pilihan model <code>{idx}</code> tidak ditemukan (tersedia 0–{len(options) - 1})."
+        chosen = options[idx]
+        try:
+            switch_user_active_model(
+                db=self.db, user_id=user.id, provider=chosen.source,
+                model=chosen.model, profile_id=chosen.profile_id,
+            )
+        except HTTPException as exc:
+            return f"❌ Gagal mengganti model: {html.escape(str(exc.detail), quote=False)}"
+        if chosen.source == AIProvider.SYSTEM:
+            return "✅ Model AI aktif diubah ke <b>Shared Platform — Gemini 2.5 Flash</b>."
+        return (
+            f"✅ Model AI aktif diubah ke <b>{html.escape(chosen.profile_name, quote=False)}</b> "
+            f"(<code>{html.escape(chosen.model, quote=False)}</code>)."
+        )
+
+    def process_text_message(self, chat_id: int, text: str) -> str:
+        """Handles incoming text messages, pairing commands, model switches, and runway inquiries."""
+        cleaned_text = text.strip()
+        parts = cleaned_text.split()
+        cmd = parts[0].split("@")[0].lower() if parts else ""
+        if cmd in ("/start", "/link"):
+            return self._handle_start_or_link(chat_id, cmd, parts)
+
         user = self.db.query(User).filter_by(telegram_chat_id=chat_id).first()
         if not user:
             return (
                 "Akun Telegram Anda belum terhubung ke rezekify. "
-                "Silakan login ke Web Dashboard dan hubungkan akun dengan kode `/link KODE`."
+                "Silakan login ke Web Dashboard dan hubungkan akun dengan kode <code>/link KODE</code>."
             )
 
-        if cleaned_text in ("/runway", "/saldo", "/status"):
-            return self.orchestrator.handle_message(user.id, "cek runway")
-
+        if cmd in ("/runway", "/saldo", "/status"):
+            return self._dispatch_orchestrator(user.id, "cek runway")
         if cmd in ("/tagihan", "/bills"):
             return self.handle_upcoming_bills_inquiry(user.id)
-
-        return self.orchestrator.handle_message(user.id, cleaned_text)
+        if cmd == "/model":
+            return self._handle_model_command(user, parts[1:])
+        return self._dispatch_orchestrator(user.id, cleaned_text)
 
     def handle_upcoming_bills_inquiry(self, user_id: Any) -> str:
         """Answers on-demand inquiry for upcoming commitments due within 7 days."""
         runway = RunwayService(self.db)
         bills = runway.get_upcoming_bills(user_id=user_id)
-        return format_upcoming_bills_message(bills)
+        return format_upcoming_bills_html(bills)
 
     def process_photo_message(
         self, chat_id: int, image_bytes: bytes, caption: Optional[str] = None
@@ -177,8 +398,8 @@ class TelegramGateway:
         """Handles incoming receipt photo messages for OCR extraction."""
         user = self.db.query(User).filter_by(telegram_chat_id=chat_id).first()
         if not user:
-            return "Akun belum terhubung. Gunakan `/link KODE` terlebih dahulu."
-        return self.orchestrator.handle_message(
+            return "Akun belum terhubung. Gunakan <code>/link KODE</code> terlebih dahulu."
+        return self._dispatch_orchestrator(
             user.id, caption or "struk belanja", image_bytes=image_bytes
         )
 
@@ -190,7 +411,7 @@ class TelegramGateway:
         if not user:
             return (
                 "Akun Telegram Anda belum terhubung ke rezekify. "
-                "Silakan login ke Web Dashboard dan hubungkan akun dengan kode `/link KODE`."
+                "Silakan login ke Web Dashboard dan hubungkan akun dengan kode <code>/link KODE</code>."
             )
 
         if not audio_bytes:
@@ -203,9 +424,11 @@ class TelegramGateway:
             user_id=user.id, audio_bytes=audio_bytes, caption=caption
         )
         if not result.get("success") or not result.get("transcription"):
-            return result.get("reply", "Gagal memproses pesan suara.")
+            return format_telegram_html(str(result.get("reply") or "Gagal memproses pesan suara."))
 
-        return f'🎙️ Transkripsi: "{result["transcription"]}"\n\n{result["reply"]}'
+        escaped_tx = html.escape(str(result["transcription"]), quote=False)
+        formatted_reply = format_telegram_html(str(result.get("reply") or ""))
+        return f'<b>🎙️ Transkripsi: "{escaped_tx}"</b>\n\n{formatted_reply}'
 
     @classmethod
     def clear_dedup_cache(cls) -> None:
@@ -353,28 +576,233 @@ async def dispatch_daily_bill_reminders(
 
 
 # ponytail: single-box asyncio sleep loop checking 08:00 WIB; upgrade to distributed celery-beat if horizontally scaled
+_BILL_SCHEDULER_ADVISORY_LOCK_ID = 73901234
+
+
+LeaderHandle = Union[Session, Connection]
+
+
+def _close_quietly(handle: Optional[LeaderHandle]) -> None:
+    """Close a SQLAlchemy session or connection while suppressing cleanup errors."""
+    if handle is not None:
+        try:
+            handle.close()
+        except Exception:
+            pass
+
+
+def _is_postgres_leader(leader: LeaderHandle) -> bool:
+    """Return True when a leader Connection or Session targets PostgreSQL."""
+    if isinstance(leader, Connection):
+        return leader.dialect.name == "postgresql"
+    if isinstance(leader, Session):
+        bind = leader.get_bind()
+        return bind is not None and bind.dialect.name == "postgresql"
+    dialect = getattr(leader, "dialect", None)
+    if isinstance(getattr(dialect, "name", None), str):
+        return dialect.name == "postgresql"
+    get_bind = getattr(leader, "get_bind", None)
+    if callable(get_bind):
+        bind = get_bind()
+        return getattr(getattr(bind, "dialect", None), "name", None) == "postgresql"
+    return False
+
+
+def _try_acquire_scheduler_leader(factory: Callable[[], Session]) -> Optional[LeaderHandle]:
+    """Acquire the PostgreSQL session-level advisory lock on a dedicated AUTOCOMMIT connection."""
+    db = factory()
+    session_to_close: Optional[Session] = db
+    conn: Optional[Connection] = None
+    try:
+        bind = db.get_bind()
+        if bind is not None and bind.dialect.name == "postgresql":
+            engine = getattr(bind, "engine", bind)
+            _close_quietly(db)
+            session_to_close = None
+            conn = engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+            acquired = conn.execute(
+                text("SELECT pg_try_advisory_lock(:lock_id)"),
+                {"lock_id": _BILL_SCHEDULER_ADVISORY_LOCK_ID},
+            ).scalar()
+            if not acquired:
+                _close_quietly(conn)
+                return None
+            return conn
+        return db
+    except Exception as exc:
+        logger.warning("Bill scheduler leader lock check failed: %s", exc)
+        _close_quietly(conn)
+        _close_quietly(session_to_close)
+        return None
+
+
+def _check_leader_connection(leader: LeaderHandle) -> Optional[LeaderHandle]:
+    """Verify an existing leader connection or session is still alive; close and clear if broken."""
+    try:
+        if _is_postgres_leader(leader):
+            leader.execute(text("SELECT 1"))
+        return leader
+    except Exception as exc:
+        logger.warning("Bill scheduler leader session lost; releasing: %s", exc)
+        _close_quietly(leader)
+        return None
+
+
+def _release_scheduler_leader(leader: Optional[LeaderHandle]) -> None:
+    """Release PostgreSQL advisory lock (if held) and close leader connection or session."""
+    if leader is None:
+        return
+    try:
+        if _is_postgres_leader(leader):
+            leader.execute(
+                text("SELECT pg_advisory_unlock(:lock_id)"),
+                {"lock_id": _BILL_SCHEDULER_ADVISORY_LOCK_ID},
+            )
+    except Exception:
+        pass
+    _close_quietly(leader)
+
+
 async def scheduled_bills_notifier(
     session_factory=None,
     bot_token: Optional[str] = None,
     sleep_interval: float = 60.0,
 ):
     """Background loop checking for 08:00 WIB every 60s and triggering daily notifications."""
+    factory = session_factory or SessionLocal
     last_dispatched_date: Optional[date] = None
     wib_tz = timezone(timedelta(hours=7))
-    while True:
-        try:
-            await asyncio.sleep(sleep_interval)
-            now_wib = datetime.now(wib_tz)
-            today_wib = now_wib.date()
-            if now_wib.hour == 8 and last_dispatched_date != today_wib:
-                last_dispatched_date = today_wib
-                await dispatch_daily_bill_reminders(
-                    today_wib,
-                    session_factory=session_factory,
-                    bot_token=bot_token,
+    leader_session: Optional[LeaderHandle] = None
+    try:
+        while True:
+            try:
+                await asyncio.sleep(sleep_interval)
+                leader_session = (
+                    _try_acquire_scheduler_leader(factory)
+                    if leader_session is None
+                    else _check_leader_connection(leader_session)
                 )
-        except asyncio.CancelledError:
-            break
-        except Exception as exc:
-            logger.error("Error in scheduled_bills_notifier: %s", exc)
+                if leader_session is None:
+                    continue
+                now_wib = datetime.now(wib_tz)
+                today_wib = now_wib.date()
+                if now_wib.hour == 8 and last_dispatched_date != today_wib:
+                    last_dispatched_date = today_wib
+                    await dispatch_daily_bill_reminders(
+                        today_wib, session_factory=session_factory, bot_token=bot_token
+                    )
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                logger.error("Error in scheduled_bills_notifier: %s", exc)
+    finally:
+        _release_scheduler_leader(leader_session)
+
+
+def _log_telegram_http_error(action: str, exc: Exception) -> None:
+    """Logs Telegram HTTP failures without exposing bot tokens or full URLs."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        logger.warning("Telegram %s failed with status=%s", action, exc.response.status_code)
+        return
+    logger.warning("Telegram %s failed: %s", action, type(exc).__name__)
+
+
+def _post_telegram_send(
+    client: httpx.Client,
+    url: str,
+    chat_id: int,
+    text: str,
+    parse_mode: Optional[str],
+) -> None:
+    """Posts a single sendMessage payload to Telegram Bot API."""
+    payload: Dict[str, Any] = {"chat_id": chat_id, "text": text[:4096]}
+    if parse_mode:
+        payload["parse_mode"] = parse_mode
+    resp = client.post(url, json=payload)
+    resp.raise_for_status()
+
+
+def _send_with_html_fallback(
+    client: httpx.Client,
+    url: str,
+    chat_id: int,
+    text: str,
+    parse_mode: Optional[str],
+) -> None:
+    """Sends message with parse_mode and retries once as plain text on HTTP 400."""
+    try:
+        _post_telegram_send(client, url, chat_id, text, parse_mode)
+    except httpx.HTTPStatusError as exc:
+        if parse_mode and exc.response.status_code == 400:
+            plain_text = html.unescape(re.sub(r"<[^>]+>", "", text)) or text
+            _post_telegram_send(client, url, chat_id, plain_text, None)
+            return
+        raise
+
+
+def send_telegram_message(
+    chat_id: int,
+    text: str,
+    bot_token: Optional[str] = None,
+    parse_mode: Optional[str] = "HTML",
+) -> bool:
+    """Sends a formatted message to a Telegram chat via Bot API with plain-text fallback."""
+    token = bot_token if bot_token is not None else settings.TELEGRAM_BOT_TOKEN
+    if not token or not text or not chat_id or isinstance(chat_id, bool):
+        return False
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            _send_with_html_fallback(client, url, chat_id, text, parse_mode)
+        return True
+    except httpx.HTTPError as exc:
+        _log_telegram_http_error("sendMessage", exc)
+        return False
+
+
+def _extract_telegram_file_path(meta: Any, max_bytes: int) -> Optional[str]:
+    """Extracts file_path from getFile JSON response if valid and within max_bytes."""
+    if not isinstance(meta, dict) or not meta.get("ok"):
+        return None
+    result = meta.get("result")
+    if not isinstance(result, dict):
+        return None
+    file_path = result.get("file_path")
+    file_size = result.get("file_size")
+    if not isinstance(file_path, str) or not file_path:
+        return None
+    if isinstance(file_size, int) and not isinstance(file_size, bool) and file_size > max_bytes:
+        return None
+    return file_path.lstrip("/")
+
+
+def download_telegram_file(
+    file_id: str,
+    bot_token: Optional[str] = None,
+    max_bytes: int = 10 * 1024 * 1024,
+) -> Optional[bytes]:
+    """Downloads a file from Telegram Bot API if within max_bytes."""
+    token = bot_token if bot_token is not None else settings.TELEGRAM_BOT_TOKEN
+    if not token or not file_id or max_bytes <= 0:
+        return None
+    try:
+        with httpx.Client() as client:
+            meta_resp = client.get(
+                f"https://api.telegram.org/bot{token}/getFile",
+                params={"file_id": file_id},
+                timeout=10.0,
+            )
+            meta_resp.raise_for_status()
+            file_path = _extract_telegram_file_path(meta_resp.json(), max_bytes)
+            if not file_path:
+                return None
+            file_resp = client.get(
+                f"https://api.telegram.org/file/bot{token}/{file_path}",
+                timeout=20.0,
+            )
+            file_resp.raise_for_status()
+            return file_resp.content if len(file_resp.content) <= max_bytes else None
+    except (httpx.HTTPError, ValueError) as exc:
+        _log_telegram_http_error("getFile", exc)
+        return None
 

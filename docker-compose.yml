@@ -23,7 +23,7 @@ services:
           memory: 256M
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_secure_production_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be provided}
       POSTGRES_DB: ${POSTGRES_DB:-rezekify}
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
@@ -58,13 +58,30 @@ services:
       ENVIRONMENT: production
       DEBUG: "false"
       PROJECT_NAME: rezekify
-      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres_secure_production_password}@db:5432/${POSTGRES_DB:-rezekify}
+      TZ: Asia/Jakarta
+      APP_TIMEZONE: Asia/Jakarta
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be provided}@db:5432/${POSTGRES_DB:-rezekify}
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be provided in production}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost,https://localhost}
       ALGORITHM: HS256
-      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-10080}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      SHOW_DOCS: ${SHOW_DOCS:-false}
       GEMINI_API_KEYS: ${GEMINI_API_KEYS:-}
       GROQ_API_KEYS: ${GROQ_API_KEYS:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-Rezekify_bot}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-Rezekify Security}
+      SMTP_TLS: ${SMTP_TLS:-true}
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
     depends_on:
       db:

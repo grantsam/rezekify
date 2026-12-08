@@ -24,7 +24,7 @@ import {
 import { Account, DistributionStrategy, Vault, VaultDistributeRequest } from '../types/api';
 import { distributeToVaults } from '../services/apiClient';
 import { formatRupiah } from '../utils/formatters';
-import { MODAL_MOTION_PROPS } from '../utils/motion';
+import { MODAL_MOTION_PROPS, useHasBeenOpened } from '../utils/motion';
 
 export interface LumpSumAllocationModalProps {
   isOpen: boolean;
@@ -223,7 +223,9 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
     }
   }, [isOpen, vaults]);
 
-  if (!isOpen) return null;
+  const hasOpened = useHasBeenOpened(isOpen);
+
+  if (!hasOpened) return null;
 
   const totalAmount = parseFloat(totalAmountStr) || 0;
   const totalAllocated = Object.values(allocations).reduce((sum, amt) => sum + (amt || 0), 0);
@@ -307,8 +309,6 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
   };
 
   const handleClose = () => {
-    setTotalAmountStr('');
-    setSelectedAccountId('');
     setErrorMessage(null);
     onClose();
   };

@@ -1,18 +1,24 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <script src="/theme-init.js"></script>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Rezekify — Autonomous Multi-Modal Personal Finance Manager & Deterministic Runway Engine. Kelola pengeluaran harian dan tagihan H-7 secara aman dan terukur." />
     <title>Rezekify — Autonomous Financial Runway</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
-      rel="stylesheet"
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5nw.woff2"
+      crossorigin
     />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=optional" />
   </head>
-  <body class="bg-[#0c0c0e] text-zinc-100 antialiased selection:bg-indigo-500/30">
+  <body class="bg-[#0c0c0e] text-zinc-100 antialiased selection:bg-teal-500/30">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

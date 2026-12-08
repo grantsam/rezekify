@@ -16,6 +16,7 @@ from rezekify.db.models import (
     Vault,
     VaultType,
 )
+from rezekify.core.timezone import app_today, get_app_tz
 from rezekify.services.runway import (
     CategorySpendingBreakdownReport,
     DailySpendingBreakdownReport,
@@ -497,11 +498,13 @@ def test_calculate_runway_includes_today_spent(db_session, sample_user):
         category_id=None,
         amount=Decimal("45000.00"),
         description="Makan siang",
-        transaction_date=datetime.now(),
+        # Aware-UTC timestamp inside the current app (WIB) day so the test is
+        # deterministic regardless of the host clock's timezone.
+        transaction_date=datetime.now(get_app_tz()).astimezone(timezone.utc),
     )
 
     runway_service = RunwayService(db_session)
-    report = runway_service.calculate_runway(user_id=sample_user.id, today=date.today())
+    report = runway_service.calculate_runway(user_id=sample_user.id, today=app_today())
     assert hasattr(report, "today_spent")
     assert report.today_spent == Decimal("45000.00")
 
@@ -1336,14 +1339,14 @@ def test_get_cashflow_summary_cycle_date_boundary_isolation(db_session, sample_u
 
     ledger = LedgerService(db_session)
 
-    # 1. Before cycle start: Aug 24 -> excluded
+    # 1. Before cycle start: Aug 24 daytime (before 00:00 WIB Aug 25) -> excluded
     ledger.record_income(
         user_id=sample_user.id,
         account_id=acc.id,
         category_id=cat_inc.id,
         amount=Decimal("1000000.00"),
         description="Old Income",
-        transaction_date=datetime(2026, 8, 24, 23, 59, tzinfo=timezone.utc),
+        transaction_date=datetime(2026, 8, 24, 10, 0, tzinfo=timezone.utc),
     )
     # 2. On cycle start: Aug 25 -> included
     ledger.record_income(
@@ -1363,14 +1366,14 @@ def test_get_cashflow_summary_cycle_date_boundary_isolation(db_session, sample_u
         description="Mid Cycle Expense",
         transaction_date=datetime(2026, 9, 5, 12, 0, tzinfo=timezone.utc),
     )
-    # 4. On cycle end: Sept 20 -> included
+    # 4. On cycle end: Sept 20 (within the WIB day) -> included
     ledger.record_expense(
         user_id=sample_user.id,
         account_id=acc.id,
         category_id=cat_exp.id,
         amount=Decimal("500000.00"),
         description="Cycle End Expense",
-        transaction_date=datetime(2026, 9, 20, 18, 0, tzinfo=timezone.utc),
+        transaction_date=datetime(2026, 9, 20, 10, 0, tzinfo=timezone.utc),
     )
     # 5. After cycle end: Sept 21 -> excluded
     ledger.record_expense(

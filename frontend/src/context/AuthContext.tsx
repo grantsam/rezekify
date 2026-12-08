@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { apiFetch, getAuthToken, setAuthToken, clearAuthToken } from '../services/apiClient';
 import { GenericMessageResponse } from '../types/api';
 
@@ -26,69 +26,79 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [token, setToken] = useState<string | null>(getAuthToken());
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(getAuthToken()));
+
+  const authVersion = useRef(0);
+  const mounted = useRef(false);
+  const isCurrent = (version: number) => mounted.current && authVersion.current === version;
 
   useEffect(() => {
-    let isMounted = true;
+    mounted.current = true;
+    const version = ++authVersion.current;
     const initAuth = async () => {
       const storedToken = getAuthToken();
       if (!storedToken) {
-        if (isMounted) {
-          setUser(null);
-          setToken(null);
-          setIsLoading(false);
-        }
+        setUser(null);
+        setToken(null);
+        setIsLoading(false);
         return;
       }
 
       try {
         const userProfile = await apiFetch<UserProfile>('/auth/me');
-        if (isMounted) {
-          setUser(userProfile);
-          setToken(storedToken);
+        if (isCurrent(version) && getAuthToken()) {
+          setUser({ ...userProfile });
+          setToken(getAuthToken());
         }
       } catch {
-        clearAuthToken();
-        if (isMounted) {
+        if (isCurrent(version)) {
+          clearAuthToken();
           setUser(null);
           setToken(null);
         }
       } finally {
-        if (isMounted) {
-          setIsLoading(false);
-        }
+        if (isCurrent(version)) setIsLoading(false);
       }
     };
 
-    initAuth();
+    void initAuth();
 
     return () => {
-      isMounted = false;
+      mounted.current = false;
+      ++authVersion.current;
     };
   }, []);
 
   const login = async (email: string, password: string): Promise<void> => {
+    if (!mounted.current) return;
+    const version = ++authVersion.current;
     setIsLoading(true);
     try {
       const res = await apiFetch<{ access_token: string }>('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password }),
       });
+      if (!isCurrent(version)) return;
       setAuthToken(res.access_token);
       const userProfile = await apiFetch<UserProfile>('/auth/me');
-      setUser(userProfile);
-      setToken(res.access_token);
+      if (!isCurrent(version) || !getAuthToken()) return;
+      // A new profile identity distinguishes even a same-user, same-token relogin.
+      setUser({ ...userProfile });
+      setToken(getAuthToken());
     } catch (err) {
+      if (!isCurrent(version)) return;
       clearAuthToken();
       setUser(null);
       setToken(null);
       throw err;
     } finally {
-      setIsLoading(false);
+      if (isCurrent(version)) setIsLoading(false);
     }
   };
 
   const register = async (email: string, password: string, fullName: string): Promise<void> => {
+    if (!mounted.current) return;
+    const version = ++authVersion.current;
     setIsLoading(true);
     try {
       const res = await apiFetch<{
@@ -100,32 +110,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         body: JSON.stringify({ email, password, full_name: fullName }),
       });
 
+      if (!isCurrent(version)) return;
       setAuthToken(res.access_token);
       let userProfile = res.user;
       if (!userProfile) {
         userProfile = await apiFetch<UserProfile>('/auth/me');
       }
-      setUser(userProfile);
-      setToken(res.access_token);
+      if (!isCurrent(version) || !getAuthToken()) return;
+      setUser({ ...userProfile });
+      setToken(getAuthToken());
     } catch (err) {
+      if (!isCurrent(version)) return;
       clearAuthToken();
       setUser(null);
       setToken(null);
       throw err;
     } finally {
-      setIsLoading(false);
+      if (isCurrent(version)) setIsLoading(false);
     }
   };
 
   const logout = async (): Promise<void> => {
+    ++authVersion.current;
+    // apiFetch captures the current credential synchronously, before local eviction.
+    const request = apiFetch('/auth/logout', { method: 'POST' });
+    clearAuthToken();
+    setUser(null);
+    setToken(null);
+    setIsLoading(false);
     try {
-      await apiFetch('/auth/logout', { method: 'POST' });
+      await request;
     } catch {
-      // Proceed with local eviction even if network fails
-    } finally {
-      clearAuthToken();
-      setUser(null);
-      setToken(null);
+      // Local eviction is final; a late response must not touch a new session.
     }
   };
 

@@ -213,7 +213,7 @@ test.describe('Dashboard Persistence and DataViz Suite', () => {
   test('persists ?view=ledger across page reload', async ({ page }) => {
     await page.goto('/dashboard?view=ledger');
 
-    const ledgerHeading = page.getByRole('heading', { name: 'Buku Besar (Ledger)' });
+    const ledgerHeading = page.getByRole('heading', { name: /Buku Besar/i });
     await expect(ledgerHeading).toBeVisible();
 
     await page.reload();

@@ -2,11 +2,14 @@ import { render as rtlRender, screen, fireEvent, waitFor } from '@testing-librar
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { OverviewView } from '../components/OverviewView';
-
-const render = (ui: React.ReactElement) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
 import { LumpSumAllocationModal } from '../components/LumpSumAllocationModal';
+import { HeroUIWrapper } from '../components/HeroUIWrapper';
 import { DashboardSummaryResponse, Vault, Account } from '../types/api';
 import * as apiClient from '../services/apiClient';
+import * as AuthContextModule from '../context/AuthContext';
+
+const render = (ui: React.ReactElement) =>
+  rtlRender(<HeroUIWrapper><MemoryRouter>{ui}</MemoryRouter></HeroUIWrapper>);
 
 describe('All Phases (6, 7, 8, 9, 10) End-to-End Frontend Integration', () => {
   const mockSummary: DashboardSummaryResponse = {
@@ -82,6 +85,16 @@ describe('All Phases (6, 7, 8, 9, 10) End-to-End Frontend Integration', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: { id: 'phases-user', email: 'phases@example.test', full_name: 'Phases' },
+      token: 'phases-token',
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      register: vi.fn(),
+      logout: vi.fn(),
+    });
+    vi.spyOn(apiClient, 'getAuthToken').mockReturnValue('phases-token');
     vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint: string) => {
       if (endpoint.includes('/analytics/spending-breakdown')) {
         return mockDailySpending;
@@ -181,8 +194,9 @@ describe('All Phases (6, 7, 8, 9, 10) End-to-End Frontend Integration', () => {
     fireEvent.change(totalInput, { target: { value: '2000000' } });
 
     // Select source account
-    const sourceSelect = screen.getByLabelText(/Rekening Sumber/i);
-    fireEvent.change(sourceSelect, { target: { value: 'acc-bca' } });
+    const sourceSelect = screen.getByRole('combobox', { name: /Rekening Sumber/i });
+    fireEvent.click(sourceSelect);
+    fireEvent.click(screen.getByRole('option', { name: /BCA Rekening/i }));
 
     // Select PRIORITY_BILLS strategy tab
     const priorityTab = screen.getByRole('tab', { name: /Prioritas Tagihan/i });

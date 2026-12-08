@@ -215,6 +215,8 @@ class UserSettings(Base):
     encrypted_api_key = Column(Text, nullable=True)
     key_hint = Column(String(16), nullable=True)
     is_custom_ai_enabled = Column(Boolean, nullable=False, default=False)
+    active_profile_id = Column(String(64), nullable=True)
+    byok_profiles_json = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now)
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 

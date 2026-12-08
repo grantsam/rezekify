@@ -1,5 +1,6 @@
 """Tests for Alembic database migrations and schema lifecycle."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -88,7 +89,6 @@ def alembic_config(migration_engine):
     root_dir = Path(__file__).resolve().parent.parent
     ini_path = root_dir / "alembic.ini"
     cfg = Config(str(ini_path))
-    cfg.set_main_option("sqlalchemy.url", str(migration_engine.url))
     cfg.attributes["target_engine"] = migration_engine
     return cfg
 
@@ -218,5 +218,83 @@ def test_migration_006_chat_messages_schema(tmp_path: Path):
         assert "chat_messages" not in inspector.get_table_names()
     finally:
         engine.dispose()
+
+
+def test_migration_009_multi_byok_profiles_migrates_legacy_and_downgrades(tmp_path: Path):
+    db_path = tmp_path / "test_009.db"
+    db_url = f"sqlite:///{db_path.as_posix()}"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    command.upgrade(cfg, "008")
+
+    engine = sa.create_engine(db_url)
+    with engine.begin() as conn:
+        conn.execute(sa.text(
+            "INSERT INTO users (id, email, password_hash, full_name, monthly_cycle_day, currency) "
+            "VALUES ('u1', 'byok@test.id', 'h', 'U1', 1, 'IDR')"
+        ))
+        conn.execute(sa.text(
+            "INSERT INTO user_settings (id, user_id, ai_provider, ai_protocol, ai_base_url, ai_model, encrypted_api_key, key_hint, is_custom_ai_enabled, created_at, updated_at) "
+            "VALUES ('s1', 'u1', 'CUSTOM', 'OPENAI', 'https://api.openai.com/v1', 'gpt-4o-mini', 'enc-blob', '...9999', 1, '2026-10-01', '2026-10-01')"
+        ))
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        row = conn.execute(sa.text(
+            "SELECT active_profile_id, byok_profiles_json FROM user_settings WHERE id = 's1'"
+        )).fetchone()
+        assert row is not None and row[0]
+        profiles = json.loads(row[1])
+        assert len(profiles) == 1
+        assert profiles[0]["id"] == row[0]
+        assert profiles[0]["base_url"] == "https://api.openai.com/v1"
+        assert profiles[0]["models"] == ["gpt-4o-mini"]
+        assert profiles[0]["keys"][0]["encrypted_key"] == "enc-blob"
+
+    command.downgrade(cfg, "008")
+    cols = {c["name"] for c in sa.inspect(engine).get_columns("user_settings")}
+    assert "active_profile_id" not in cols
+    assert "byok_profiles_json" not in cols
+    engine.dispose()
+
+
+def test_migration_009_system_and_empty_rows(tmp_path: Path):
+    db_path = tmp_path / "test_009_edges.db"
+    db_url = f"sqlite:///{db_path.as_posix()}"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    command.upgrade(cfg, "008")
+
+    engine = sa.create_engine(db_url)
+    with engine.begin() as conn:
+        conn.execute(sa.text(
+            "INSERT INTO users (id, email, password_hash, full_name, monthly_cycle_day, currency) "
+            "VALUES ('u1', 'syskey@test.id', 'h', 'U1', 1, 'IDR'), "
+            "('u2', 'empty@test.id', 'h', 'U2', 1, 'IDR')"
+        ))
+        conn.execute(sa.text(
+            "INSERT INTO user_settings (id, user_id, ai_provider, ai_protocol, ai_base_url, ai_model, encrypted_api_key, key_hint, is_custom_ai_enabled, created_at, updated_at) "
+            "VALUES ('s1', 'u1', 'SYSTEM', 'ANTHROPIC', 'https://api.anthropic.com', 'claude-3-5-sonnet', 'enc-sys', '...1234', 0, '2026-10-01', '2026-10-01'), "
+            "('s2', 'u2', 'SYSTEM', NULL, NULL, 'gemini-2.5-flash', NULL, NULL, 0, '2026-10-01', '2026-10-01')"
+        ))
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        rows = {
+            r[0]: (r[1], r[2])
+            for r in conn.execute(sa.text(
+                "SELECT id, active_profile_id, byok_profiles_json FROM user_settings"
+            )).fetchall()
+        }
+
+    assert rows["s1"][0] is None
+    profiles = json.loads(rows["s1"][1])
+    assert len(profiles) == 1
+    assert profiles[0]["name"] == "Profil Utama"
+    assert profiles[0]["protocol"] == "ANTHROPIC"
+    assert profiles[0]["active_key_id"] == profiles[0]["keys"][0]["id"]
+    assert profiles[0]["keys"][0]["key_hint"] == "...1234"
+    assert rows["s2"] == (None, None)
+    engine.dispose()
 
 

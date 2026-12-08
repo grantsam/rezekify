@@ -131,6 +131,7 @@ export interface UpcomingBill {
   allocated_amount: number;
   target_date: string;
   days_until_due: number;
+  vault_id?: string | null;
 }
 
 export interface DashboardSummaryResponse {
@@ -292,6 +293,48 @@ export interface TelegramSettingsResponse {
   bot_username: string;
 }
 
+export interface BYOKKeySummary {
+  id: string;
+  label: string;
+  key_hint: string;
+  is_active: boolean;
+}
+
+export interface BYOKProfile {
+  id: string;
+  name: string;
+  protocol: AIProtocolType;
+  base_url: string;
+  models: string[];
+  active_key_id?: string | null;
+  keys: BYOKKeySummary[];
+}
+
+export interface AvailableAIModel {
+  source: AIProviderType;
+  profile_id?: string | null;
+  profile_name: string;
+  model: string;
+  label: string;
+}
+
+export interface BYOKKeyInput {
+  id?: string | null;
+  label: string;
+  api_key?: string | null;
+  is_active?: boolean;
+}
+
+export interface BYOKProfileInput {
+  id?: string | null;
+  name: string;
+  protocol: AIProtocolType;
+  base_url: string;
+  models: string[];
+  active_key_id?: string | null;
+  keys: BYOKKeyInput[];
+}
+
 export interface AISettingsResponse {
   is_custom_ai_enabled: boolean;
   provider: AIProviderType;
@@ -300,6 +343,9 @@ export interface AISettingsResponse {
   model: string;
   has_api_key: boolean;
   key_hint?: string | null;
+  active_profile_id?: string | null;
+  profiles?: BYOKProfile[];
+  available_models?: AvailableAIModel[];
 }
 
 export interface UserProfileResponse {
@@ -324,8 +370,10 @@ export interface SettingsResponse {
 export interface AIKeyValidateRequest {
   protocol: AIProtocolType;
   base_url: string;
-  api_key: string;
+  api_key?: string;
   model?: string;
+  profile_id?: string;
+  key_id?: string;
 }
 
 export interface AIKeyValidateResponse {
@@ -333,13 +381,21 @@ export interface AIKeyValidateResponse {
   message: string;
 }
 
+export interface ActiveModelSwitchRequest {
+  provider: AIProviderType;
+  profile_id?: string | null;
+  model: string;
+}
+
 export interface AISettingsUpdateRequest {
   is_custom_ai_enabled: boolean;
-  provider: AIProviderType;
+  provider?: AIProviderType;
   protocol?: AIProtocolType | null;
   base_url?: string | null;
-  model: string;
+  model?: string | null;
   api_key?: string | null;
+  active_profile_id?: string | null;
+  profiles?: BYOKProfileInput[];
 }
 
 export interface TelegramUnlinkResponse {

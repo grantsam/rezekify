@@ -1,7 +1,7 @@
 """Universal Faceted Ledger Query Engine with deterministic arithmetic and tenant isolation."""
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional, Union
 from uuid import UUID
@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import String, func, or_
 from sqlalchemy.orm import Session, aliased
 
+from rezekify.core.timezone import app_day_start_utc, app_today
 from rezekify.db.models import (
     Account,
     Category,
@@ -78,7 +79,7 @@ class FacetedQueryEngine:
         capped_limit = min(max(1, params.limit), 200)
 
         # Normalize date range defaults
-        today = date.today()
+        today = app_today()
         if params.start_date is not None:
             start = params.start_date
         elif params.group_by == "none":
@@ -228,14 +229,14 @@ class FacetedQueryEngine:
         start: date,
         end: date,
     ) -> list:
-        start_dt = datetime.combine(start, time.min, tzinfo=timezone.utc)
-        end_dt = datetime.combine(end, time.max, tzinfo=timezone.utc)
+        start_dt = app_day_start_utc(start)
+        end_dt = app_day_start_utc(end + timedelta(days=1))
 
         filters = [
             Transaction.user_id == user_id,
             LedgerEntry.user_id == user_id,
             Transaction.transaction_date >= start_dt,
-            Transaction.transaction_date <= end_dt,
+            Transaction.transaction_date < end_dt,
         ]
 
         # Prevent double counting: filter on specific entry type based on flow

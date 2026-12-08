@@ -6,6 +6,7 @@ import { OverviewView } from '../components/OverviewView';
 const render = (ui: React.ReactElement) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
 import { DashboardSummaryResponse, Vault, Account, Transaction } from '../types/api';
 import * as apiClient from '../services/apiClient';
+import * as AuthContextModule from '../context/AuthContext';
 
 describe('OverviewView Component', () => {
   const mockSummary: DashboardSummaryResponse = {
@@ -66,6 +67,12 @@ describe('OverviewView Component', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: { id: 'overview-user', email: 'overview@example.test', full_name: 'Overview' },
+      token: 'overview-token', isAuthenticated: true, isLoading: false,
+      login: vi.fn(), register: vi.fn(), logout: vi.fn(),
+    });
+    vi.spyOn(apiClient, 'getAuthToken').mockReturnValue('overview-token');
     vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint: string) => {
       if (endpoint.includes('/analytics/spending-breakdown')) {
         return {
@@ -77,6 +84,58 @@ describe('OverviewView Component', () => {
       }
       return null;
     });
+  });
+
+  it('shows dashboard failure instead of zero balances or onboarding', () => {
+    render(
+      <OverviewView
+        summary={null}
+        accounts={[]}
+        vaults={[]}
+        isLoading={false}
+        hasLoaded={false}
+        error="Dashboard tidak dapat dimuat"
+        refreshTrigger={0}
+        onNavigateToVaults={vi.fn()}
+        onOpenCreateAccount={vi.fn()}
+        onRefreshData={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Dashboard tidak dapat dimuat');
+    expect(screen.getByRole('button', { name: /coba lagi/i })).toBeEnabled();
+    expect(screen.queryByText('Mulai Hitung Batas Belanja Harian')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Rp\s*0\b/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Mode Pertahanan Kas')).not.toBeInTheDocument();
+  });
+
+  it('keeps same-session last-good data with retry error', async () => {
+    const retry = vi.fn();
+    const props = {
+      summary: mockSummary, accounts: mockAccounts, vaults: mockVaults,
+      isLoading: false, hasLoaded: true, refreshTrigger: 0,
+      onNavigateToVaults: vi.fn(), onOpenCreateAccount: vi.fn(), onRefreshData: retry,
+    };
+    const { rerender } = render(<OverviewView {...props} />);
+    rerender(<MemoryRouter><OverviewView {...props} isLoading error="Pembaruan gagal" /></MemoryRouter>);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Pembaruan gagal');
+    expect(screen.getAllByText(/Rp\s*2\.000\.000/)[0]).toBeInTheDocument();
+    expect(screen.queryByTestId('overview-bento-skeleton')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /coba lagi/i })).toBeDisabled();
+    rerender(<MemoryRouter><OverviewView {...props} error="Pembaruan gagal" /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: /coba lagi/i }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByTestId('expense-charts-skeleton')).not.toBeInTheDocument());
+  });
+
+  it('labels pending first load without financial guidance or onboarding', () => {
+    render(<OverviewView summary={null} accounts={[]} vaults={[]} isLoading hasLoaded={false}
+      refreshTrigger={0} onNavigateToVaults={vi.fn()} onOpenCreateAccount={vi.fn()} />);
+    expect(screen.getByRole('status', { name: /memuat dashboard/i })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByTestId('overview-bento-skeleton')).toBeInTheDocument();
+    expect(screen.queryByText('Mulai Hitung Batas Belanja Harian')).not.toBeInTheDocument();
+    expect(screen.queryByText('Mode Pertahanan Kas')).not.toBeInTheDocument();
   });
 
   it('renders 3-Card Bento KPI Header with correct telemetry and action triggers', async () => {
@@ -319,7 +378,8 @@ describe('OverviewView Component', () => {
     expect(screen.getByText('Makan Nasi Padang')).toBeInTheDocument();
 
     // Clicking "Lihat Semua di Buku Besar" invokes onNavigateToLedger
-    const viewAllBtn = screen.getByRole('button', { name: /Lihat Semua di Buku Besar/i });
+    const recentTransactionsCard = screen.getByText('Transaksi Terakhir').closest('.w-full.h-full');
+    const viewAllBtn = within(recentTransactionsCard as HTMLElement).getByRole('button', { name: /Lihat Semua/i });
     fireEvent.click(viewAllBtn);
     expect(handleNavigateToLedger).toHaveBeenCalledTimes(1);
   });
@@ -849,6 +909,74 @@ describe('OverviewView Component', () => {
       // Client fallback generated Mode Hemat Terarah
       expect(screen.getByText('Mode Hemat Terarah')).toBeInTheDocument();
       expect(screen.getByText(/Rp 18\.000\/hari/)).toBeInTheDocument();
+    });
+
+    it('passes onOpenChat to QuickCaptureBar and triggers onOpenChat when sparkles button or copilot chip is clicked', () => {
+      const handleOpenChat = vi.fn();
+      render(
+        <OverviewView
+          summary={mockSummary}
+          vaults={mockVaults}
+          accounts={mockAccounts}
+          isLoading={false}
+          refreshTrigger={0}
+          onNavigateToVaults={vi.fn()}
+          onOpenCreateAccount={vi.fn()}
+          onOpenSimulateModal={vi.fn()}
+          onOpenChat={handleOpenChat}
+        />
+      );
+
+      const copilotChip = screen.getByRole('button', { name: /Buka percakapan dengan AI Copilot/i });
+      fireEvent.click(copilotChip);
+      expect(handleOpenChat).toHaveBeenCalledTimes(1);
+
+      const sparklesBtn = screen.getByRole('button', { name: /Buka Percakapan AI Copilot/i });
+      fireEvent.click(sparklesBtn);
+      expect(handleOpenChat).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('initial-only entrance stagger and crisp motion', () => {
+    it('renders visible overview content immediately without hidden initial stagger opacity when skipEntranceStagger is true', async () => {
+      const { container } = render(
+        <OverviewView
+          summary={mockSummary}
+          vaults={mockVaults}
+          accounts={mockAccounts}
+          transactions={mockTransactions}
+          isLoading={false}
+          refreshTrigger={0}
+          skipEntranceStagger={true}
+          onNavigateToVaults={vi.fn()}
+          onOpenCreateAccount={vi.fn()}
+        />
+      );
+
+      const root = container.firstElementChild as HTMLElement;
+      expect(root).not.toHaveStyle({ opacity: '0' });
+      expect(container.querySelector('[style*="blur("]')).toBeNull();
+      expect(screen.getByText('Jatah Belanja Hari Ini')).toBeVisible();
+      await waitFor(() => expect(screen.queryByTestId('expense-charts-skeleton')).not.toBeInTheDocument());
+    });
+
+    it('uses crisp opacity/translate entrance without filter blur on initial stagger', async () => {
+      const { container } = render(
+        <OverviewView
+          summary={mockSummary}
+          vaults={mockVaults}
+          accounts={mockAccounts}
+          transactions={mockTransactions}
+          isLoading={false}
+          refreshTrigger={0}
+          skipEntranceStagger={false}
+          onNavigateToVaults={vi.fn()}
+          onOpenCreateAccount={vi.fn()}
+        />
+      );
+
+      expect(container.querySelector('[style*="blur("]')).toBeNull();
+      await waitFor(() => expect(screen.queryByTestId('expense-charts-skeleton')).not.toBeInTheDocument());
     });
   });
 });

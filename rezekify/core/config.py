@@ -1,9 +1,10 @@
 """Application configuration settings using pydantic-settings."""
 
 import json
-from typing import List, Optional, Union
+from typing import Annotated, List, Optional, Union
+from cryptography.fernet import Fernet
 from pydantic import field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DEFAULT_DEV_SECRET = "rezekify-secure-random-jwt-key-development"
 
@@ -18,6 +19,9 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "postgresql+psycopg2://postgres:postgres@localhost:5432/rezekify"
     TEST_DATABASE_URL: str = "sqlite:///:memory:"
 
+    # Timezone for user-facing day boundaries (runway, cycle, daily buckets)
+    APP_TIMEZONE: str = "Asia/Jakarta"
+
     # Security
     SECRET_KEY: str = DEFAULT_DEV_SECRET
     ALGORITHM: str = "HS256"
@@ -25,9 +29,11 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7     # 7 days rotation cycle
     COOKIE_SECURE: bool = False            # True in production (HTTPS)
     COOKIE_SAMESITE: str = "lax"
-    ALLOWED_ORIGINS: List[str] = [
+    ALLOWED_ORIGINS: Annotated[List[str], NoDecode] = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
     ]
 
     @field_validator("ALLOWED_ORIGINS", mode="before")
@@ -48,7 +54,7 @@ class Settings(BaseSettings):
             return [str(o).strip().rstrip("/") for o in v if str(o).strip()]
         return v
 
-    ALLOWED_HOSTS: List[str] = ["localhost", "127.0.0.1", "testserver"]
+    ALLOWED_HOSTS: Annotated[List[str], NoDecode] = ["localhost", "127.0.0.1", "testserver"]
 
     @field_validator("ALLOWED_HOSTS", mode="before")
     @classmethod
@@ -97,6 +103,13 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "SECRET_KEY must be securely set in production and cannot use the development default."
                 )
+        if self.ENCRYPTION_KEY and self.ENCRYPTION_KEY.strip():
+            try:
+                Fernet(self.ENCRYPTION_KEY.strip().encode("utf-8"))
+            except Exception as exc:
+                raise ValueError(
+                    "ENCRYPTION_KEY must be a valid base64-encoded 32-byte Fernet key."
+                ) from exc
         return self
 
     model_config = SettingsConfigDict(

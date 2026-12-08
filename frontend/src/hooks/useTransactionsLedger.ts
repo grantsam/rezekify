@@ -1,6 +1,7 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
-import { Transaction, TransactionFilterParams, PaginatedTransactionsResponse } from '../types/api';
-import { getTransactions, apiFetch } from '../services/apiClient';
+import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { Transaction, TransactionFilterParams } from '../types/api';
+import { getTransactions, getAuthToken, apiFetch } from '../services/apiClient';
+import { useAuth } from '../context/AuthContext';
 
 export interface UseTransactionsLedgerOptions {
   initialFilters?: TransactionFilterParams;
@@ -8,124 +9,121 @@ export interface UseTransactionsLedgerOptions {
 }
 
 /**
- * Encapsulates transactions ledger data, pagination, filtering, and deletion.
+ * Encapsulates session-local ledger data, pagination, filtering, and deletion.
  * ponytail: Client-side debounce is managed by TransactionsTable; upgrade hook to manage URL query sync if ledger URLs need shareable filter links.
  */
 export function useTransactionsLedger(options: UseTransactionsLedgerOptions = {}) {
   const { initialFilters = { page: 1, page_size: 20 }, autoFetch = true } = options;
-
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [isDeleting, setIsDeleting] = useState<boolean>(false);
+  const { user, token, isAuthenticated } = useAuth();
+  const session = useMemo(() => ({ active: false }), [user, token, isAuthenticated]);
+  const initialFiltersRef = useRef(initialFilters);
+  const [snapshot, setSnapshot] = useState({
+    transactions: [] as Transaction[],
+    pagination: { total: 0, page: initialFilters.page ?? 1, total_pages: 1 },
+  });
+  const [isLoading, setIsLoading] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<TransactionFilterParams>(initialFilters);
-  const [pagination, setPagination] = useState<{
-    total: number;
-    page: number;
-    total_pages: number;
-  }>({
-    total: 0,
-    page: initialFilters.page ?? 1,
-    total_pages: 1,
-  });
+  const filtersRef = useRef(filters);
+  const requestVersion = useRef(0);
+  const deletionVersion = useRef(0);
 
-  const filtersRef = useRef<TransactionFilterParams>(filters);
-  filtersRef.current = filters;
+  useLayoutEffect(() => {
+    session.active = Boolean(user && token && isAuthenticated && getAuthToken());
+    ++requestVersion.current;
+    ++deletionVersion.current;
+    filtersRef.current = initialFiltersRef.current;
+    setFilters(initialFiltersRef.current);
+    setSnapshot({
+      transactions: [],
+      pagination: { total: 0, page: initialFiltersRef.current.page ?? 1, total_pages: 1 },
+    });
+    setIsLoading(false);
+    setIsDeleting(false);
+    setError(null);
+    return () => {
+      session.active = false;
+      ++requestVersion.current;
+      ++deletionVersion.current;
+    };
+  }, [session]);
 
-  const loadTransactions = useCallback(async (customFilters?: TransactionFilterParams) => {
+  const isActive = useCallback(() => session.active && Boolean(getAuthToken()), [session]);
+
+  const loadTransactions = useCallback(async (customFilters?: TransactionFilterParams): Promise<void> => {
+    if (!isActive()) return;
+    const version = ++requestVersion.current;
+    const isCurrent = () => isActive() && requestVersion.current === version;
     try {
       setIsLoading(true);
       setError(null);
-      const activeFilters = customFilters ?? filtersRef.current;
-      const res = await getTransactions(activeFilters);
-
+      const res = await getTransactions(customFilters ?? filtersRef.current);
+      if (!isCurrent()) return;
       if (Array.isArray(res)) {
-        setTransactions(res);
-        setPagination({
-          total: res.length,
-          page: 1,
-          total_pages: 1,
-        });
-      } else if (res && Array.isArray((res as PaginatedTransactionsResponse).items)) {
-        const paginated = res as PaginatedTransactionsResponse;
-        setTransactions(paginated.items);
-        setPagination({
-          total: paginated.total,
-          page: paginated.page,
-          total_pages: paginated.total_pages,
+        setSnapshot({ transactions: res, pagination: { total: res.length, page: 1, total_pages: 1 } });
+      } else if (res && Array.isArray(res.items) &&
+        Number.isInteger(res.total) && res.total >= 0 &&
+        Number.isInteger(res.page) && res.page >= 1 &&
+        Number.isInteger(res.total_pages) && res.total_pages >= 0) {
+        setSnapshot({
+          transactions: res.items,
+          pagination: { total: res.total, page: res.page, total_pages: res.total_pages },
         });
       } else {
-        setTransactions([]);
-        setPagination({
-          total: 0,
-          page: 1,
-          total_pages: 1,
-        });
+        throw new Error('Respons data transaksi tidak valid.');
       }
-    } catch (err: any) {
-      setError(err?.message || 'Gagal memuat transaksi.');
-      setTransactions([]);
+    } catch (err: unknown) {
+      if (isCurrent()) setError(err instanceof Error ? err.message : 'Gagal memuat transaksi.');
     } finally {
-      setIsLoading(false);
+      if (isCurrent()) setIsLoading(false);
     }
-  }, []);
+  }, [isActive]);
 
-  const handleParamsChange = useCallback(
-    (newParams: TransactionFilterParams) => {
-      setFilters(newParams);
-      loadTransactions(newParams);
-    },
-    [loadTransactions]
-  );
+  const handleParamsChange = useCallback((newParams: TransactionFilterParams) => {
+    if (!isActive()) return;
+    filtersRef.current = newParams;
+    setFilters(newParams);
+    void loadTransactions(newParams);
+  }, [isActive, loadTransactions]);
 
-  const handlePageChange = useCallback(
-    (newPage: number) => {
-      setFilters((prev) => {
-        const updated = { ...prev, page: newPage };
-        loadTransactions(updated);
-        return updated;
-      });
-    },
-    [loadTransactions]
-  );
+  const handlePageChange = useCallback((newPage: number) => {
+    handleParamsChange({ ...filtersRef.current, page: newPage });
+  }, [handleParamsChange]);
 
-  const deleteTransaction = useCallback(
-    async (id: string): Promise<boolean> => {
-      try {
-        setIsDeleting(true);
-        setError(null);
-        await apiFetch(`/transactions/${id}`, { method: 'DELETE' });
-        await loadTransactions();
-        return true;
-      } catch (err: any) {
-        setError(err?.message || 'Gagal menghapus transaksi.');
-        return false;
-      } finally {
-        setIsDeleting(false);
-      }
-    },
-    [loadTransactions]
-  );
+  const deleteTransaction = useCallback(async (id: string): Promise<boolean> => {
+    if (!isActive()) return false;
+    const version = ++deletionVersion.current;
+    const isCurrent = () => isActive() && deletionVersion.current === version;
+    try {
+      setIsDeleting(true);
+      setError(null);
+      await apiFetch(`/transactions/${id}`, { method: 'DELETE' });
+      if (!isActive()) return false;
+      await loadTransactions();
+      return isActive();
+    } catch (err: unknown) {
+      if (isCurrent()) setError(err instanceof Error ? err.message : 'Gagal menghapus transaksi.');
+      return false;
+    } finally {
+      if (isCurrent()) setIsDeleting(false);
+    }
+  }, [isActive, loadTransactions]);
 
-  const clearError = useCallback(() => {
-    setError(null);
-  }, []);
+  const clearError = useCallback(() => setError(null), []);
 
   useEffect(() => {
-    if (autoFetch) {
-      loadTransactions();
-    }
+    if (autoFetch) void loadTransactions();
   }, [autoFetch, loadTransactions]);
 
   return {
-    transactions,
+    ...snapshot,
     isLoading,
     isDeleting,
     error,
     setError,
     clearError,
     filters,
-    pagination,
     loadTransactions,
     handleParamsChange,
     handlePageChange,

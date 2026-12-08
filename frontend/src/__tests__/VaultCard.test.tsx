@@ -92,7 +92,7 @@ describe('VaultCard Component', () => {
       />
     );
 
-    const editButton = screen.getByRole('button', { name: /edit|ubah vault/i });
+    const editButton = screen.getByRole('button', { name: /edit|ubah pos/i });
     fireEvent.click(editButton);
 
     expect(handleEdit).toHaveBeenCalledWith(sampleSavingsVault);
@@ -109,7 +109,7 @@ describe('VaultCard Component', () => {
       />
     );
 
-    const deleteButton = screen.getByRole('button', { name: /hapus vault/i });
+    const deleteButton = screen.getByRole('button', { name: /hapus pos/i });
     fireEvent.click(deleteButton);
 
     expect(handleDelete).toHaveBeenCalledWith('vault-sav-1');
@@ -126,7 +126,7 @@ describe('VaultCard Component', () => {
       />
     );
 
-    const deleteButton = screen.getByRole('button', { name: /hapus vault/i });
+    const deleteButton = screen.getByRole('button', { name: /hapus pos/i });
     expect(deleteButton).toBeDisabled();
     fireEvent.click(deleteButton);
 
@@ -186,6 +186,23 @@ describe('VaultCard Component', () => {
     expect(progressBar).toHaveAttribute('aria-valuenow', '50');
     expect(progressBar).toHaveAttribute('aria-valuemin', '0');
     expect(progressBar).toHaveAttribute('aria-valuemax', '100');
+  });
+
+  it('renders progress bar fill with deterministic width and left transformOrigin for GPU scaleX', () => {
+    render(
+      <VaultCard
+        vault={sampleSavingsVault}
+        onToggleLock={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+      />
+    );
+
+    const progressBar = screen.getByRole('progressbar');
+    const fill = progressBar.firstElementChild as HTMLElement | null;
+    expect(fill).not.toBeNull();
+    expect(fill?.style.width).toBe('50%');
+    expect(fill?.style.transformOrigin).toBe('left');
   });
 
   it('renders "+ Nabung" button for SAVINGS vault and triggers onDeposit', () => {

@@ -39,11 +39,11 @@ describe('AISpotlightHero Component', () => {
     expect(onOpenChat).toHaveBeenCalledWith();
   });
 
-  it('applies semantic emerald button styling and minimum 38px touch target on Buka AI Copilot button', () => {
+  it('applies semantic teal button styling and minimum 38px touch target on Buka AI Copilot button', () => {
     render(<AISpotlightHero onOpenChat={vi.fn()} />);
 
     const ctaBtn = screen.getByRole('button', { name: /Buka AI Copilot/i });
-    expect(ctaBtn).toHaveClass('bg-emerald-500', 'hover:bg-emerald-600', 'min-h-[38px]');
+    expect(ctaBtn).toHaveClass('bg-teal-600', 'hover:bg-teal-700', 'min-h-[38px]');
     expect(ctaBtn.className).not.toContain('#0F766E');
     expect(ctaBtn.className).not.toContain('#10B981');
   });
@@ -52,5 +52,12 @@ describe('AISpotlightHero Component', () => {
     const { container } = render(<AISpotlightHero onOpenChat={vi.fn()} />);
     const iconContainer = container.querySelector('.rounded-2xl.bg-gradient-to-tr');
     expect(iconContainer).toHaveClass('from-emerald-600', 'to-teal-500');
+  });
+
+  it('action CTA uses Rezekify Teal action styling decoupled from financial status', () => {
+    render(<AISpotlightHero onOpenChat={vi.fn()} />);
+    const ctaButton = screen.getByRole('button', { name: /Buka (?:Asisten AI|AI Copilot)/i });
+    expect(ctaButton.className).toContain('bg-teal-600');
+    expect(ctaButton.className).not.toContain('bg-emerald-500');
   });
 });

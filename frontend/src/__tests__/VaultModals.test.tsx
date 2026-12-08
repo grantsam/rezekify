@@ -147,8 +147,9 @@ describe('VaultModals Components', () => {
         />
       );
 
-      const select = screen.getByLabelText(/Verifikasi Saldo Rekening/i);
-      fireEvent.change(select, { target: { value: 'acc-1' } });
+      const select = screen.getByRole('combobox', { name: /Kurangi dari Rekening/i });
+      fireEvent.click(select);
+      fireEvent.click(screen.getByRole('option', { name: /BCA Utama/i }));
 
       fireEvent.click(screen.getByText('+50rb'));
       const submitBtn = screen.getByRole('button', { name: /Simpan Alokasi/i });
@@ -239,7 +240,7 @@ describe('VaultModals Components', () => {
       );
 
       expect(screen.getByText(/Bayar Tagihan: Internet IndiHome/i)).toBeInTheDocument();
-      expect(screen.getByText(/buku besar/i)).toBeInTheDocument();
+      expect(screen.getByText(/riwayat transaksi/i)).toBeInTheDocument();
       expect(screen.getByText(/bulan depan/i)).toBeInTheDocument();
 
       const input = screen.getByLabelText(/Nominal Pembayaran/i) as HTMLInputElement;
@@ -263,15 +264,18 @@ describe('VaultModals Components', () => {
         />
       );
 
-      const select = screen.getByLabelText(/Sumber Rekening Pembayaran/i);
-      fireEvent.change(select, { target: { value: 'acc-1' } });
+      const select = screen.getByRole('combobox', { name: /Sumber Rekening Pembayaran/i });
+      fireEvent.click(select);
+      expect(await screen.findByRole('option', { name: /Dompet Cash/i })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('option', { name: /Dompet Cash/i }));
+      await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
 
       const submitBtn = screen.getByRole('button', { name: /Konfirmasi & Bayar Tagihan/i });
       fireEvent.click(submitBtn);
 
       await waitFor(() => {
         expect(paySpy).toHaveBeenCalledWith('vault-bill-1', {
-          account_id: 'acc-1',
+          account_id: 'acc-2',
           amount: 450000,
           notes: '',
         });
@@ -292,8 +296,11 @@ describe('VaultModals Components', () => {
         />
       );
 
-      const select = screen.getByLabelText(/Sumber Rekening Pembayaran/i);
-      fireEvent.change(select, { target: { value: 'acc-1' } });
+      const select = screen.getByRole('combobox', { name: /Sumber Rekening Pembayaran/i });
+      fireEvent.click(select);
+      expect(await screen.findByRole('option', { name: /Dompet Cash/i })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('option', { name: /Dompet Cash/i }));
+      await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
 
       const submitBtn = screen.getByRole('button', { name: /Konfirmasi & Bayar Tagihan/i });
       fireEvent.click(submitBtn);

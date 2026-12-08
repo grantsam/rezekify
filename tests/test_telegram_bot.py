@@ -484,5 +484,207 @@ def test_telegram_failed_pairing_cache_fifo_eviction_when_unexpired(db_session):
     assert len(gateway.failed_pairing_attempts) <= MAX_FAILED_TRACKING
 
 
+def test_format_telegram_html_escapes_and_converts_safe_markdown():
+    from rezekify.gateway.telegram_bot import format_telegram_html
+
+    raw = (
+        "### Ringkasan & Status > Aman\n"
+        "User: <script>alert(1)</script> & **bold & <safe>** __also__\n"
+        "Gunakan `cmd <arg>` untuk cek."
+    )
+    rendered = format_telegram_html(raw)
+    assert "<script>" not in rendered
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in rendered
+    assert "<b>Ringkasan &amp; Status &gt; Aman</b>" in rendered
+    assert "<b>bold &amp; &lt;safe&gt;</b>" in rendered
+    assert "<b>also</b>" in rendered
+    assert "<code>cmd &lt;arg&gt;</code>" in rendered
+    assert format_telegram_html("") == ""
+
+
+def test_telegram_autonomous_transaction_appends_html_card(db_session, sample_user):
+    from rezekify.gateway.telegram_bot import (
+        format_telegram_html,
+        format_transaction_confirmation_html,
+    )
+
+    sample_user.telegram_chat_id = 314159
+    db_session.commit()
+
+    gateway = TelegramGateway(db_session)
+    raw_reply = "### Selesai\nKopi dicatat **berhasil** via `GoPay`."
+    tx_meta = {
+        "id": "tx-123",
+        "type": "EXPENSE",
+        "amount": Decimal("25000"),
+        "account_name": "GoPay & Pay",
+        "category_name": "Kopi <Minuman>",
+        "description": "Es Kopi <Gula>",
+        "account_balance_after": Decimal("125000"),
+    }
+    telemetry = {
+        "operational_free_cash": Decimal("500000"),
+        "daily_safe_runway": Decimal("50000"),
+        "days_remaining": 10,
+        "health_status": "SAFE",
+    }
+    gateway.orchestrator.run_autonomous_loop = MagicMock(
+        return_value={
+            "reply": raw_reply,
+            "transaction_id": "tx-123",
+            "transaction": tx_meta,
+            "telemetry": telemetry,
+        }
+    )
+
+    reply = gateway.process_text_message(chat_id=314159, text="beli es kopi 25rb gopay")
+    expected_prefix = format_telegram_html(raw_reply)
+    assert reply.startswith(f"{expected_prefix}\n\n────────────────────\n✅ <b>Tercatat · Pengeluaran</b>")
+    assert "Nominal" in reply
+    assert "<code>Rp 25,000</code>" in reply
+    assert "Akun" in reply
+    assert "GoPay &amp; Pay" in reply
+    assert "Sisa" in reply
+    assert "<code>Rp 125,000</code>" in reply
+    assert "Kategori" in reply
+    assert "Kopi &lt;Minuman&gt;" in reply
+    assert "Es Kopi &lt;Gula&gt;" in reply
+    assert "Jatah Aman Hari Ini" in reply
+    assert "<code>Rp 50,000</code>" in reply
+    assert "Sisa Siklus" in reply
+    assert "10 hari" in reply
+
+    income_card = format_transaction_confirmation_html(
+        {**tx_meta, "type": "INCOME"}, telemetry
+    )
+    assert "💰 <b>Tercatat · Pemasukan</b>" in income_card
+    transfer_card = format_transaction_confirmation_html(
+        {**tx_meta, "type": "TRANSFER"}, telemetry
+    )
+    assert "🔁 <b>Transfer Berhasil</b>" in transfer_card
+
+
+def test_telegram_model_command_lists_and_switches(db_session, sample_user):
+    import json
+    from rezekify.db.models import AIProvider, UserSettings
+
+    gateway = TelegramGateway(db_session)
+
+    # Unlinked user asks to /link
+    unlinked_reply = gateway.process_text_message(chat_id=777000, text="/model")
+    assert "belum terhubung" in unlinked_reply
+    assert "/link" in unlinked_reply
+
+    # Linked user with saved BYOK profile
+    sample_user.telegram_chat_id = 777001
+    profiles = [
+        {
+            "id": "prof-or",
+            "name": "OpenRouter",
+            "protocol": "OPENAI",
+            "base_url": "https://openrouter.ai/api/v1",
+            "models": ["gpt-4o", "claude-3.5-sonnet"],
+            "active_key_id": "key-1",
+            "keys": [
+                {
+                    "id": "key-1",
+                    "label": "Utama",
+                    "encrypted_key": "enc-secret",
+                    "key_hint": "sk-...1234",
+                }
+            ],
+        }
+    ]
+    user_settings = UserSettings(
+        user_id=sample_user.id,
+        ai_provider=AIProvider.SYSTEM,
+        ai_model="gemini-2.5-flash",
+        is_custom_ai_enabled=False,
+        byok_profiles_json=json.dumps(profiles),
+    )
+    db_session.add(user_settings)
+    db_session.commit()
+
+    list_reply = gateway.process_text_message(chat_id=777001, text="/model")
+    assert "[0] Shared Platform — Gemini 2.5 Flash ✅" in list_reply
+    assert "[1] OpenRouter" in list_reply
+    assert "gpt-4o" in list_reply
+    assert "[2] OpenRouter" in list_reply
+    assert "claude-3.5-sonnet" in list_reply
+
+    # Switch to [1] (OpenRouter gpt-4o)
+    switch_reply = gateway.process_text_message(chat_id=777001, text="/model 1")
+    db_session.refresh(user_settings)
+    assert user_settings.is_custom_ai_enabled is True
+    assert user_settings.ai_provider == AIProvider.CUSTOM
+    assert user_settings.active_profile_id == "prof-or"
+    assert user_settings.ai_model == "gpt-4o"
+    assert "✅" in switch_reply
+    assert "OpenRouter" in switch_reply
+    assert "<code>gpt-4o</code>" in switch_reply
+
+    list_after_switch = gateway.process_text_message(chat_id=777001, text="/model")
+    assert "[0] Shared Platform — Gemini 2.5 Flash ✅" not in list_after_switch
+    assert "gpt-4o</code> ✅" in list_after_switch
+
+    # Switch back to [0] Shared Platform
+    reset_reply = gateway.process_text_message(chat_id=777001, text="/model 0")
+    db_session.refresh(user_settings)
+    assert user_settings.is_custom_ai_enabled is False
+    assert user_settings.ai_provider == AIProvider.SYSTEM
+    assert user_settings.ai_model == "gemini-2.5-flash"
+    assert "Shared Platform" in reset_reply
+    assert "<b>" in reset_reply
+
+    # Invalid index -> clean HTML error
+    err_reply = gateway.process_text_message(chat_id=777001, text="/model 99")
+    assert "❌" in err_reply
+    assert "<code>99</code>" in err_reply
+    db_session.refresh(user_settings)
+    assert user_settings.ai_provider == AIProvider.SYSTEM
+
+    # Non-numeric argument -> clean HTML error
+    bad_fmt = gateway.process_text_message(chat_id=777001, text="/model abc")
+    assert "❌" in bad_fmt
+    assert "/model" in bad_fmt
+
+
+def test_telegram_autonomous_no_transaction_omits_card_and_escapes_tagihan(db_session, sample_user):
+    from datetime import date
+    from rezekify.db.models import Vault, VaultType
+
+    sample_user.telegram_chat_id = 314160
+    db_session.add(
+        Vault(
+            user_id=sample_user.id,
+            name="Listrik & <Air>",
+            vault_type=VaultType.FIXED_BILL,
+            target_amount=Decimal("200000.00"),
+            allocated_amount=Decimal("50000.00"),
+            target_date=date.today() + timedelta(days=2),
+        )
+    )
+    db_session.commit()
+
+    gateway = TelegramGateway(db_session)
+    gateway.orchestrator.run_autonomous_loop = MagicMock(
+        return_value={
+            "reply": "**Pengeluaran** bulan ini aman.",
+            "transaction_id": None,
+            "transaction": None,
+            "telemetry": {"daily_safe_runway": Decimal("50000"), "days_remaining": 10},
+        }
+    )
+    reply = gateway.process_text_message(chat_id=314160, text="berapa jatah aman?")
+    assert reply == "<b>Pengeluaran</b> bulan ini aman."
+    assert "────────────────────" not in reply
+
+    bills_reply = gateway.process_text_message(chat_id=314160, text="/tagihan")
+    assert "<b>Listrik &amp; &lt;Air&gt;</b>" in bills_reply
+    assert "<code>Rp 50,000</code>" in bills_reply
+
+
+
+
 
 

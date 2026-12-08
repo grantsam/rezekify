@@ -79,7 +79,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className={`hidden md:flex flex-col justify-between border-r border-slate-200/80 dark:border-zinc-800/80 bg-white/85 dark:bg-[#141417]/90 backdrop-blur-2xl fixed top-0 left-0 bottom-0 h-screen transition-all duration-300 select-none z-30 shrink-0 overflow-hidden ${
+      className={`hidden md:flex flex-col justify-between border-r border-slate-200/80 dark:border-zinc-800/80 bg-white/85 dark:bg-[#141417]/90 backdrop-blur-2xl fixed top-0 left-0 bottom-0 h-screen transition-[width,padding] duration-200 ease-out select-none z-30 shrink-0 overflow-hidden ${
         isCollapsed ? 'w-24 p-3' : 'w-64 p-4'
       }`}
     >
@@ -117,7 +117,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               variant="light"
               onPress={onToggleCollapse}
               aria-label={isCollapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
-              className="p-1 min-w-[32px] min-h-[32px] text-slate-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white bg-transparent rounded-xl"
+              className="p-1 min-w-[38px] min-h-[38px] text-slate-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white bg-transparent rounded-xl"
             >
               {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
             </Button>
@@ -146,8 +146,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     : 'w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl text-xs min-h-[42px] h-auto'
                 } ${
                   isActive
-                    ? 'bg-gradient-to-r from-emerald-600 to-teal-500 text-white shadow-md shadow-emerald-900/20 border border-emerald-500/30'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-emerald-500 dark:hover:text-white hover:bg-zinc-800/50 bg-transparent'
+                    ? 'bg-gradient-to-r from-emerald-600 to-teal-500 dark:bg-zinc-800/80 text-white shadow-md shadow-emerald-900/20 border border-emerald-500/30'
+                    : 'text-slate-600 dark:text-zinc-400 hover:text-emerald-500 dark:hover:text-white hover:bg-zinc-800/50 bg-transparent'
                 }`}
               >
                 <div className="flex items-center justify-center gap-3 truncate">
@@ -198,12 +198,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }`}
         >
           {/* User Profile Trigger */}
-          <div
+          <button
+            type="button"
             onClick={onOpenProfile}
-            role="button"
-            tabIndex={0}
+            aria-label="Buka Profil Pengguna"
             title="Buka Profil Pengguna"
-            className="flex items-center gap-2.5 overflow-hidden cursor-pointer hover:opacity-80 transition-opacity p-1 rounded-xl"
+            className="flex items-center gap-2.5 overflow-hidden cursor-pointer hover:opacity-80 transition-opacity p-1 rounded-xl min-h-[40px] min-w-[40px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/80"
           >
             <div className="w-9 h-9 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white text-xs font-black flex items-center justify-center shrink-0 shadow-sm">
               {getUserInitials(user?.full_name)}
@@ -213,10 +213,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {user?.full_name || 'Pengguna'}
               </span>
             )}
-          </div>
+          </button>
 
           {/* Action Buttons */}
-          <div className={`flex items-center ${isCollapsed ? 'flex-col gap-2' : 'gap-0.5'}`}>
+          <div className={`flex items-center ${isCollapsed ? 'flex-col gap-2' : 'gap-1'}`}>
             {onToggleTheme && (
               <Button
                 isIconOnly
@@ -225,7 +225,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onPress={onToggleTheme}
                 aria-label="Ubah Tema"
                 title={isDarkMode ? 'Mode Terang' : 'Mode Gelap'}
-                className="p-1 min-w-[32px] min-h-[32px] text-slate-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white bg-transparent rounded-xl"
+                className="p-1 min-w-[38px] min-h-[38px] text-slate-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white bg-transparent rounded-xl"
               >
                 {isDarkMode ? (
                   <Sun className="w-4 h-4 text-amber-400" />
@@ -242,7 +242,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onPress={onLogout}
               aria-label="Keluar (Logout)"
               title="Keluar"
-              className="p-1 min-w-[32px] min-h-[32px] text-slate-400 hover:text-rose-500 dark:text-slate-400 dark:hover:text-rose-400 bg-transparent rounded-xl"
+              className="p-1 min-w-[38px] min-h-[38px] text-slate-400 hover:text-rose-500 dark:text-zinc-400 dark:hover:text-rose-400 bg-transparent rounded-xl"
             >
               <LogOut className="w-4 h-4" />
             </Button>

@@ -1,5 +1,13 @@
 """Pytest configuration and shared fixtures for rezekify tests."""
 
+import os
+
+os.environ["ENVIRONMENT"] = "testing"
+os.environ["ALLOWED_HOSTS"] = "localhost,127.0.0.1,testserver"
+os.environ["TELEGRAM_BOT_USERNAME"] = "RezekifyBot"
+os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
+os.environ.setdefault("SECRET_KEY", "ci-secret-key-32-chars-minimum-length")
+
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session

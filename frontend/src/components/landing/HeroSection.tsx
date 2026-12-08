@@ -12,6 +12,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { formatRupiah } from '../../utils/formatters';
+import { TAUT_EASE } from '../../utils/motion';
 
 const BASELINE_LIQUID = 810000;
 const DAYS_REMAINING = 18;
@@ -46,15 +47,16 @@ export default function HeroSection() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-8 items-center">
 
           <motion.div
-            initial={{ opacity: 0, y: 28, filter: 'blur(4px)' }}
-            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-            transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45, ease: TAUT_EASE }}
             className="lg:col-span-6 space-y-6 text-left pr-0 lg:pr-4"
           >
 
             <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-500/30 text-teal-700 dark:text-emerald-400 text-xs font-semibold tracking-wide backdrop-blur-md shadow-sm">
               <svg
-                className="w-4 h-4 text-emerald-400 animate-spin duration-[4000ms]"
+                className="w-4 h-4 text-emerald-400 animate-spin"
+                style={{ animationDuration: '4s' }}
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="2"
@@ -146,27 +148,27 @@ export default function HeroSection() {
           </motion.div>
 
           <motion.div
-            initial={{ opacity: 0, y: 36, scale: 0.96, filter: 'blur(6px)' }}
-            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-            transition={{ duration: 0.65, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
+            initial={{ opacity: 0, y: 28, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.5, delay: 0.1, ease: TAUT_EASE }}
             className="lg:col-span-6 relative flex justify-center lg:justify-end items-center py-6 lg:py-0 px-4 sm:px-6 [perspective:1000px]"
           >
 
             <div className="relative w-full max-w-md lg:max-w-lg space-y-4 my-4">
 
-              <div className="absolute -top-8 left-0 text-amber-400 animate-pulse duration-[1000ms] pointer-events-none z-30">
+              <div className="absolute -top-8 left-0 text-amber-400 pointer-events-none z-30">
                 <svg className="w-6 h-6" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M12 0L14.59 9.41L24 12L14.59 14.59L12 24L9.41 14.59L0 12L9.41 9.41L12 0Z" />
                 </svg>
               </div>
 
-              <div className="absolute -top-8 right-2 text-emerald-400 animate-pulse duration-[1800ms] pointer-events-none z-30">
+              <div className="absolute -top-8 right-2 text-emerald-400 pointer-events-none z-30">
                 <svg className="w-7 h-7" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M12 0L14.59 9.41L24 12L14.59 14.59L12 24L9.41 14.59L0 12L9.41 9.41L12 0Z" />
                 </svg>
               </div>
 
-              <div className="absolute top-1/2 -right-3 text-teal-400 animate-pulse duration-[1400ms] pointer-events-none z-30">
+              <div className="absolute top-1/2 -right-3 text-teal-400 pointer-events-none z-30">
                 <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M12 0L14.59 9.41L24 12L14.59 14.59L12 24L9.41 14.59L0 12L9.41 9.41L12 0Z" />
                 </svg>

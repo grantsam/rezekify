@@ -32,7 +32,7 @@ def test_root_dockerignore_entries():
     content = ignore_path.read_text(encoding="utf-8")
     lines = [line.strip() for line in content.splitlines() if line.strip() and not line.startswith("#")]
 
-    required_ignores = [".git", "__pycache__/", ".env", "frontend/node_modules/"]
+    required_ignores = [".git", "__pycache__/", ".env", "frontend/node_modules/", "frontend/e2e/", "coverage/"]
     for pattern in required_ignores:
         assert any(pattern in line for line in lines), f"Missing required ignore pattern: {pattern}"
 
@@ -56,8 +56,38 @@ def test_frontend_nginx_configuration():
     # Performance & Security
     assert "gzip on;" in content
     assert "listen [::]:80;" in content
+    assert "server_tokens off;" in content
+    assert "set_real_ip_from 172.16.0.0/12;" in content
+    assert "real_ip_header X-Forwarded-For;" in content
     assert 'X-Frame-Options "DENY"' in content
     assert 'X-Content-Type-Options "nosniff"' in content
+    assert "include /etc/nginx/snippets/security-headers.conf;" in content
+    assert "proxy_set_header X-Forwarded-For $remote_addr;" in content
+    assert "expires " not in content
+
+    # Static assets regex block relies solely on explicit Cache-Control header
+    static_block = re.search(r"location\s+~\*\s+\\\.\(\?:css\|js\|.*?\)\$\s*\{(.*?)\}", content, re.DOTALL)
+    assert static_block, "Static assets regex location block must exist"
+    assert 'add_header Cache-Control "public, max-age=31536000, immutable" always;' in static_block.group(1)
+    assert "include /etc/nginx/snippets/security-headers.conf;" in static_block.group(1)
+
+    # Unhashed boot script must NOT be cached 1 year immutable
+    theme_block = re.search(r"location\s*=\s*/theme-init\.js\s*\{(.*?)\}", content, re.DOTALL)
+    assert theme_block, "Exact location = /theme-init.js block must exist"
+    assert "security-headers.conf" in theme_block.group(1)
+    assert "max-age=300, must-revalidate" in theme_block.group(1)
+    assert "immutable" not in theme_block.group(1)
+    assert content.index("location = /theme-init.js") < content.index(r"location ~* \.(?:css|js|")
+
+    # Security headers snippet verification (CSP hardened without localhost:8000 or unsafe-inline scripts)
+    headers_path = Path("frontend/nginx-security-headers.conf")
+    assert headers_path.exists(), "frontend/nginx-security-headers.conf must exist"
+    headers_content = headers_path.read_text(encoding="utf-8")
+    assert 'X-Frame-Options "DENY" always;' in headers_content
+    assert 'X-Content-Type-Options "nosniff" always;' in headers_content
+    assert "Content-Security-Policy" in headers_content
+    assert "localhost:8000" not in headers_content
+    assert re.search(r"script-src\s+'self'\s*;", headers_content)
 
 
 def test_frontend_dockerfile_and_dockerignore():
@@ -120,6 +150,60 @@ def test_docker_compose_manifest_schema_and_isolation():
     assert "rezekify_net" in content, "rezekify_net network must exist"
 
 
+def test_compose_requires_password_and_forwards_allowed_hosts():
+    content = Path("docker-compose.yml").read_text(encoding="utf-8")
+    assert "${POSTGRES_PASSWORD:?" in content
+    assert "ALLOWED_HOSTS:" in content
+    assert "ALLOWED_HOSTS: ${ALLOWED_HOSTS" in content
+    assert "postgres_secure_production_password" not in content
+    db_block = re.search(r"^  db:(.*?)(?=^  [a-z_]+:|^volumes:|\Z)", content, re.MULTILINE | re.DOTALL)
+    assert db_block and "ports:" not in db_block.group(1)
+    assert re.search(r'POSTGRES_PASSWORD: \${POSTGRES_PASSWORD:\?[^}]+}', db_block.group(1))
+    assert "localhost:5432" not in db_block.group(1)
+    assert re.search(r"^\s+ALLOWED_HOSTS:.*\$\{ALLOWED_HOSTS", content, re.MULTILINE)
+    assert "postgres_secure_production_password" not in content
+
+    backend_block = re.search(r"^  backend:(.*?)(?=^  [a-z_]+:|^volumes:|\Z)", content, re.MULTILINE | re.DOTALL)
+    assert backend_block
+    for env_key in (
+        "COOKIE_SECURE:",
+        "ENCRYPTION_KEY:",
+        "ALLOWED_ORIGINS:",
+        "ACCESS_TOKEN_EXPIRE_MINUTES:",
+        "REFRESH_TOKEN_EXPIRE_DAYS:",
+        "SHOW_DOCS:",
+        "SMTP_HOST:",
+        "SMTP_PORT:",
+        "SMTP_USER:",
+        "SMTP_PASSWORD:",
+        "SMTP_TLS:",
+    ):
+        assert env_key in backend_block.group(1), f"{env_key} must be forwarded in docker-compose.yml backend env"
+
+
+def test_local_compose_db_binding_is_loopback():
+    content = Path("docker-compose.local.yml").read_text(encoding="utf-8")
+    assert re.search(r"127\.0\.0\.1:\$\{POSTGRES_PORT:-5432\}:5432", content)
+
+
+def test_ci_and_docker_install_locked_dependencies():
+    workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+    dockerfile = Path("Dockerfile.backend").read_text(encoding="utf-8")
+    assert "uv sync --locked --extra dev --python 3.12" in workflow
+    assert "uv.lock" in dockerfile
+    assert "--locked" in dockerfile
+    assert "pip install -e" not in workflow
+    assert "pip install --no-cache-dir --prefix=/install ." not in dockerfile
+    for command in ("ruff check .", "mypy rezekify", "python -m rezekify.db.init_db", "pytest -v"):
+        assert f"uv run --no-sync {command}" in workflow
+
+
+def test_package_metadata_excludes_non_application_packages():
+    content = Path("pyproject.toml").read_text(encoding="utf-8")
+    assert '[tool.setuptools.packages.find]' in content
+    assert 'include = ["rezekify*"]' in content
+
+
 def test_env_docker_example_completeness():
     """Verifies that .env.docker.example contains all required production configuration keys."""
     env_path = Path(".env.docker.example")
@@ -128,15 +212,23 @@ def test_env_docker_example_completeness():
 
     expected_vars = [
         "APP_PORT",
+        "APP_DOMAIN",
         "POSTGRES_USER",
         "POSTGRES_PASSWORD",
         "POSTGRES_DB",
         "SECRET_KEY",
         "ACCESS_TOKEN_EXPIRE_MINUTES",
+        "COOKIE_SECURE",
+        "ALLOWED_HOSTS",
+        "ALLOWED_ORIGINS",
+        "ENCRYPTION_KEY",
+        "SHOW_DOCS",
         "WEB_CONCURRENCY",
         "GEMINI_API_KEYS",
         "GROQ_API_KEYS",
         "TELEGRAM_BOT_TOKEN",
+        "TELEGRAM_WEBHOOK_SECRET",
+        "SMTP_USER",
     ]
     for var in expected_vars:
         assert f"{var}=" in content, f"Missing required env variable: {var}"
@@ -153,6 +245,76 @@ def test_docker_entrypoint_syntax_and_permissions():
     assert content.startswith("#!/usr/bin/env bash")
     assert "set -eo pipefail" in content
     assert "--limit-concurrency 30" in content, "Must configure uvicorn limit-concurrency to 30"
+    assert "172.16.0.0/12" in content, "Must restrict --forwarded-allow-ips to private CIDRs"
+    assert '--forwarded-allow-ips "*"' not in content
+
+
+def test_postgres_backup_script_syntax_and_lf():
+    """Verifies docker/postgres/backup.sh exists, uses LF line endings, and uses pg_dump -Fc."""
+    backup_path = Path("docker/postgres/backup.sh")
+    assert backup_path.exists(), "docker/postgres/backup.sh must exist"
+    raw_bytes = backup_path.read_bytes()
+    assert b"\r\n" not in raw_bytes, "backup.sh must use UNIX LF line endings"
+
+    content = raw_bytes.decode("utf-8")
+    assert content.startswith("#!/usr/bin/env bash")
+    assert "set -euo pipefail" in content
+    assert "pg_dump" in content and "-Fc" in content
+    assert """sh -c 'pg_dump -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-rezekify}" -Fc'""" in content
+    assert "pg_restore --list" in content
+    assert "rezekify_admin" in content
+
+
+def test_production_caddy_overlay_and_caddyfile():
+    """Verifies docker-compose.prod.yml and Caddyfile Auto-HTTPS production configuration."""
+    prod_path = Path("docker-compose.prod.yml")
+    assert prod_path.exists(), "docker-compose.prod.yml must exist"
+    prod_content = prod_path.read_text(encoding="utf-8")
+
+    assert re.search(r"^\s+caddy:", prod_content, re.MULTILINE)
+    assert '"443:443"' in prod_content
+    assert "APP_DOMAIN:?" in prod_content
+    assert "ports: !reset []" in prod_content
+    assert "COOKIE_SECURE: ${COOKIE_SECURE:-true}" in prod_content
+    assert "rezekify_caddy_data" in prod_content
+    assert "rezekify_caddy_config" in prod_content
+
+    caddyfile_path = Path("docker/caddy/Caddyfile")
+    assert caddyfile_path.exists(), "docker/caddy/Caddyfile must exist"
+    raw_bytes = caddyfile_path.read_bytes()
+    assert b"\r\n" not in raw_bytes, "docker/caddy/Caddyfile must use UNIX LF line endings"
+
+    caddy_content = raw_bytes.decode("utf-8")
+    assert "Strict-Transport-Security" in caddy_content
+    assert "-Server" in caddy_content
+    assert "reverse_proxy frontend:80" in caddy_content
+    assert "header_up X-Forwarded-For {remote_host}" in caddy_content
+
+
+def test_ci_and_cd_workflows_cover_docker_and_vps_deploy():
+    """Verifies CI includes docker-ci validation and deploy.yml supports manual VPS CD."""
+    ci_content = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "docker-ci:" in ci_content
+    assert "docker-compose.prod.yml" in ci_content
+    assert "caddy validate" in ci_content
+    assert "Dockerfile.backend" in ci_content
+    assert "frontend/Dockerfile" in ci_content
+    assert "bash -n" in ci_content
+
+    deploy_path = Path(".github/workflows/deploy.yml")
+    assert deploy_path.exists(), ".github/workflows/deploy.yml must exist"
+    deploy_content = deploy_path.read_text(encoding="utf-8")
+    assert "workflow_dispatch:" in deploy_content
+    for token in (
+        "VPS_HOST",
+        "VPS_USER",
+        "VPS_SSH_KEY",
+        "backup.sh",
+        "docker-compose.prod.yml",
+        "/healthz",
+    ):
+        assert token in deploy_content, f"Missing {token} in deploy.yml"
+
 
 
 

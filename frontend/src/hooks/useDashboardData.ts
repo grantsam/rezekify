@@ -1,130 +1,181 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { DashboardSummaryResponse, Account, Vault, Category } from '../types/api';
-import { apiFetch, toggleVaultLock, deleteVault } from '../services/apiClient';
+import { apiFetch, getAuthToken, toggleVaultLock, deleteVault } from '../services/apiClient';
+import { useAuth } from '../context/AuthContext';
 
 export interface UseDashboardDataOptions {
   autoFetch?: boolean;
+  /** Background poll interval while the tab is visible (ms). 0 disables polling. */
+  pollIntervalMs?: number;
 }
 
-interface DashboardCache {
-  summary: DashboardSummaryResponse | null;
-  accounts: Account[];
-  categories: Category[];
-  vaults: Vault[];
-  timestamp: number;
-}
-
-let _dashboardCache: DashboardCache | null = null;
-const CACHE_TTL_MS = 30_000;
-
-export function clearDashboardCache(): void {
-  _dashboardCache = null;
-}
+const BACKGROUND_THROTTLE_MS = 30_000;
+const DEFAULT_POLL_INTERVAL_MS = 60_000;
 
 /**
- * Encapsulates core dashboard domain data: summary metrics, accounts, vaults, categories,
- * and vault mutations.
- * ponytail: Refresh trigger is kept as a local numeric counter; upgrade to React Query or SWR if background polling is required.
+ * Session-local dashboard snapshot and vault mutations.
+ * ponytail: local request ownership covers focus/poll/mutation races; add a query library only if background sync grows beyond these hooks.
  */
 export function useDashboardData(options: UseDashboardDataOptions = {}) {
-  const { autoFetch = true } = options;
-
-  const [summary, setSummary] = useState<DashboardSummaryResponse | null>(null);
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [vaults, setVaults] = useState<Vault[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const { autoFetch = true, pollIntervalMs = DEFAULT_POLL_INTERVAL_MS } = options;
+  const { user, token, isAuthenticated } = useAuth();
+  // Profile identity changes on every login, including same-user/same-token login.
+  const session = useMemo(() => ({ active: false }), [user, token, isAuthenticated]);
+  const [snapshot, setSnapshot] = useState<{
+    summary: DashboardSummaryResponse | null;
+    accounts: Account[];
+    vaults: Vault[];
+    categories: Category[];
+  }>({ summary: null, accounts: [], vaults: [], categories: [] });
+  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [vaultError, setVaultError] = useState<string | null>(null);
-  const [refreshKey, setRefreshKey] = useState<number>(0);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
+  const requestVersion = useRef(0);
+  const mutationVersion = useRef(0);
+  const inFlight = useRef<Promise<void> | null>(null);
+  const lastSuccess = useRef<number | null>(null);
+  const skipNextFreshBump = useRef(autoFetch);
 
-  const loadData = useCallback(async (forceFresh = false) => {
-    const now = Date.now();
-    if (!forceFresh && _dashboardCache && (now - _dashboardCache.timestamp < CACHE_TTL_MS)) {
-      setSummary(_dashboardCache.summary);
-      setAccounts(_dashboardCache.accounts);
-      setCategories(_dashboardCache.categories);
-      setVaults(_dashboardCache.vaults);
-      setIsLoading(false);
-      return;
-    }
-    try {
-      setIsLoading(true);
-      setError(null);
-      const [sumData, accData, catData, vaultData] = await Promise.all([
-        apiFetch<DashboardSummaryResponse>('/dashboard/summary').catch(() => null),
-        apiFetch<Account[]>('/accounts').catch(() => []),
-        apiFetch<Category[]>('/categories').catch(() => []),
-        apiFetch<Vault[]>('/vaults').catch(() => []),
-      ]);
+  useLayoutEffect(() => {
+    session.active = Boolean(user && token && isAuthenticated && getAuthToken());
+    ++requestVersion.current;
+    ++mutationVersion.current;
+    inFlight.current = null;
+    lastSuccess.current = null;
+    skipNextFreshBump.current = autoFetch;
+    setSnapshot({ summary: null, accounts: [], vaults: [], categories: [] });
+    setIsLoading(false);
+    setError(null);
+    setVaultError(null);
+    setRefreshKey(0);
+    setLastUpdatedAt(null);
+    return () => {
+      session.active = false;
+      ++requestVersion.current;
+      ++mutationVersion.current;
+    };
+  }, [session]);
 
-      const accs = Array.isArray(accData) ? accData : [];
-      const cats = Array.isArray(catData) ? catData : [];
-      const vls = Array.isArray(vaultData) ? vaultData : [];
+  const isActive = useCallback(() => session.active && Boolean(getAuthToken()), [session]);
 
-      if (sumData) setSummary(sumData);
-      setAccounts(accs);
-      setCategories(cats);
-      setVaults(vls);
+  const loadData = useCallback(async (forceFresh = false): Promise<void> => {
+    if (!isActive()) return;
+    if (!forceFresh && inFlight.current) return inFlight.current;
+    if (!forceFresh && lastSuccess.current !== null && Date.now() - lastSuccess.current < BACKGROUND_THROTTLE_MS) return;
 
-      _dashboardCache = {
-        summary: sumData,
-        accounts: accs,
-        categories: cats,
-        vaults: vls,
-        timestamp: Date.now(),
-      };
-    } catch (err: any) {
-      console.error('Failed to load dashboard data', err);
-      setError(err?.message || 'Gagal memuat data dashboard.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+    const version = ++requestVersion.current;
+    const isCurrent = () => isActive() && requestVersion.current === version;
+    const bumpRefresh = forceFresh || !skipNextFreshBump.current;
+    skipNextFreshBump.current = false;
+    setIsLoading(true);
+    setError(null);
+    const request = (async () => {
+      try {
+        // Do not turn a failed endpoint into a legitimate zero/empty collection.
+        const results = await Promise.allSettled([
+          apiFetch<DashboardSummaryResponse>('/dashboard/summary'),
+          apiFetch<Account[]>('/accounts'),
+          apiFetch<Category[]>('/categories'),
+          apiFetch<Vault[]>('/vaults'),
+        ]);
+        if (!isCurrent()) return;
+        const [rawSumData, accData, catData, vaultData] = results.map((result) => {
+          if (result.status === 'rejected') throw result.reason;
+          return result.value;
+        }) as [DashboardSummaryResponse, Account[], Category[], Vault[]];
+        const sumData = rawSumData ? {
+          ...rawSumData,
+          total_liquid_cash: Number(rawSumData.total_liquid_cash),
+          vault_locked_cash: Number(rawSumData.vault_locked_cash),
+          operational_free_cash: Number(rawSumData.operational_free_cash),
+          days_remaining: Number(rawSumData.days_remaining),
+          daily_safe_runway: Number(rawSumData.daily_safe_runway),
+          ...(rawSumData.total_liability_debt !== undefined ? { total_liability_debt: Number(rawSumData.total_liability_debt) } : {}),
+          ...(rawSumData.today_spent !== undefined ? { today_spent: Number(rawSumData.today_spent) } : {}),
+          ...(rawSumData.safe_runway_threshold !== undefined ? { safe_runway_threshold: Number(rawSumData.safe_runway_threshold) } : {}),
+        } : null;
+        if (!sumData ||
+          ![sumData.total_liquid_cash, sumData.vault_locked_cash, sumData.operational_free_cash,
+            sumData.days_remaining, sumData.daily_safe_runway].every(Number.isFinite) ||
+          !['HEALTHY', 'WARNING', 'CRITICAL'].includes(sumData.health_status) ||
+          !Array.isArray(sumData.upcoming_bills) ||
+          !Array.isArray(accData) || !Array.isArray(catData) || !Array.isArray(vaultData)) {
+          throw new Error('Respons data dashboard tidak valid.');
+        }
+        setSnapshot({ summary: sumData, accounts: accData, categories: catData, vaults: vaultData });
+        const updatedAt = Date.now();
+        lastSuccess.current = updatedAt;
+        setLastUpdatedAt(updatedAt);
+        if (bumpRefresh) setRefreshKey((key) => key + 1);
+      } catch (err: unknown) {
+        if (isCurrent()) setError(err instanceof Error ? err.message : 'Gagal memuat data dashboard.');
+      } finally {
+        if (isCurrent()) {
+          inFlight.current = null;
+          setIsLoading(false);
+        }
+      }
+    })();
+    inFlight.current = request;
+    await request;
+  }, [isActive]);
 
-  const refreshAll = useCallback(async () => {
-    clearDashboardCache();
+  const refreshAll = useCallback(async (): Promise<void> => {
     await loadData(true);
-    setRefreshKey((k) => k + 1);
   }, [loadData]);
 
-  const handleToggleVaultLock = useCallback(
-    async (id: string) => {
-      try {
-        setVaultError(null);
-        await toggleVaultLock(id);
-        await refreshAll();
-      } catch (err: any) {
-        setVaultError(err?.message || 'Gagal mengubah status kunci vault.');
-      }
-    },
-    [refreshAll]
-  );
-
-  const handleDeleteVault = useCallback(
-    async (id: string) => {
-      try {
-        setVaultError(null);
-        await deleteVault(id);
-        await refreshAll();
-      } catch (err: any) {
-        setVaultError(err?.message || 'Gagal menghapus vault.');
-      }
-    },
-    [refreshAll]
-  );
-
   useEffect(() => {
-    if (autoFetch) {
-      loadData();
-    }
+    if (autoFetch) void loadData();
   }, [autoFetch, loadData]);
 
+  useEffect(() => {
+    if (!autoFetch || typeof window === 'undefined') return;
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') void loadData();
+    };
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    window.addEventListener('focus', refreshIfVisible);
+    const intervalId = pollIntervalMs > 0 ? setInterval(refreshIfVisible, pollIntervalMs) : null;
+    return () => {
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+      window.removeEventListener('focus', refreshIfVisible);
+      if (intervalId !== null) clearInterval(intervalId);
+    };
+  }, [autoFetch, pollIntervalMs, loadData]);
+
+  const handleToggleVaultLock = useCallback(async (id: string) => {
+    if (!isActive()) return;
+    const version = ++mutationVersion.current;
+    try {
+      setVaultError(null);
+      await toggleVaultLock(id);
+      if (isActive()) await refreshAll();
+    } catch (err: unknown) {
+      if (isActive() && mutationVersion.current === version) {
+        setVaultError(err instanceof Error ? err.message : 'Gagal mengubah status kunci vault.');
+      }
+    }
+  }, [isActive, refreshAll]);
+
+  const handleDeleteVault = useCallback(async (id: string) => {
+    if (!isActive()) return;
+    const version = ++mutationVersion.current;
+    try {
+      setVaultError(null);
+      await deleteVault(id);
+      if (isActive()) await refreshAll();
+    } catch (err: unknown) {
+      if (isActive() && mutationVersion.current === version) {
+        setVaultError(err instanceof Error ? err.message : 'Gagal menghapus vault.');
+      }
+    }
+  }, [isActive, refreshAll]);
+
   return {
-    summary,
-    accounts,
-    vaults,
-    categories,
+    ...snapshot,
+    hasLoaded: snapshot.summary !== null,
     isLoading,
     error,
     vaultError,
@@ -135,6 +186,7 @@ export function useDashboardData(options: UseDashboardDataOptions = {}) {
     refreshAll,
     refreshKey,
     refreshTrigger: refreshKey,
+    lastUpdatedAt,
     handleToggleVaultLock,
     handleDeleteVault,
   };

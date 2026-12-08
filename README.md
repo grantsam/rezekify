@@ -135,6 +135,7 @@ Detailed architectural specifications, formal design patterns, use cases, and dy
 | [`docs/architecture/02-OOAD-SPECIFICATION.md`](docs/architecture/02-OOAD-SPECIFICATION.md) | UML 2.5 & GoF Patterns | Class diagrams, domain aggregates, repository abstractions, strategy implementations, and Design by Contract invariants. |
 | [`docs/architecture/03-USE-CASE-CATALOG-L0-TO-L3.md`](docs/architecture/03-USE-CASE-CATALOG-L0-TO-L3.md) | Cockburn Goal Hierarchy & Kruchten 4+1 | Comprehensive use cases (L0 Strategic down to L3 Sub-function), actor profiles, exception branches, and acceptance criteria. |
 | [`docs/architecture/04-DYNAMIC-INTERACTION-FLOWS.md`](docs/architecture/04-DYNAMIC-INTERACTION-FLOWS.md) | UML Concurrency & FSMs | Sequence flows for multimodal ingestion, Rotary Key Pool failover mechanics, lock lifecycles, and transaction state machines. |
+| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Production Operations | VPS deployment manual (Docker Compose + Caddy Auto-HTTPS, Telegram webhook setup, PostgreSQL backup/restore, and GitHub Actions CI/CD). |
 
 ---
 
@@ -142,24 +143,25 @@ Detailed architectural specifications, formal design patterns, use cases, and dy
 
 ### Path A: Docker Compose (Recommended for Production & Quick Trials)
 
-The fastest way to deploy Rezekify is using the containerized Docker Compose stack.
+The Compose stack runs PostgreSQL, the backend API, and an Nginx-served frontend. Set `POSTGRES_PASSWORD` and `SECRET_KEY` in `.env` before starting; the application rejects missing production secrets.
 
 ```bash
-# 1. Clone repository
+# Clone the repository, then enter it
 git clone https://github.com/your-org/rezekify.git
 cd rezekify
 
-# 2. Configure environment
+# Configure required secrets, for example by editing this file
 cp .env.docker.example .env
 
-# 3. Launch full stack (PostgreSQL, Backend API, and Nginx-served Frontend)
+# Start the stack
 docker compose up -d
 ```
 
-**Service Access Endpoints:**
-- **Frontend Dashboard**: [http://localhost](http://localhost)
-- **Interactive Backend OpenAPI Docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
-- **Healthcheck Probe**: [http://localhost:8000/healthz](http://localhost:8000/healthz)
+**Container access:** Open the frontend at [http://localhost](http://localhost). `APP_PORT` changes the frontend's host port (default `80`); the backend listens on port `8000` inside the Compose network and is not published on the host. PostgreSQL port `5432` is also internal by default. To connect a local database client, start with `docker compose -f docker-compose.yml -f docker-compose.local.yml up -d`; this optional override binds PostgreSQL to `127.0.0.1:${POSTGRES_PORT:-5432}`.
+
+The backend container's internal healthcheck probes `http://localhost:8000/healthz`. Separately, Nginx proxies the health endpoint to the frontend host, so after startup it is also available at [http://localhost/healthz](http://localhost/healthz) (or `http://localhost:${APP_PORT:-80}/healthz` when using a custom port).
+
+API documentation is disabled by default. The Compose service does not pass `SHOW_DOCS` through. To opt in only for a private deployment, add `SHOW_DOCS: "true"` under `backend.environment` and recreate the backend service; `/docs` is then available only inside the backend container, not through the frontend proxy or a host port. Do not publish the backend port for this purpose.
 
 ---
 
@@ -170,44 +172,37 @@ docker compose up -d
 - **Node.js**: 20+ (with npm)
 - **PostgreSQL**: 16+
 
+The local setup below is for developer startup, not the test environment. It expects local PostgreSQL and project configuration. Use the committed lockfile for a reproducible Python install; CI uses the same Python 3.12 locked dependency set.
+
 #### 1. Backend Setup
 
 ```bash
-# Create and activate a Python virtual environment
-python -m venv .venv
-# On Linux/macOS: source .venv/bin/activate
-# On Windows PowerShell: .venv\Scripts\Activate.ps1
+# Install the locked backend and developer dependencies;
+# uv creates the project .venv automatically
+uv sync --locked --extra dev --python 3.12
+# uv run below uses this project environment without re-syncing
 
-# Install backend package with developer dependencies
-pip install -e ".[dev]"
-# Or using uv:
-# uv sync
-
-# Setup environment configuration
+# Configure local PostgreSQL credentials and application settings
 cp .env.example .env
-# Edit .env with your local PostgreSQL credentials and API keys
 
-# Initialize database schema and default records
-python -m rezekify.db.init_db
+# Initialize the local database schema and default records
+uv run --no-sync python -m rezekify.db.init_db
 
-# Start FastAPI development server with auto-reload
-uvicorn rezekify.api.main:app --reload --port 8000
+# Start FastAPI for local development (auto-reload)
+uv run --no-sync uvicorn rezekify.api.main:app --reload --port 8000
 ```
+
+FastAPI documentation routes are disabled by default. If you intentionally need `/docs` during local development, set `SHOW_DOCS=true` in `.env` before starting the backend. In Compose deployments, pass `SHOW_DOCS=true` through the backend service environment instead. Keep the backend off the public host network.
 
 #### 2. Frontend Setup
 
 ```bash
-# Navigate to frontend directory
-cd frontend
-
-# Install dependencies
-npm install
-
-# Start Vite development server
-npm run dev
+# From the repository root
+npm --prefix frontend install
+npm --prefix frontend run dev
 ```
 
-The frontend development server will spin up on [http://localhost:5173](http://localhost:5173).
+The Vite frontend development server is available at [http://localhost:3000](http://localhost:3000).
 
 ---
 
@@ -295,11 +290,14 @@ npm run build
 rezekify/
 ├── .github/                      # CI/CD automation workflows
 ├── docker/                       # Container entrypoint scripts and configurations
-│   └── backend/                  # Entrypoint scripts and health probes
+│   ├── backend/                  # Entrypoint scripts and health probes
+│   ├── caddy/                    # Production Auto-HTTPS reverse proxy Caddyfile
+│   └── postgres/                 # PostgreSQL backup and verification scripts
 ├── docs/                         # Canonical architecture, PRD, and operational docs
 │   ├── architecture/             # Master Architectural Documentation Suite (Arc42/C4/OOAD)
-│   ├── plans/                    # Feature roadmap and execution plans
-│   └── specs/                    # Detailed technical specifications
+│   ├── DEPLOYMENT.md             # VPS production deployment & CI/CD runbook
+│   ├── PRD_REZEKIFY.md           # Product Requirements Document
+│   └── PRODUCT_BRIEF_TEAM.md     # Team product brief
 ├── frontend/                     # Modern React 18 + Vite + HeroUI SPA
 │   ├── src/
 │   │   ├── __tests__/            # Frontend component and integration tests
@@ -330,7 +328,9 @@ rezekify/
 ├── .env.docker.example           # Docker Compose environment variable template
 ├── .env.example                  # Bare-metal local development environment template
 ├── Dockerfile.backend            # Production backend multi-stage Dockerfile
-├── docker-compose.yml            # Production container orchestration definition
+├── docker-compose.yml            # Base container orchestration definition
+├── docker-compose.local.yml      # Local loopback DB override for host tools
+├── docker-compose.prod.yml       # Production Caddy Auto-HTTPS overlay
 └── pyproject.toml                # Python package metadata, dependencies, and tooling
 ```
 

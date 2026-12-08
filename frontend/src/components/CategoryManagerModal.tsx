@@ -32,7 +32,7 @@ import {
 import { Category, CategoryType } from '../types/api';
 import { apiClient } from '../services/apiClient';
 import { formatRupiah } from '../utils/formatters';
-import { MODAL_MOTION_PROPS } from '../utils/motion';
+import { MODAL_MOTION_PROPS, useHasBeenOpened } from '../utils/motion';
 
 export interface CategoryManagerModalProps {
   isOpen: boolean;
@@ -271,7 +271,9 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     }
   };
 
-  if (!isOpen) return null;
+  const hasOpened = useHasBeenOpened(isOpen);
+
+  if (!hasOpened) return null;
 
   const filteredCategories = localCategories.filter((c) => {
     const catType = (c.category_type || 'EXPENSE').toUpperCase();

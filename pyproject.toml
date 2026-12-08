@@ -23,6 +23,7 @@ dependencies = [
     "python-multipart>=0.0.9",
     "email-validator>=2.0.0",
     "alembic>=1.13.0",
+    "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]
@@ -32,6 +33,9 @@ dev = [
     "ruff>=0.6.0",
     "mypy>=1.11.0",
 ]
+
+[tool.setuptools.packages.find]
+include = ["rezekify*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

@@ -327,4 +327,33 @@ describe('ManualTransactionModal Component', () => {
       expect(parsedBody.vault_id).toBeUndefined();
     });
   });
+
+  it('renders GPU layoutId pill inside active transaction type radio button without inline left/width styles', () => {
+    render(
+      <ManualTransactionModal isOpen={true} onClose={vi.fn()} onSuccess={vi.fn()} accounts={mockAccounts} />
+    );
+
+    const radiogroup = screen.getByRole('radiogroup', { name: /Tipe Transaksi/i });
+    const expenseBtn = screen.getByRole('radio', { name: 'Pengeluaran' });
+    const incomeBtn = screen.getByRole('radio', { name: 'Pemasukan' });
+    const transferBtn = screen.getByRole('radio', { name: 'Transfer' });
+
+    expect(radiogroup.querySelector('[style*="left:"]')).toBeNull();
+    expect(radiogroup.querySelector('[style*="width:"]')).toBeNull();
+    expect(expenseBtn.querySelector('[data-testid="manual-tx-type-pill"]')).not.toBeNull();
+    expect(incomeBtn.querySelector('[data-testid="manual-tx-type-pill"]')).toBeNull();
+    expect(transferBtn.querySelector('[data-testid="manual-tx-type-pill"]')).toBeNull();
+
+    fireEvent.click(incomeBtn);
+    expect(incomeBtn).toHaveAttribute('aria-checked', 'true');
+    expect(incomeBtn.querySelector('[data-testid="manual-tx-type-pill"]')).not.toBeNull();
+    expect(expenseBtn.querySelector('[data-testid="manual-tx-type-pill"]')).toBeNull();
+    expect(radiogroup.querySelector('[style*="left:"]')).toBeNull();
+    expect(radiogroup.querySelector('[style*="width:"]')).toBeNull();
+
+    fireEvent.click(transferBtn);
+    expect(transferBtn).toHaveAttribute('aria-checked', 'true');
+    expect(transferBtn.querySelector('[data-testid="manual-tx-type-pill"]')).not.toBeNull();
+    expect(incomeBtn.querySelector('[data-testid="manual-tx-type-pill"]')).toBeNull();
+  });
 });

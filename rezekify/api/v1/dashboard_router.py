@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, PlainSerializer
 from sqlalchemy.orm import Session, selectinload
 
 from rezekify.agent.key_pool import RotaryKeyPool
-from rezekify.agent.orchestrator import AgentOrchestrator
+from rezekify.agent.orchestrator import AgentOrchestrator, strip_markdown_for_plain_text
 from rezekify.api.deps import get_current_user, get_db, get_gemini_key_pool
 from rezekify.core.rate_limit import RateLimiter
 from rezekify.db.models import Account, Category, ChatMessage, EntryType, Transaction, User
@@ -54,6 +54,7 @@ class UpcomingBillResponse(BaseModel):
     allocated_amount: Decimal
     target_date: date
     days_until_due: int
+    vault_id: Optional[UUID] = None
 
 
 class SurvivalGuidanceResponse(BaseModel):
@@ -178,16 +179,17 @@ def get_dashboard_summary(
         days_remaining=report.days_remaining,
         daily_safe_runway=report.daily_safe_runway,
         health_status=report.health_status,
-        upcoming_bills=[
-            UpcomingBillResponse(
-                name=b.name,
-                target_amount=b.target_amount,
-                allocated_amount=b.allocated_amount,
-                target_date=b.target_date,
-                days_until_due=b.days_until_due,
-            )
-            for b in report.upcoming_bills
-        ],
+            upcoming_bills=[
+                UpcomingBillResponse(
+                    name=b.name,
+                    target_amount=b.target_amount,
+                    allocated_amount=b.allocated_amount,
+                    target_date=b.target_date,
+                    days_until_due=b.days_until_due,
+                    vault_id=b.vault_id,
+                )
+                for b in report.upcoming_bills
+            ],
         today_spent=report.today_spent,
         safe_runway_threshold=report.safe_runway_threshold,
         survival_guidance=SurvivalGuidanceResponse(
@@ -321,7 +323,8 @@ async def ai_chat_omni_input(
     orchestrator = AgentOrchestrator(db=db, key_pool=key_pool)
     res = await orchestrator.handle_message_async(user_id=current_user.id, text=req.message)
 
-    reply = res["reply"] if isinstance(res, dict) else str(res)
+    raw_reply = res["reply"] if isinstance(res, dict) else str(res)
+    reply = strip_markdown_for_plain_text(raw_reply)
     tx_id = res.get("transaction_id") if isinstance(res, dict) else None
     tx_dict = res.get("transaction") if isinstance(res, dict) else None
     telemetry_dict = res.get("telemetry") if isinstance(res, dict) else None
@@ -416,7 +419,8 @@ async def ai_receipt_upload(
         image_bytes=content,
         mime_type=file.content_type,
     )
-    reply = res["reply"] if isinstance(res, dict) else str(res)
+    raw_reply = res["reply"] if isinstance(res, dict) else str(res)
+    reply = strip_markdown_for_plain_text(raw_reply)
     tx_id = res.get("transaction_id") if isinstance(res, dict) else None
     tx_dict = res.get("transaction") if isinstance(res, dict) else None
     telemetry_dict = res.get("telemetry") if isinstance(res, dict) else None
@@ -495,7 +499,8 @@ async def ai_voice_endpoint(
         mime_type=file.content_type or "audio/webm",
     )
 
-    reply = result.get("reply", "") if isinstance(result, dict) else str(result)
+    raw_reply = result.get("reply", "") if isinstance(result, dict) else str(result)
+    reply = strip_markdown_for_plain_text(raw_reply)
     transcription = result.get("transcription", "") if isinstance(result, dict) else ""
     tx_id = result.get("transaction_id") if isinstance(result, dict) else None
     tx_dict = result.get("transaction") if isinstance(result, dict) else None

@@ -1,5 +1,6 @@
 import React from 'react';
-import { Loader2, RotateCcw } from 'lucide-react';
+import { Loader2, RotateCcw, ArrowLeft } from 'lucide-react';
+import { Button } from '@heroui/react';
 import { TelemetrySnapshot } from '../types/api';
 
 export interface ChatTelemetryStripProps {
@@ -7,6 +8,7 @@ export interface ChatTelemetryStripProps {
   onResetChat: () => Promise<void> | void;
   isResetting?: boolean;
   providerLabel?: string;
+  onNavigateToOverview?: () => void;
 }
 
 const formatCurrency = (val: number): string => {
@@ -28,9 +30,22 @@ export const ChatTelemetryStrip: React.FC<ChatTelemetryStripProps> = ({
   onResetChat,
   isResetting = false,
   providerLabel,
+  onNavigateToOverview,
 }) => {
   return (
     <header className="sticky top-0 z-20 backdrop-blur-xl bg-white/80 dark:bg-[#141417]/90 border-b border-slate-200/80 dark:border-zinc-800/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-left select-none shadow-xs">
+      {onNavigateToOverview && (
+        <Button
+          size="sm"
+          variant="light"
+          onPress={onNavigateToOverview}
+          aria-label="Kembali ke Ringkasan"
+          startContent={<ArrowLeft className="w-4 h-4" />}
+          className="text-xs font-bold text-slate-700 dark:text-zinc-200 hover:text-emerald-500 min-h-[36px] px-3 rounded-xl bg-slate-100 dark:bg-zinc-800/80 mr-2 shrink-0"
+        >
+          Ringkasan
+        </Button>
+      )}
       {telemetry ? (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
           {/* Saldo Bebas */}
@@ -64,7 +79,7 @@ export const ChatTelemetryStrip: React.FC<ChatTelemetryStripProps> = ({
         </div>
       ) : (
         <div className="flex items-center gap-2 text-xs font-bold text-slate-500 dark:text-slate-400">
-          <div className="w-2 h-2 rounded-full bg-[#10B981] animate-ping" />
+          <div className="w-2 h-2 rounded-full bg-teal-500 animate-pulse" />
           <span>Memuat data telemetri...</span>
         </div>
       )}
@@ -72,7 +87,10 @@ export const ChatTelemetryStrip: React.FC<ChatTelemetryStripProps> = ({
       {/* Provider Label & Reset Chat Button */}
       <div className="flex items-center gap-2 ml-auto">
         {providerLabel && (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-extrabold tracking-wide bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+          <span
+            data-testid="active-model-badge"
+            className="inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-extrabold tracking-wide bg-teal-500/10 text-teal-700 dark:text-teal-400 border border-teal-500/30 max-w-[220px] truncate"
+          >
             {providerLabel}
           </span>
         )}

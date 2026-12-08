@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { LayoutGroup, motion, AnimatePresence } from 'framer-motion';
 import { Button } from '@heroui/react';
 import {
   Lock,
@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { PILL_SPRING, TAUT_EASE } from '../utils/motion';
 // @ts-ignore
 import rezekifyLogo from '../assets/icon_text_rezekify.png';
 // @ts-ignore
@@ -162,14 +163,14 @@ export const AuthPage: React.FC = () => {
 
       <div className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start relative z-10">
         <motion.div
-          initial={{ opacity: 0, x: -32, filter: 'blur(4px)' }}
-          animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
-          transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+          initial={{ opacity: 0, x: -24 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.45, ease: TAUT_EASE }}
           className="lg:col-span-6 space-y-6 text-left hidden lg:block pr-2"
         >
           <div>
             <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/10 dark:bg-emerald-500/20 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold tracking-wide backdrop-blur-md shadow-sm">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
               AI Financial Assistant
             </div>
           </div>
@@ -257,9 +258,9 @@ export const AuthPage: React.FC = () => {
         </motion.div>
 
         <motion.div
-          initial={{ opacity: 0, y: 32, scale: 0.96, filter: 'blur(6px)' }}
-          animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-          transition={{ duration: 0.55, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+          initial={{ opacity: 0, y: 18, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.38, delay: 0.06, ease: TAUT_EASE }}
           className="lg:col-span-6 w-full flex justify-center self-start"
         >
           <div className="bg-white/90 dark:bg-[#141417] backdrop-blur-3xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[36px] p-6 sm:p-10 shadow-2xl shadow-black/20 relative z-10 text-left transition-all w-full max-w-[480px] min-h-[580px] sm:min-h-[620px] flex flex-col justify-between">
@@ -283,39 +284,46 @@ export const AuthPage: React.FC = () => {
 
               {/* Tab Switcher with fluid sliding pill */}
               {(mode === 'login' || mode === 'register') && (
-                <div className="relative flex bg-slate-100 dark:bg-zinc-900/60 p-1.5 rounded-2xl border border-slate-200/80 dark:border-zinc-800/80 mb-6 select-none overflow-hidden">
-                  <motion.div
-                    className="absolute top-1.5 bottom-1.5 rounded-xl bg-teal-600 shadow-md shadow-teal-950/30"
-                    initial={false}
-                    animate={{
-                      left: mode === 'login' ? '6px' : 'calc(50% + 3px)',
-                      width: 'calc(50% - 9px)',
-                    }}
-                    transition={{ type: 'spring', stiffness: 500, damping: 38 }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleTabChange('login')}
-                    className={`relative z-10 flex-1 py-3 text-xs font-extrabold rounded-xl transition-colors duration-200 cursor-pointer text-center ${
-                      mode === 'login'
-                        ? 'text-white'
-                        : 'text-slate-600 dark:text-zinc-400 hover:text-teal-500'
-                    }`}
-                  >
-                    Masuk (Login)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleTabChange('register')}
-                    className={`relative z-10 flex-1 py-3 text-xs font-extrabold rounded-xl transition-colors duration-200 cursor-pointer text-center ${
-                      mode === 'register'
-                        ? 'text-white'
-                        : 'text-slate-600 dark:text-zinc-400 hover:text-teal-500'
-                    }`}
-                  >
-                    Daftar Akun
-                  </button>
-                </div>
+                <LayoutGroup id="auth-mode-tabs">
+                  <div className="relative flex bg-slate-100 dark:bg-zinc-900/60 p-1.5 rounded-2xl border border-slate-200/80 dark:border-zinc-800/80 mb-6 select-none overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => handleTabChange('login')}
+                      className={`relative flex-1 py-3 text-xs font-extrabold rounded-xl transition-colors duration-200 cursor-pointer text-center ${
+                        mode === 'login'
+                          ? 'text-white'
+                          : 'text-slate-600 dark:text-zinc-400 hover:text-teal-500'
+                      }`}
+                    >
+                      {mode === 'login' && (
+                        <motion.div
+                          layoutId="auth-mode-pill"
+                          transition={PILL_SPRING}
+                          className="absolute inset-0 rounded-xl bg-teal-600 shadow-md shadow-teal-950/30 pointer-events-none"
+                        />
+                      )}
+                      <span className="relative z-10">Masuk (Login)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTabChange('register')}
+                      className={`relative flex-1 py-3 text-xs font-extrabold rounded-xl transition-colors duration-200 cursor-pointer text-center ${
+                        mode === 'register'
+                          ? 'text-white'
+                          : 'text-slate-600 dark:text-zinc-400 hover:text-teal-500'
+                      }`}
+                    >
+                      {mode === 'register' && (
+                        <motion.div
+                          layoutId="auth-mode-pill"
+                          transition={PILL_SPRING}
+                          className="absolute inset-0 rounded-xl bg-teal-600 shadow-md shadow-teal-950/30 pointer-events-none"
+                        />
+                      )}
+                      <span className="relative z-10">Daftar Akun</span>
+                    </button>
+                  </div>
+                </LayoutGroup>
               )}
 
               {/* Header for Forgot Password */}
@@ -367,9 +375,8 @@ export const AuthPage: React.FC = () => {
                   key={mode === 'login' || mode === 'register' ? 'auth' : mode}
                   onSubmit={handleSubmit}
                   initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                  animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: TAUT_EASE } }}
+                  exit={{ opacity: 0, y: -8, transition: { duration: 0.14, ease: TAUT_EASE } }}
                   className="space-y-4"
                 >
                   {(mode === 'login' || mode === 'register') && (
@@ -379,9 +386,8 @@ export const AuthPage: React.FC = () => {
                           <motion.div
                             key="register-fullname"
                             initial={{ opacity: 0, height: 0, y: -16 }}
-                            animate={{ opacity: 1, height: 'auto', y: 0 }}
-                            exit={{ opacity: 0, height: 0, y: -16 }}
-                            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                            animate={{ opacity: 1, height: 'auto', y: 0, transition: { duration: 0.2, ease: TAUT_EASE } }}
+                            exit={{ opacity: 0, height: 0, y: -16, transition: { duration: 0.14, ease: TAUT_EASE } }}
                             className="overflow-hidden"
                           >
                             <div className="pb-1">

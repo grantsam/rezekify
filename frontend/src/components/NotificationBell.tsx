@@ -41,7 +41,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
           variant="light"
           aria-label={
             count > 0
-              ? `Notifikasi Tagihan: ${count} belum dibayar`
+              ? `Notifikasi Tagihan: ${count} jatuh tempo dalam 7 hari`
               : 'Notifikasi Tagihan: Tidak ada tagihan mendesak'
           }
           className="relative min-w-[38px] min-h-[38px] text-zinc-400 hover:text-white bg-transparent transition-colors"
@@ -121,7 +121,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
               endContent={<ArrowRight className="w-3.5 h-3.5" />}
               className="w-full bg-zinc-800 hover:bg-zinc-700 text-zinc-200 min-h-[38px] rounded-xl text-xs font-semibold"
             >
-              Buka Komitmen & Vaults
+              Buka Tagihan & Tabungan
             </Button>
           </div>
         </div>

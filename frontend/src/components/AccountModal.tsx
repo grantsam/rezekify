@@ -3,7 +3,7 @@ import { Loader2, Building2, Wallet, Coins, AlertTriangle, CreditCard } from 'lu
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Button } from '@heroui/react';
 import { Account, AccountType } from '../types/api';
 import { apiFetch, updateAccount, deactivateAccount } from '../services/apiClient';
-import { MODAL_MOTION_PROPS } from '../utils/motion';
+import { MODAL_MOTION_PROPS, useHasBeenOpened, useLatchedValue } from '../utils/motion';
 
 export interface AccountModalProps {
   isOpen: boolean;
@@ -25,7 +25,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   onSuccess,
   accountToEdit = null,
 }) => {
-  const isEditMode = Boolean(accountToEdit);
+  const hasOpened = useHasBeenOpened(isOpen);
+  const activeAccount = useLatchedValue(accountToEdit, isOpen);
+  const isEditMode = Boolean(activeAccount);
   const [name, setName] = useState('');
   const [accountType, setAccountType] = useState<AccountType>('BANK');
   const [initialBalance, setInitialBalance] = useState('');
@@ -35,9 +37,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      if (accountToEdit) {
-        setName(accountToEdit.name || '');
-        setAccountType(accountToEdit.account_type || 'BANK');
+      if (activeAccount) {
+        setName(activeAccount.name || '');
+        setAccountType(activeAccount.account_type || 'BANK');
         setInitialBalance('');
       } else {
         setName('');
@@ -47,7 +49,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setIsConfirmingDeactivate(false);
       setErrorMsg(null);
     }
-  }, [isOpen, accountToEdit]);
+  }, [isOpen, activeAccount]);
 
   const dialogRef = useCallback((node: HTMLElement | null) => {
     if (!node) return;
@@ -60,18 +62,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     observer.observe(node, { attributes: true, attributeFilter: ['aria-labelledby'] });
   }, []);
 
-  if (!isOpen) return null;
-
-  const resetForm = () => {
-    setName('');
-    setAccountType('BANK');
-    setInitialBalance('');
-    setIsConfirmingDeactivate(false);
-    setErrorMsg(null);
-  };
+  if (!hasOpened) return null;
 
   const handleClose = () => {
-    resetForm();
+    setErrorMsg(null);
     onClose();
   };
 
@@ -95,8 +89,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setErrorMsg(null);
 
     try {
-      if (isEditMode && accountToEdit) {
-        await updateAccount(accountToEdit.id, {
+      if (isEditMode && activeAccount) {
+        await updateAccount(activeAccount.id, {
           name: trimmedName,
           account_type: accountType,
         });
@@ -122,12 +116,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   };
 
   const handleDeactivate = async () => {
-    if (!accountToEdit) return;
+    if (!activeAccount) return;
     setIsSubmitting(true);
     setErrorMsg(null);
 
     try {
-      await deactivateAccount(accountToEdit.id);
+      await deactivateAccount(activeAccount.id);
       await onSuccess();
       handleClose();
     } catch (err: any) {
@@ -214,7 +208,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   </div>
                 </div>
 
-                {!accountToEdit ? (
+                {!activeAccount ? (
                   <div>
                     <label htmlFor="initial-balance" className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">
                       {accountType === 'LIABILITY' ? 'Saldo Tagihan Awal (Rp)' : 'Saldo Awal (Rp)'}
@@ -244,7 +238,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       id="edit-current-balance"
                       type="text"
                       disabled
-                      value={`Rp ${(accountToEdit.current_balance ?? 0).toLocaleString('id-ID')}`}
+                      value={`Rp ${(activeAccount.current_balance ?? 0).toLocaleString('id-ID')}`}
                       className="w-full bg-slate-100 dark:bg-zinc-900/40 border border-slate-200 dark:border-zinc-800/80 rounded-2xl px-4 py-2.5 text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-mono font-bold cursor-not-allowed"
                     />
                     <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500 font-medium">

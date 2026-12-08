@@ -171,7 +171,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                     aria-expanded={isTraceOpen}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-zinc-100 hover:bg-zinc-200/80 dark:bg-zinc-900/80 dark:hover:bg-zinc-800/80 border border-slate-200 dark:border-zinc-800/80 text-zinc-700 dark:text-zinc-300 text-xs font-semibold transition-all active:scale-[0.99] w-fit shadow-xs"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-emerald-400 inline mr-1 animate-pulse" />
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-400 inline mr-1" />
                     <span>
                       {traces.length > 0
                         ? `Proses Berpikir & Aktivitas (${traces.length} langkah)`
@@ -185,7 +185,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                   </button>
 
                   {isTraceOpen && (
-                    <div className="space-y-2 p-2.5 sm:p-3 rounded-xl bg-slate-50/80 dark:bg-zinc-900/80 border border-slate-200/80 dark:border-zinc-800/80 text-xs animate-in fade-in duration-150 select-text">
+                    <div className="space-y-2 p-2.5 sm:p-3 rounded-xl bg-slate-50/80 dark:bg-zinc-900/80 border border-slate-200/80 dark:border-zinc-800/80 text-xs animate-fade-in select-text">
                       {thought && (
                         <div className="p-2.5 rounded-lg bg-zinc-100 dark:bg-zinc-900/80 border border-slate-200 dark:border-zinc-800/80 text-zinc-700 dark:text-zinc-300 text-xs leading-relaxed select-text">
                           <span className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 block mb-0.5">

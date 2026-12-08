@@ -50,6 +50,15 @@ export function useCountUp<T extends HTMLElement = any>(
   const [count, setCount] = useState(() => format(0));
 
   useEffect(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+
+    if (prefersReduced) {
+      setCount(format(endValue));
+      return;
+    }
+
     // ponytail: simplified interpolation via framer-motion animate; upgrade to useSpring if retargeting during mid-flight is needed
     const isTest = process.env.NODE_ENV === 'test';
     const shouldAnimate = !startOnView || isInView || isTest;

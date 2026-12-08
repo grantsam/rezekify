@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useLayoutEffect, useState } from 'react';
 import { Button, Card, CardBody } from '@heroui/react';
 import { BarChart3, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
-import { apiFetch } from '../services/apiClient';
+import { apiFetch, getAuthToken } from '../services/apiClient';
+import { useAuth } from '../context/AuthContext';
 import { CashflowSummaryResponse } from '../types/api';
 import { formatRupiah } from '../utils/formatters';
 
@@ -36,25 +37,54 @@ export const CycleSummaryBand: React.FC<CycleSummaryBandProps> = ({
 }) => {
   const [data, setData] = useState<CashflowSummaryResponse | null>(null);
 
-  const fetchSummary = useCallback(async () => {
-    try {
-      const res = await apiFetch<CashflowSummaryResponse>('/analytics/cashflow-summary');
-      if (res && res.period === 'cashflow') {
-        setData(res);
+  const { user, token, isAuthenticated } = useAuth();
+  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
+
+  useLayoutEffect(() => {
+    setData(null);
+    setError(null);
+  }, [user, token, isAuthenticated]);
+
+  useLayoutEffect(() => {
+    let active = true;
+    const isCurrent = () => active && Boolean(getAuthToken());
+    if (!user || !token || !isAuthenticated || !getAuthToken()) return;
+    setIsLoading(true);
+    setError(null);
+    void (async () => {
+      try {
+        const res = await apiFetch<CashflowSummaryResponse>('/analytics/cashflow-summary');
+        if (isCurrent() && res?.period === 'cashflow') setData(res);
+      } catch (err: unknown) {
+        if (isCurrent()) setError(err instanceof Error ? err.message : 'Gagal memuat arus kas.');
+      } finally {
+        if (isCurrent()) setIsLoading(false);
       }
-    } catch {
-      // The band is supplementary context; keep the last good data on failures.
-    }
-  }, []);
+    })();
+    return () => { active = false; };
+  }, [user, token, isAuthenticated, refreshTrigger, retry]);
 
-  useEffect(() => {
-    fetchSummary();
-  }, [fetchSummary, refreshTrigger]);
+  const errorNotice = error && (
+    <div role="alert" className="p-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-sm">
+      <p className="font-bold">Gagal Memuat Arus Kas</p>
+      <p>{error}</p>
+      {data && <p>Menampilkan data terakhir yang berhasil dimuat.</p>}
+      <Button size="sm" variant="light" onPress={() => setRetry((value) => value + 1)} isDisabled={isLoading} className="min-h-[38px] text-rose-700 dark:text-rose-300">
+        Coba lagi
+      </Button>
+    </div>
+  );
 
+  if (!data && error) return errorNotice;
   if (!data) {
     return (
       <Card
         data-testid="cycle-summary-band-skeleton"
+        role="status"
+        aria-label="Memuat arus kas"
+        aria-busy="true"
         className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5 text-left animate-pulse min-h-[76px]"
       >
         <CardBody className="p-4 sm:p-5">
@@ -85,6 +115,8 @@ export const CycleSummaryBand: React.FC<CycleSummaryBandProps> = ({
   const cycleRange = formatCycleRange(data.cycle_start_date, data.cycle_end_date);
 
   return (
+    <>
+    {errorNotice}
     <Card
       data-testid="cycle-summary-band"
       className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5 text-left"
@@ -150,5 +182,6 @@ export const CycleSummaryBand: React.FC<CycleSummaryBandProps> = ({
         </div>
       </CardBody>
     </Card>
+    </>
   );
 };

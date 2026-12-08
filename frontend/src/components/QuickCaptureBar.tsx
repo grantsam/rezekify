@@ -16,6 +16,13 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { compressImage } from '../utils/imageCompression';
+import { TAUT_EASE } from '../utils/motion';
+
+const TOAST_VARIANTS = {
+  initial: { opacity: 0, y: 16, scale: 0.95 },
+  enter: { opacity: 1, y: 0, scale: 1, transition: { duration: 0.18, ease: TAUT_EASE } },
+  exit: { opacity: 0, y: 16, scale: 0.95, transition: { duration: 0.14, ease: TAUT_EASE } },
+};
 
 export interface QuickCaptureBarProps {
   onSubmit: (input: string | { text: string; file: File | null }, file?: File | null) => Promise<void> | void;
@@ -291,7 +298,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                 variant="light"
                 onPress={handleCancelRecording}
                 aria-label="Batalkan rekaman"
-                className="p-1 min-w-[36px] min-h-[36px] text-slate-400 hover:text-slate-900 dark:hover:text-white bg-transparent flex items-center justify-center rounded-xl"
+                className="p-1 min-w-[38px] min-h-[38px] text-slate-400 hover:text-slate-900 dark:hover:text-white bg-transparent flex items-center justify-center rounded-xl"
               >
                 <X className="w-4 h-4" />
               </Button>
@@ -300,7 +307,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                 size="sm"
                 onPress={handleStopRecording}
                 aria-label="Selesai dan kirim pesan suara"
-                className="min-w-[36px] min-h-[36px] bg-rose-600 hover:bg-rose-500 text-white rounded-xl flex items-center justify-center shadow-md shadow-rose-600/20"
+                className="min-w-[38px] min-h-[38px] bg-rose-600 hover:bg-rose-500 text-white rounded-xl flex items-center justify-center shadow-md shadow-rose-600/20"
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
               </Button>
@@ -323,7 +330,8 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                     if (fileInputRef.current) fileInputRef.current.value = '';
                   }}
                   aria-label="Hapus struk"
-                  className="text-slate-400 hover:text-rose-500 ml-0.5 min-w-[28px] min-h-[28px] flex items-center justify-center p-1 bg-transparent"
+                  title="Hapus struk"
+                  className="text-slate-400 hover:text-rose-500 ml-0.5 min-w-[38px] min-h-[38px] flex items-center justify-center p-1 bg-transparent"
                 >
                   <X className="w-3.5 h-3.5" />
                 </Button>
@@ -357,7 +365,8 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                 onPress={() => fileInputRef.current?.click()}
                 isDisabled={isLoading}
                 aria-label="Pilih struk belanja"
-                className="p-1 min-w-[36px] min-h-[36px] text-slate-500 dark:text-slate-400 hover:text-emerald-500 bg-transparent rounded-xl flex items-center justify-center"
+                title="Pilih struk belanja"
+                className="p-1 min-w-[38px] min-h-[38px] text-slate-500 dark:text-slate-400 hover:text-emerald-500 bg-transparent rounded-xl flex items-center justify-center"
               >
                 <Camera className="w-4 h-4" />
               </Button>
@@ -369,11 +378,24 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                 onPress={handleStartRecording}
                 isDisabled={isLoading}
                 aria-label="Rekam pesan suara"
-                className="p-1 min-w-[36px] min-h-[36px] text-slate-500 dark:text-slate-400 hover:text-emerald-500 bg-transparent rounded-xl flex items-center justify-center"
+                title="Rekam pesan suara"
+                className="p-1 min-w-[38px] min-h-[38px] text-slate-500 dark:text-slate-400 hover:text-emerald-500 bg-transparent rounded-xl flex items-center justify-center"
               >
                 <Mic className="w-4 h-4" />
               </Button>
 
+              <Button
+                isIconOnly
+                size="sm"
+                variant="light"
+                onPress={submitPayload}
+                isDisabled={isLoading || (!text.trim() && !file)}
+                aria-label="Kirim mutasi"
+                title="Kirim mutasi"
+                className="p-1 min-w-[38px] min-h-[38px] text-emerald-500 hover:text-emerald-400 bg-transparent rounded-xl flex items-center justify-center"
+              >
+                {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+              </Button>
               {isLoading ? (
                 <Loader2 className="w-4 h-4 text-emerald-500 animate-spin ml-1" />
               ) : (
@@ -390,7 +412,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                   onPress={() => onOpenChat(text)}
                   aria-label="Buka Percakapan AI Copilot"
                   title="Buka Percakapan AI Copilot"
-                  className="p-1 min-w-[36px] min-h-[36px] text-teal-600 dark:text-emerald-400 hover:bg-emerald-500/10 bg-transparent rounded-xl flex items-center justify-center ml-0.5"
+                  className="p-1 min-w-[38px] min-h-[38px] text-teal-600 dark:text-emerald-400 hover:bg-emerald-500/10 bg-transparent rounded-xl flex items-center justify-center ml-0.5"
                 >
                   <Sparkles className="w-4 h-4" />
                 </Button>
@@ -441,10 +463,10 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
       <AnimatePresence>
         {toastMessage && (
           <motion.div
-            initial={{ opacity: 0, y: 16, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 16, scale: 0.95 }}
-            transition={{ duration: 0.2 }}
+            variants={TOAST_VARIANTS}
+            initial="initial"
+            animate="enter"
+            exit="exit"
             className={`fixed bottom-20 md:bottom-6 right-6 z-50 p-4 rounded-2xl border-2 backdrop-blur-2xl flex items-start gap-3 shadow-2xl max-w-sm sm:max-w-md ${
               toastMessage.isError
                 ? 'bg-white/95 dark:bg-[#141417] border-rose-500/40 text-rose-600 dark:text-rose-300 shadow-rose-500/10'
@@ -480,7 +502,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                 variant="light"
                 onPress={onDismissToast}
                 aria-label="Tutup notifikasi"
-                className="text-slate-400 hover:text-slate-900 dark:hover:text-white p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-zinc-800 min-w-[36px] min-h-[36px] flex items-center justify-center bg-transparent"
+                className="text-slate-400 hover:text-slate-900 dark:hover:text-white p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-zinc-800 min-w-[38px] min-h-[38px] flex items-center justify-center bg-transparent"
               >
                 <X className="w-4 h-4" />
               </Button>

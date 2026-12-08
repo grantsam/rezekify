@@ -28,9 +28,26 @@ env/
 # Node / Frontend artifacts (built in frontend container)
 frontend/node_modules/
 frontend/dist/
+frontend/e2e/
 .impeccable/
 .superpowers/
+.codex/
+.zcode/
+backups/
 
-# Documentation and scratchpads
+# Test outputs, reports, logs, and local scratch artifacts
+.vitest/
+coverage/
+test-results/
+playwright-report/
+.playwright-mcp/
+*.log
+-FilePath*
+
+# Documentation, thesis/audit reports, and scratchpads
 docs/
 scratchpad.md
+CLAUDE.md
+PROJECT_AUDIT_REPORT.md
+*.pdf
+*.docx

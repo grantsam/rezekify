@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Loader2, CheckCircle2, AlertTriangle, Calculator, TrendingDown } from 'lucide-react';
 import { Modal, ModalContent, ModalHeader, ModalBody, Button } from '@heroui/react';
 import { apiFetch } from '../services/apiClient';
-import { MODAL_MOTION_PROPS } from '../utils/motion';
+import { MODAL_MOTION_PROPS, useHasBeenOpened } from '../utils/motion';
 
 export interface SimulatePurchaseResponse {
   current_daily_runway: number;
@@ -37,8 +37,6 @@ export const SimulatePurchaseModal: React.FC<SimulatePurchaseModalProps> = ({
     observer.observe(node, { attributes: true, attributeFilter: ['aria-labelledby'] });
   }, []);
 
-  if (!isOpen) return null;
-
   const resetState = () => {
     setPlannedAmount('');
     setErrorMsg(null);
@@ -46,8 +44,18 @@ export const SimulatePurchaseModal: React.FC<SimulatePurchaseModalProps> = ({
     setIsLoading(false);
   };
 
+  useEffect(() => {
+    if (isOpen) {
+      resetState();
+    }
+  }, [isOpen]);
+
+  const hasOpened = useHasBeenOpened(isOpen);
+
+  if (!hasOpened) return null;
+
   const handleClose = () => {
-    resetState();
+    setErrorMsg(null);
     onClose();
   };
 

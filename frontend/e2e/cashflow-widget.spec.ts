@@ -134,7 +134,7 @@ test.describe('Net Cashflow & Savings Rate Widget E2E Suite', () => {
     await expect(canvas.getByText('Pemasukan', { exact: true })).toBeVisible();
     await expect(canvas.getByText('Pengeluaran', { exact: true })).toBeVisible();
     await expect(page.getByText('Arus Kas Bersih')).toBeVisible();
-    await expect(page.getByText('+Rp 8.000.000')).toBeVisible();
+    await expect(canvas.getByText('+Rp 8.000.000')).toBeVisible();
   });
 
   test('F5 reload persistence maintains ?period=cashflow state', async ({ page }) => {
@@ -164,7 +164,7 @@ test.describe('Net Cashflow & Savings Rate Widget E2E Suite', () => {
     await page.goto('/?period=cashflow');
 
     await expect(page.getByText('Arus Kas Negatif')).toBeVisible();
-    await expect(page.getByText('-Rp 3.000.000')).toBeVisible();
+    await expect(page.getByTestId('cashflow-canvas-container').getByText('-Rp 3.000.000')).toBeVisible();
     await expect(page.getByText('Defisit')).toBeVisible();
     await expect(page.getByTestId('center-savings-rate')).toHaveText('0.0%');
   });

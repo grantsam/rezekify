@@ -1,15 +1,87 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { TelemetrySnapshot, ChatMessageItem } from '../types/api';
+import { X } from 'lucide-react';
+import {
+  TelemetrySnapshot,
+  ChatMessageItem,
+  AvailableAIModel,
+  AISettingsResponse,
+} from '../types/api';
 import * as apiClient from '../services/apiClient';
 import { ChatTelemetryStrip } from './ChatTelemetryStrip';
 import { ChatMessageList } from './ChatMessageList';
-import { ChatOmniInput } from './ChatOmniInput';
+import { ChatOmniInput, getModelOptionKey } from './ChatOmniInput';
+
+const DEFAULT_SYSTEM_MODEL: AvailableAIModel = {
+  source: 'SYSTEM',
+  profile_id: null,
+  profile_name: 'Shared Platform',
+  model: 'gemini-2.5-flash',
+  label: 'Shared Platform (Gemini 2.5 Flash)',
+};
+
+function resolveActiveModelState(
+  ai?: AISettingsResponse | null,
+  fallbackModels: AvailableAIModel[] = [DEFAULT_SYSTEM_MODEL]
+): { models: AvailableAIModel[]; activeKey: string; activeLabel: string } {
+  const models =
+    ai?.available_models && ai.available_models.length > 0
+      ? ai.available_models
+      : fallbackModels.length > 0
+        ? fallbackModels
+        : [DEFAULT_SYSTEM_MODEL];
+
+  if (!ai) {
+    return {
+      models,
+      activeKey: getModelOptionKey(DEFAULT_SYSTEM_MODEL),
+      activeLabel: DEFAULT_SYSTEM_MODEL.label,
+    };
+  }
+
+  if (ai.is_custom_ai_enabled && ai.provider === 'CUSTOM') {
+    const matched = models.find(
+      (opt) =>
+        opt.source === 'CUSTOM' &&
+        (opt.profile_id ?? null) === (ai.active_profile_id ?? null) &&
+        opt.model === ai.model
+    );
+    if (matched) {
+      return { models, activeKey: getModelOptionKey(matched), activeLabel: matched.label };
+    }
+    const customFallback: AvailableAIModel = {
+      source: 'CUSTOM',
+      profile_id: ai.active_profile_id ?? null,
+      profile_name: 'Custom BYOK',
+      model: ai.model || 'custom-model',
+      label: ai.model || 'Custom BYOK',
+    };
+    return {
+      models,
+      activeKey: getModelOptionKey(customFallback),
+      activeLabel: customFallback.label,
+    };
+  }
+
+  const systemMatched =
+    models.find((opt) => opt.source === 'SYSTEM' && opt.model === (ai.model || 'gemini-2.5-flash')) ||
+    models.find((opt) => opt.source === 'SYSTEM') ||
+    DEFAULT_SYSTEM_MODEL;
+
+  return {
+    models,
+    activeKey: getModelOptionKey(systemMatched),
+    activeLabel: systemMatched.label,
+  };
+}
 
 export interface AIChatViewProps {
   initialTelemetry?: TelemetrySnapshot | null;
   initialPrompt?: string;
   onNavigateToLedger: () => void;
+  onNavigateToOverview?: () => void;
   onDataMutated: () => Promise<void> | void;
+  onModelChanged?: () => Promise<void> | void;
+  settingsVersion?: number;
   providerLabel?: string;
 }
 
@@ -17,7 +89,10 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
   initialTelemetry = null,
   initialPrompt,
   onNavigateToLedger,
+  onNavigateToOverview,
   onDataMutated,
+  onModelChanged,
+  settingsVersion = 0,
   providerLabel,
 }) => {
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
@@ -26,6 +101,11 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
   const [isHistoryLoading, setIsHistoryLoading] = useState<boolean>(true);
   const [isResetting, setIsResetting] = useState<boolean>(false);
   const [activePrompt, setActivePrompt] = useState<string>(initialPrompt || '');
+  const [availableModels, setAvailableModels] = useState<AvailableAIModel[]>([DEFAULT_SYSTEM_MODEL]);
+  const [activeModelKey, setActiveModelKey] = useState<string>(getModelOptionKey(DEFAULT_SYSTEM_MODEL));
+  const [activeModelLabel, setActiveModelLabel] = useState<string>(DEFAULT_SYSTEM_MODEL.label);
+  const [isSwitchingModel, setIsSwitchingModel] = useState<boolean>(false);
+  const [modelSwitchError, setModelSwitchError] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -65,6 +145,27 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
       isMounted = false;
     };
   }, []);
+
+  // Load available AI models and active model from settings (syncs on settingsVersion)
+  useEffect(() => {
+    let isMounted = true;
+    const loadModelSettings = async () => {
+      try {
+        const settings = await apiClient.getSettings?.();
+        if (!isMounted || !settings?.ai) return;
+        const resolved = resolveActiveModelState(settings.ai);
+        setAvailableModels(resolved.models);
+        setActiveModelKey(resolved.activeKey);
+        setActiveModelLabel(resolved.activeLabel);
+      } catch {
+        // Keep default Shared Platform fallback if settings fail or are unmocked in tests
+      }
+    };
+    loadModelSettings();
+    return () => {
+      isMounted = false;
+    };
+  }, [settingsVersion]);
 
   // Smooth scroll to latest message
   useEffect(() => {
@@ -203,15 +304,47 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
     }
   };
 
+  const handleSelectModel = async (option: AvailableAIModel) => {
+    const targetKey = getModelOptionKey(option);
+    if (targetKey === activeModelKey || isSwitchingModel) return;
+
+    setModelSwitchError(null);
+    setIsSwitchingModel(true);
+    try {
+      const updated = await apiClient.switchActiveAIModel({
+        provider: option.source,
+        profile_id: option.profile_id ?? null,
+        model: option.model,
+      });
+      if (updated) {
+        const resolved = resolveActiveModelState(updated, availableModels);
+        setAvailableModels(resolved.models);
+        setActiveModelKey(resolved.activeKey);
+        setActiveModelLabel(resolved.activeLabel);
+      } else {
+        setActiveModelKey(targetKey);
+        setActiveModelLabel(option.label);
+      }
+      await onModelChanged?.();
+    } catch (err: any) {
+      setModelSwitchError(err?.message || 'Gagal mengganti model AI.');
+    } finally {
+      setIsSwitchingModel(false);
+    }
+  };
+
+  const effectiveProviderLabel = providerLabel || activeModelLabel;
+
   return (
-    <div className="h-[calc(100vh-4rem)] md:h-screen flex flex-col min-w-0 bg-slate-50 dark:bg-[#0c0c0e] text-slate-900 dark:text-white transition-colors duration-300 relative overflow-hidden">
+    <div className="h-[calc(100vh-10rem)] min-h-[580px] flex flex-col min-w-0 bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-xl overflow-hidden relative">
       {/* Sticky Telemetry Strip */}
       <div className="sticky top-0 z-20 backdrop-blur-2xl bg-white/70 dark:bg-[#141417]/90 border-b border-slate-200/80 dark:border-zinc-800/80 shadow-xs">
         <ChatTelemetryStrip
           telemetry={telemetry}
           onResetChat={handleResetChat}
           isResetting={isResetting}
-          providerLabel={providerLabel}
+          providerLabel={effectiveProviderLabel}
+          onNavigateToOverview={onNavigateToOverview}
         />
       </div>
 
@@ -230,11 +363,32 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
 
       {/* Pinned Bottom Omni Input */}
       <div className="p-3 sm:p-4 bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border-t border-slate-200/80 dark:border-zinc-800/80 shadow-lg relative z-20">
+        {modelSwitchError && (
+          <div
+            role="alert"
+            className="mb-2 px-3 py-2 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-center justify-between gap-2"
+          >
+            <span>{modelSwitchError}</span>
+            <button
+              type="button"
+              onClick={() => setModelSwitchError(null)}
+              aria-label="Tutup pesan kesalahan model"
+              className="text-rose-600 dark:text-rose-300 hover:text-rose-800 dark:hover:text-white p-0.5 rounded"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
         <ChatOmniInput
           onSubmit={handleSubmit}
           onVoiceSubmit={handleVoiceSubmit}
           isLoading={isLoading}
           initialPrompt={activePrompt}
+          availableModels={availableModels}
+          activeModelKey={activeModelKey}
+          activeModelLabel={activeModelLabel}
+          isSwitchingModel={isSwitchingModel}
+          onSelectModel={handleSelectModel}
         />
       </div>
     </div>

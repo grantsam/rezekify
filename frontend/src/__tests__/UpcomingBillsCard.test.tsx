@@ -40,6 +40,35 @@ describe('UpcomingBillsCard Component', () => {
     expect(badge.className).toContain('bg-rose-500/20');
   });
 
+  it('matches vault actions via vault_id even when names differ', () => {
+    const handlePay = vi.fn();
+    const mockBills = [
+      {
+        name: 'Listrik PLN Oktober',
+        target_amount: 300000,
+        allocated_amount: 100000,
+        target_date: '2026-09-30',
+        days_until_due: 4,
+        vault_id: 'v-1',
+      },
+    ];
+    const mockVaults: Vault[] = [
+      {
+        id: 'v-1',
+        name: 'Tagihan Listrik',
+        vault_type: 'FIXED_BILL',
+        target_amount: 300000,
+        allocated_amount: 100000,
+        is_locked: false,
+      },
+    ];
+    render(<UpcomingBillsCard bills={mockBills} vaults={mockVaults} onPayBillVault={handlePay} />);
+
+    const bayarBtn = screen.getByRole('button', { name: /bayar tagihan listrik pln oktober/i });
+    fireEvent.click(bayarBtn);
+    expect(handlePay).toHaveBeenCalledWith(mockVaults[0]);
+  });
+
   it('renders skeleton loader when isLoading is true', () => {
     render(<UpcomingBillsCard isLoading={true} />);
     const skeleton = screen.getByTestId('upcoming-bills-skeleton');

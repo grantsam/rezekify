@@ -2,10 +2,13 @@
 
 from decimal import Decimal
 from unittest.mock import patch
+from uuid import UUID
 import pytest
-from sqlalchemy.orm import Query
+from sqlalchemy import event
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.orm import Query, Session
 
-from rezekify.db.models import Account, AccountType, Category, CategoryType, EntryType, Transaction, User, Vault, VaultType
+from rezekify.db.models import Account, AccountType, Category, CategoryType, EntryType, LedgerEntry, Transaction, User, Vault, VaultType
 from rezekify.services.ledger import LedgerService
 
 
@@ -1068,6 +1071,233 @@ def test_update_transaction_preserves_vault_id(db_session, sample_user):
     assert debit_entry.vault_id == vault.id
 
 
+@pytest.mark.parametrize("auto_commit", [True, False])
+def test_liability_income_update_delete_are_exact_inverses(db_session, sample_user, auto_commit):
+    acc = Account(user_id=sample_user.id, name="Debt", account_type=AccountType.LIABILITY,
+                  current_balance=Decimal("1000.00"))
+    db_session.add(acc)
+    db_session.commit()
+    service = LedgerService(db_session, auto_commit=auto_commit)
+    tx = service.record_income(sample_user.id, acc.id, None, Decimal("100.00"), "Payment")
+    assert acc.current_balance == Decimal("900.00")
+    for amount in (Decimal("100.00"), Decimal("120.00")):
+        if amount == Decimal("120.00"):
+            tx = service.update_transaction(sample_user.id, tx.id, amount, "Updated payment")
+            assert acc.current_balance == Decimal("880.00")
+        assert len(tx.ledger_entries) == 2
+        assert sum(e.amount for e in tx.ledger_entries if e.entry_type == EntryType.DEBIT) == amount
+        assert sum(e.amount for e in tx.ledger_entries if e.entry_type == EntryType.CREDIT) == amount
+    assert service.delete_transaction(sample_user.id, tx.id)
+    assert acc.current_balance == Decimal("1000.00")
+    assert db_session.query(LedgerEntry).count() == 0
 
 
+def test_stale_session_update_and_delete_use_current_snapshot(db_engine, db_session, sample_user):
+    user_id = sample_user.id
+    acc = Account(user_id=user_id, name="Cash", account_type=AccountType.CASH,
+                  current_balance=Decimal("1000.00"))
+    db_session.add(acc)
+    db_session.commit()
+    tx = LedgerService(db_session).record_expense(user_id, acc.id, None, Decimal("100.00"), "Original")
+    account_id, transaction_id = acc.id, tx.id
+    with Session(db_engine, expire_on_commit=False) as session_a, Session(db_engine, expire_on_commit=False) as session_b:
+        tx_a = session_a.get(Transaction, transaction_id)
+        tx_b = session_b.get(Transaction, transaction_id)
+        account_a = session_a.get(Account, account_id)
+        account_b = session_b.get(Account, account_id)
+        assert {e.amount for e in tx_a.ledger_entries} == {Decimal("100.00")}
+        assert {e.amount for e in tx_b.ledger_entries} == {Decimal("100.00")}
+        assert account_a.current_balance == account_b.current_balance == Decimal("900.00")
+        LedgerService(session_a).update_transaction(user_id, transaction_id, Decimal("120.00"), "Session A")
+        assert {e.amount for e in tx_a.ledger_entries} == {Decimal("120.00")}
+        assert account_a.current_balance == Decimal("880.00")
+        LedgerService(session_b).update_transaction(user_id, transaction_id, Decimal("130.00"), "Session B")
+        assert account_b.current_balance == Decimal("870.00")
+        assert {e.amount for e in tx_b.ledger_entries} == {Decimal("130.00")}
+        assert LedgerService(session_a).delete_transaction(user_id, transaction_id)
+        assert account_a.current_balance == Decimal("1000.00")
+        assert session_a.query(Transaction).filter_by(id=transaction_id).count() == 0
+        assert session_a.query(LedgerEntry).filter_by(transaction_id=transaction_id).count() == 0
 
+
+@pytest.mark.parametrize("kind,expected", [
+    ("expense", Decimal("1300.00")),
+    ("income", Decimal("1100.00")),
+    ("transfer", Decimal("1300.00")),
+])
+def test_posting_refreshes_preloaded_account_balance_and_type(db_engine, db_session, sample_user, kind, expected):
+    user_id = sample_user.id
+    acc = Account(user_id=user_id, name="Changed account", account_type=AccountType.BANK,
+                  current_balance=Decimal("1000.00"))
+    other = Account(user_id=user_id, name="Destination", account_type=AccountType.CASH,
+                    current_balance=Decimal("500.00"))
+    db_session.add_all([acc, other])
+    db_session.commit()
+    account_id, other_id = acc.id, other.id
+    with Session(db_engine) as stale:
+        loaded = stale.get(Account, account_id)
+        destination = stale.get(Account, other_id)
+        assert loaded.current_balance == Decimal("1000.00")
+        assert loaded.account_type == AccountType.BANK
+        acc.account_type = AccountType.LIABILITY
+        acc.current_balance = Decimal("1200.00")
+        other.current_balance = Decimal("600.00")
+        db_session.commit()
+        service = LedgerService(stale, auto_commit=False)
+        if kind == "transfer":
+            service.record_transfer(user_id, account_id, other_id, Decimal("100.00"))
+            assert destination.current_balance == Decimal("700.00")
+        else:
+            getattr(service, f"record_{kind}")(user_id, account_id, None, Decimal("100.00"), "New post")
+        assert loaded.current_balance == expected
+        assert loaded.account_type == AccountType.LIABILITY
+        stale.rollback()
+        assert loaded.current_balance == Decimal("1200.00")
+
+
+@pytest.mark.parametrize("kind", ["expense", "income"])
+@pytest.mark.parametrize("auto_commit", [True, False])
+def test_create_rejects_category_type_changed_in_another_session(db_engine, db_session, sample_user, kind, auto_commit):
+    user_id = sample_user.id
+    matching_type = CategoryType.EXPENSE if kind == "expense" else CategoryType.INCOME
+    changed_type = CategoryType.INCOME if kind == "expense" else CategoryType.EXPENSE
+    acc = Account(user_id=user_id, name="Cash", account_type=AccountType.CASH,
+                  current_balance=Decimal("1000.00"))
+    category = Category(user_id=user_id, name="Changed category", category_type=matching_type)
+    db_session.add_all([acc, category])
+    db_session.commit()
+    account_id, category_id = acc.id, category.id
+    with Session(db_engine) as stale:
+        loaded_category = stale.get(Category, category_id)
+        loaded_account = stale.get(Account, account_id)
+        assert loaded_category.category_type == matching_type
+        category.category_type = changed_type
+        db_session.commit()
+        assert loaded_category.category_type == matching_type
+        service = LedgerService(stale, auto_commit=auto_commit)
+        with pytest.raises(ValueError, match="Category type"):
+            getattr(service, f"record_{kind}")(
+                user_id, account_id, category_id, Decimal("100.00"), "Rejected stale category")
+        assert loaded_category.category_type == changed_type
+        assert loaded_account.current_balance == Decimal("1000.00")
+        assert stale.query(Transaction).filter_by(user_id=user_id).count() == 0
+        assert stale.query(LedgerEntry).filter_by(user_id=user_id).count() == 0
+        stale.rollback()
+        assert loaded_account.current_balance == Decimal("1000.00")
+        assert stale.query(Transaction).filter_by(user_id=user_id).count() == 0
+        assert stale.query(LedgerEntry).filter_by(user_id=user_id).count() == 0
+
+
+@pytest.mark.parametrize("operation", ["update", "delete"])
+def test_transaction_lock_precedes_snapshot_and_sorted_account_locks(db_session, sample_user, operation):
+    user_id = sample_user.id
+    accounts = [Account(id=UUID(int=i), user_id=user_id, name=str(i), account_type=AccountType.BANK,
+                        current_balance=Decimal("1000.00")) for i in (1, 2, 3)]
+    db_session.add_all(accounts)
+    db_session.commit()
+    service = LedgerService(db_session)
+    tx = service.record_transfer(user_id, UUID(int=3), UUID(int=2), Decimal("100.00"))
+    tx_id = tx.id
+    assert len(tx.ledger_entries) == 2  # A loaded collection must not bypass a fresh snapshot.
+    statements = []
+
+    def capture(state):
+        if state.is_select:
+            statements.append((state.statement, state.is_relationship_load))
+
+    event.listen(db_session, "do_orm_execute", capture)
+    try:
+        service.auto_commit = False
+        if operation == "update":
+            service.update_transaction(user_id, tx_id, Decimal("120.00"), "Moved",
+                                       from_account_id=UUID(int=1), to_account_id=UUID(int=2))
+        else:
+            service.delete_transaction(user_id, tx_id)
+    finally:
+        event.remove(db_session, "do_orm_execute", capture)
+
+    compiled = [(statement.compile(dialect=postgresql.dialect()), relationship)
+                for statement, relationship in statements]
+    tx_locks = [(i, sql) for i, (sql, _) in enumerate(compiled)
+                if "FROM transactions" in str(sql) and "FOR UPDATE" in str(sql)]
+    assert len(tx_locks) == 1, "Tenant transaction must be locked before loading its ledger snapshot"
+    tx_index, tx_sql = tx_locks[0]
+    assert "transactions.user_id =" in str(tx_sql) and user_id in tx_sql.params.values()
+    assert "transactions.id =" in str(tx_sql) and tx_id in tx_sql.params.values()
+    ledger_indices = [i for i, (sql, _) in enumerate(compiled) if "FROM ledger_entries" in str(sql)]
+    assert ledger_indices and tx_index < min(ledger_indices)
+    account_locks = [(i, sql) for i, (sql, _) in enumerate(compiled)
+                     if "FROM accounts" in str(sql) and "FOR UPDATE" in str(sql)]
+    expected_ids = [UUID(int=i) for i in ((1, 2, 3) if operation == "update" else (2, 3))]
+    assert [sql.params["id_1"] for _, sql in account_locks] == expected_ids
+    for index, sql in account_locks:
+        assert min(ledger_indices) < index
+        assert "accounts.user_id =" in str(sql) and user_id in sql.params.values()
+
+
+@pytest.mark.parametrize("kind", ["expense", "income"])
+@pytest.mark.parametrize("foreign", [False, True])
+@pytest.mark.parametrize("auto_commit", [True, False])
+def test_category_type_mismatch_rejected_on_create_and_update(db_session, sample_user, kind, foreign, auto_commit):
+    user_id = sample_user.id
+    other = User(email="foreign-category@rezekify.local", password_hash="test", full_name="Other")
+    db_session.add(other)
+    db_session.flush()
+    acc = Account(user_id=user_id, name="Cash", account_type=AccountType.CASH,
+                  current_balance=Decimal("1000.00"))
+    matching_type = CategoryType.EXPENSE if kind == "expense" else CategoryType.INCOME
+    category = Category(user_id=other.id if foreign else user_id, name="Invalid category",
+                        category_type=matching_type if foreign else
+                        (CategoryType.INCOME if kind == "expense" else CategoryType.EXPENSE))
+    db_session.add_all([acc, category])
+    db_session.commit()
+    tx = getattr(LedgerService(db_session), f"record_{kind}")(user_id, acc.id, None, Decimal("100.00"), "Original")
+    tx_id, category_id, account_id = tx.id, category.id, acc.id
+    service = LedgerService(db_session, auto_commit=auto_commit)
+
+    def snapshot():
+        return (acc.current_balance, tx.description, tx.transaction_date,
+                [(e.id, e.account_id, e.category_id, e.entry_type, e.amount)
+                 for e in db_session.query(LedgerEntry).order_by(LedgerEntry.id)],
+                db_session.query(Transaction).count())
+
+    before = snapshot()
+    with pytest.raises(ValueError, match="Category"):
+        getattr(service, f"record_{kind}")(user_id, account_id, category_id, Decimal("40.00"), "Rejected")
+    assert snapshot() == before
+    db_session.rollback()
+    assert snapshot() == before
+    with pytest.raises(ValueError, match="Category"):
+        service.update_transaction(user_id, tx_id, Decimal("120.00"), "Rejected", category_id=category_id)
+    assert snapshot() == before  # Rejection must not require a rollback to undo a reversal.
+    db_session.rollback()
+    assert snapshot() == before
+    # Uncategorized posts remain valid, including caller-controlled rollback.
+    updated = service.update_transaction(user_id, tx_id, Decimal("120.00"), "Uncategorized")
+    assert all(e.category_id is None for e in updated.ledger_entries)
+    assert acc.current_balance == Decimal("880.00" if kind == "expense" else "1120.00")
+    if not auto_commit:
+        db_session.rollback()
+        assert snapshot() == before
+
+
+@pytest.mark.parametrize("target", ["account", "vault", "type", "transfer"])
+def test_invalid_update_target_does_not_reverse_balance(db_session, sample_user, target):
+    acc = Account(user_id=sample_user.id, name="Cash", account_type=AccountType.CASH,
+                  current_balance=Decimal("1000.00"))
+    db_session.add(acc)
+    db_session.commit()
+    tx = LedgerService(db_session).record_expense(sample_user.id, acc.id, None, Decimal("100.00"), "Original")
+    old_entries = [(e.id, e.amount) for e in tx.ledger_entries]
+    invalid = {
+        "account": {"account_id": UUID(int=99)},
+        "vault": {"vault_id": UUID(int=99)},
+        "type": {"transaction_type": "UNKNOWN"},
+        "transfer": {"transaction_type": "TRANSFER", "from_account_id": acc.id, "to_account_id": acc.id},
+    }[target]
+    with pytest.raises(ValueError):
+        LedgerService(db_session, auto_commit=False).update_transaction(
+            sample_user.id, tx.id, Decimal("120.00"), "Rejected", **invalid)
+    assert acc.current_balance == Decimal("900.00")
+    assert tx.description == "Original"
+    assert [(e.id, e.amount) for e in tx.ledger_entries] == old_entries

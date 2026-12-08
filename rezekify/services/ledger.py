@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from rezekify.db.models import (
     Account,
@@ -57,6 +57,7 @@ class LedgerService:
             self.db.query(Account)
             .filter_by(id=account_id, user_id=user_id)
             .with_for_update()
+            .populate_existing()
             .one()
         )
 
@@ -64,10 +65,13 @@ class LedgerService:
             cat = (
                 self.db.query(Category)
                 .filter_by(id=category_id, user_id=user_id)
+                .populate_existing()
                 .one_or_none()
             )
             if not cat:
                 raise ValueError("Category not found or access denied.")
+            if cat.category_type != "EXPENSE":
+                raise ValueError("Category type must match expense transaction.")
         if account.account_type == AccountType.LIABILITY:
             account.current_balance += amount
         else:
@@ -126,6 +130,7 @@ class LedgerService:
             self.db.query(Account)
             .filter_by(id=account_id, user_id=user_id)
             .with_for_update()
+            .populate_existing()
             .one()
         )
 
@@ -133,11 +138,17 @@ class LedgerService:
             cat = (
                 self.db.query(Category)
                 .filter_by(id=category_id, user_id=user_id)
+                .populate_existing()
                 .one_or_none()
             )
             if not cat:
                 raise ValueError("Category not found or access denied.")
-        account.current_balance += amount
+            if cat.category_type != "INCOME":
+                raise ValueError("Category type must match income transaction.")
+        if account.account_type == AccountType.LIABILITY:
+            account.current_balance -= amount
+        else:
+            account.current_balance += amount
 
         tx = Transaction(
             user_id=user_id,
@@ -195,12 +206,14 @@ class LedgerService:
             self.db.query(Account)
             .filter_by(id=first_id, user_id=user_id)
             .with_for_update()
+            .populate_existing()
             .one()
         )
         acc2 = (
             self.db.query(Account)
             .filter_by(id=second_id, user_id=user_id)
             .with_for_update()
+            .populate_existing()
             .one()
         )
         from_acc = acc1 if acc1.id == from_account_id else acc2
@@ -253,17 +266,25 @@ class LedgerService:
         tx = (
             self.db.query(Transaction)
             .filter_by(id=transaction_id, user_id=user_id)
+            .with_for_update()
+            .populate_existing()
+            .options(selectinload(Transaction.ledger_entries))
             .one()
         )
+        accounts = {
+            account_id: (
+                self.db.query(Account)
+                .filter_by(id=account_id, user_id=user_id)
+                .with_for_update()
+                .populate_existing()
+                .one()
+            )
+            for account_id in sorted({e.account_id for e in tx.ledger_entries if e.account_id})
+        }
 
         for entry in tx.ledger_entries:
             if entry.account_id:
-                acc = (
-                    self.db.query(Account)
-                    .filter_by(id=entry.account_id, user_id=user_id)
-                    .with_for_update()
-                    .one()
-                )
+                acc = accounts[entry.account_id]
                 if acc.account_type == AccountType.LIABILITY:
                     if entry.entry_type == EntryType.CREDIT:
                         acc.current_balance -= entry.amount
@@ -297,41 +318,23 @@ class LedgerService:
     ) -> Transaction:
         """Deterministically updates an existing transaction using reversal and re-post pattern.
 
-        Reverses prior account balance modifications, validates tenant ownership of all
-        target entities, applies new account mutations, purges historical ledger entries,
-        and posts new balanced debit/credit entries atomically.
+        Locks the current snapshot and validates targets before reversing balances,
+        then posts new balanced debit/credit entries atomically.
         """
         if amount <= 0:
             raise ValueError("Amount must be positive.")
 
-        # Step A: Locate transaction with strict row-level tenant isolation
+        # Lock the tenant transaction before refreshing its ledger collection.
         tx = (
             self.db.query(Transaction)
             .filter_by(id=transaction_id, user_id=user_id)
+            .with_for_update()
+            .populate_existing()
+            .options(selectinload(Transaction.ledger_entries))
             .one()
         )
 
-        # Step B: Reverse previous balance mutations based on existing ledger entries
-        for entry in tx.ledger_entries:
-            if entry.account_id:
-                acc = (
-                    self.db.query(Account)
-                    .filter_by(id=entry.account_id, user_id=user_id)
-                    .with_for_update()
-                    .one()
-                )
-                if acc.account_type == AccountType.LIABILITY:
-                    if entry.entry_type == EntryType.CREDIT:
-                        acc.current_balance -= entry.amount
-                    elif entry.entry_type == EntryType.DEBIT:
-                        acc.current_balance += entry.amount
-                else:
-                    if entry.entry_type == EntryType.CREDIT:
-                        acc.current_balance += entry.amount
-                    elif entry.entry_type == EntryType.DEBIT:
-                        acc.current_balance -= entry.amount
-
-        # Step C: Determine transaction type
+        # Determine transaction type from the current snapshot.
         if transaction_type:
             tt = transaction_type.upper()
         else:
@@ -346,7 +349,7 @@ class LedgerService:
             else:
                 tt = "EXPENSE"
 
-        # Step D: Validate target entities and apply new balance mutations
+        # Validate every target before reversing any balances.
         if not account_id and tt in ("EXPENSE", "INCOME"):
             for entry in tx.ledger_entries:
                 if entry.account_id:
@@ -375,29 +378,64 @@ class LedgerService:
         else:
             target_vault_id = existing_vault_id
 
-        new_entries: list[LedgerEntry] = []
-
-        if tt == "EXPENSE":
+        account_ids = {e.account_id for e in tx.ledger_entries if e.account_id}
+        if tt in ("EXPENSE", "INCOME"):
             if not account_id:
-                raise ValueError("account_id is required for expense transaction.")
-            new_acc = (
-                self.db.query(Account)
-                .filter_by(id=account_id, user_id=user_id)
-                .with_for_update()
-                .one_or_none()
-            )
-            if not new_acc:
-                raise ValueError("Account not found or access denied.")
-
+                raise ValueError(f"account_id is required for {tt.lower()} transaction.")
+            account_ids.add(account_id)
             if category_id:
                 cat = (
                     self.db.query(Category)
                     .filter_by(id=category_id, user_id=user_id)
+                    .populate_existing()
                     .one_or_none()
                 )
                 if not cat:
                     raise ValueError("Category not found or access denied.")
+                if cat.category_type != tt:
+                    raise ValueError("Category type must match transaction type.")
+        elif tt == "TRANSFER":
+            from_account_id = from_account_id or account_id
+            if not from_account_id or not to_account_id:
+                raise ValueError("Both source and destination accounts are required for transfer.")
+            if from_account_id == to_account_id:
+                raise ValueError("Source and destination accounts must be distinct.")
+            account_ids.update((from_account_id, to_account_id))
+        else:
+            raise ValueError(f"Unsupported transaction type: {transaction_type}")
 
+        # Lock the union of old/new accounts once, in the same order as transfers.
+        accounts = {}
+        for impacted_id in sorted(account_ids):
+            acc = (
+                self.db.query(Account)
+                .filter_by(id=impacted_id, user_id=user_id)
+                .with_for_update()
+                .populate_existing()
+                .one_or_none()
+            )
+            if not acc:
+                raise ValueError("Account not found or access denied.")
+            accounts[impacted_id] = acc
+
+        for entry in tx.ledger_entries:
+            if entry.account_id:
+                acc = accounts[entry.account_id]
+                if acc.account_type == AccountType.LIABILITY:
+                    if entry.entry_type == EntryType.CREDIT:
+                        acc.current_balance -= entry.amount
+                    elif entry.entry_type == EntryType.DEBIT:
+                        acc.current_balance += entry.amount
+                else:
+                    if entry.entry_type == EntryType.CREDIT:
+                        acc.current_balance += entry.amount
+                    elif entry.entry_type == EntryType.DEBIT:
+                        acc.current_balance -= entry.amount
+
+        new_entries: list[LedgerEntry] = []
+
+        if tt == "EXPENSE":
+            new_acc = accounts[account_id]
             if new_acc.account_type == AccountType.LIABILITY:
                 new_acc.current_balance += amount
             else:
@@ -422,27 +460,11 @@ class LedgerService:
             ]
 
         elif tt == "INCOME":
-            if not account_id:
-                raise ValueError("account_id is required for income transaction.")
-            new_acc = (
-                self.db.query(Account)
-                .filter_by(id=account_id, user_id=user_id)
-                .with_for_update()
-                .one_or_none()
-            )
-            if not new_acc:
-                raise ValueError("Account not found or access denied.")
-
-            if category_id:
-                cat = (
-                    self.db.query(Category)
-                    .filter_by(id=category_id, user_id=user_id)
-                    .one_or_none()
-                )
-                if not cat:
-                    raise ValueError("Category not found or access denied.")
-
-            new_acc.current_balance += amount
+            new_acc = accounts[account_id]
+            if new_acc.account_type == AccountType.LIABILITY:
+                new_acc.current_balance -= amount
+            else:
+                new_acc.current_balance += amount
 
             new_entries = [
                 LedgerEntry(
@@ -462,34 +484,8 @@ class LedgerService:
             ]
 
         elif tt == "TRANSFER":
-            from_account_id = from_account_id or account_id
-            if not from_account_id or not to_account_id:
-                raise ValueError("Both source and destination accounts are required for transfer.")
-            if from_account_id == to_account_id:
-                raise ValueError("Source and destination accounts must be distinct.")
-
-            first_id, second_id = (
-                (from_account_id, to_account_id)
-                if from_account_id < to_account_id
-                else (to_account_id, from_account_id)
-            )
-            acc1 = (
-                self.db.query(Account)
-                .filter_by(id=first_id, user_id=user_id)
-                .with_for_update()
-                .one_or_none()
-            )
-            acc2 = (
-                self.db.query(Account)
-                .filter_by(id=second_id, user_id=user_id)
-                .with_for_update()
-                .one_or_none()
-            )
-            from_acc = acc1 if acc1 and acc1.id == from_account_id else acc2
-            to_acc = acc2 if acc2 and acc2.id == to_account_id else acc1
-            if not from_acc or not to_acc or from_acc.id != from_account_id or to_acc.id != to_account_id:
-                raise ValueError("Source or destination account not found or access denied.")
-
+            from_acc = accounts[from_account_id]
+            to_acc = accounts[to_account_id]
             if from_acc.account_type == AccountType.LIABILITY:
                 from_acc.current_balance += amount
             else:
@@ -516,17 +512,12 @@ class LedgerService:
                     amount=amount,
                 ),
             ]
-        else:
-            raise ValueError(f"Unsupported transaction type: {transaction_type}")
-
-        # Step E: Purge historical ledger entries and emit replacement balanced entries
-        for old_entry in list(tx.ledger_entries):
-            self.db.delete(old_entry)
+        # Replace the collection as well as persisted entries for caller-owned units of work.
+        tx.ledger_entries.clear()
         self.db.flush()
+        tx.ledger_entries.extend(new_entries)
 
-        self.db.add_all(new_entries)
-
-        # Step F: Update metadata and transaction timestamp
+        # Update metadata and transaction timestamp
         tx.description = description
         if transaction_date is not None:
             tx.transaction_date = transaction_date

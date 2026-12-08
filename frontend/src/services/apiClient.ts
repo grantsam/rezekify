@@ -24,6 +24,7 @@ import {
   AIKeyValidateResponse,
   AISettingsUpdateRequest,
   AISettingsResponse,
+  ActiveModelSwitchRequest,
   TelegramUnlinkResponse,
   TelegramPairingCodeResponse,
   UserProfileResponse,
@@ -35,10 +36,19 @@ import {
 } from '../types/api';
 
 const TOKEN_KEY = 'rezekify_auth_token';
+// A login/logout boundary differs from silent rotation, even if token bytes repeat.
+let authVersion = 0;
+let refreshPromise: Promise<string | null> | null = null;
+
+function assertCurrentSession(version: number): void {
+  if (authVersion !== version) throw new Error('Sesi autentikasi telah berubah.');
+}
 
 export const API_BASE_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:8000/api/v1';
 
 export function setAuthToken(token: string): void {
+  ++authVersion;
+  refreshPromise = null;
   localStorage.setItem(TOKEN_KEY, token);
 }
 
@@ -47,6 +57,8 @@ export function getAuthToken(): string | null {
 }
 
 export function clearAuthToken(): void {
+  ++authVersion;
+  refreshPromise = null;
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem('auth_token');
 }
@@ -56,13 +68,13 @@ export function getAuthHeader(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-let refreshPromise: Promise<string | null> | null = null;
-
 export async function refreshAuthToken(): Promise<string | null> {
   if (refreshPromise) {
     return refreshPromise;
   }
 
+  const version = authVersion;
+  const storedToken = getAuthToken();
   const promise = (async () => {
     const refreshController = new AbortController();
     const refreshTimeout = setTimeout(() => refreshController.abort(), 15_000);
@@ -76,16 +88,18 @@ export async function refreshAuthToken(): Promise<string | null> {
         return null;
       }
       const data = await res.json();
-      if (data && data.access_token) {
-        setAuthToken(data.access_token);
-        return data.access_token as string;
+      if (authVersion === version && getAuthToken() === storedToken &&
+        typeof data?.access_token === 'string' && data.access_token) {
+        // Rotation preserves this session's request ownership; login does not.
+        localStorage.setItem(TOKEN_KEY, data.access_token);
+        return data.access_token;
       }
       return null;
     } catch {
       return null;
     } finally {
       clearTimeout(refreshTimeout);
-      refreshPromise = null;
+      if (authVersion === version) refreshPromise = null;
     }
   })();
 
@@ -96,6 +110,7 @@ export async function refreshAuthToken(): Promise<string | null> {
 export const executeTokenRefresh = refreshAuthToken;
 
 export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const version = authVersion;
   const baseUrl = API_BASE_URL;
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
@@ -131,6 +146,7 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
       signal: controller.signal,
     });
 
+    assertCurrentSession(version);
     const unrefreshableEndpoints = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'];
     const isUnrefreshableAuth = unrefreshableEndpoints.some((ep) => cleanEndpoint === ep || cleanEndpoint === ep.slice(1));
 
@@ -148,6 +164,7 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
       }
 
       const newToken = await executeTokenRefresh();
+      assertCurrentSession(version);
       if (newToken) {
         const retryHeaders = {
           ...headers,
@@ -160,6 +177,7 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
           headers: retryHeaders,
           signal: controller.signal,
         });
+        assertCurrentSession(version);
       } else {
         clearAuthToken();
         if (typeof window !== 'undefined' && window.location.pathname !== '/') {
@@ -179,7 +197,9 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
       throw new Error(message);
     }
 
-    return response.json();
+    const data = await response.json();
+    assertCurrentSession(version);
+    return data;
   } finally {
     clearTimeout(timeoutId);
   }
@@ -218,6 +238,7 @@ export async function getTransactions(
 }
 
 export async function downloadTransactionsCSV(params?: TransactionFilterParams): Promise<void> {
+  const version = authVersion;
   const query = new URLSearchParams();
   if (params?.account_id) query.append('account_id', params.account_id);
   if (params?.category_id) query.append('category_id', params.category_id);
@@ -236,8 +257,10 @@ export async function downloadTransactionsCSV(params?: TransactionFilterParams):
     headers,
   });
 
+  assertCurrentSession(version);
   if (response.status === 401) {
     const newToken = await executeTokenRefresh();
+    assertCurrentSession(version);
     if (newToken) {
       headers = { ...headers, Authorization: `Bearer ${newToken}` };
       response = await fetch(`${baseUrl}${endpoint}`, {
@@ -245,6 +268,7 @@ export async function downloadTransactionsCSV(params?: TransactionFilterParams):
         credentials: 'include',
         headers,
       });
+      assertCurrentSession(version);
     }
   }
 
@@ -253,6 +277,7 @@ export async function downloadTransactionsCSV(params?: TransactionFilterParams):
   }
 
   const blob = await response.blob();
+  assertCurrentSession(version);
   const disposition = response.headers.get('Content-Disposition');
   let filename = 'rezekify_transaksi.csv';
   if (disposition && disposition.includes('filename=')) {
@@ -374,6 +399,13 @@ export async function updateAISettings(payload: AISettingsUpdateRequest): Promis
   });
 }
 
+export async function switchActiveAIModel(payload: ActiveModelSwitchRequest): Promise<AISettingsResponse> {
+  return apiFetch<AISettingsResponse>('/settings/ai/active-model', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function unlinkTelegram(): Promise<TelegramUnlinkResponse> {
   return apiFetch<TelegramUnlinkResponse>('/settings/telegram/unlink', {
     method: 'POST',
@@ -488,6 +520,7 @@ export const apiClient = {
   getSettings,
   validateAIKey,
   updateAISettings,
+  switchActiveAIModel,
   unlinkTelegram,
   getTelegramPairingCode,
   updateUserProfile,

@@ -1,37 +1,135 @@
 """Database schema initialization and migration bootstrap runner."""
 
-import logging
 from pathlib import Path
-import sys
 import time
 from typing import Optional
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import inspect, text
-from sqlalchemy.engine import Engine
+import sqlalchemy as sa
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import OperationalError
 
-from rezekify.db.models import Base
+from rezekify.db.models import Base, GUID
 from rezekify.db.session import engine as default_engine
-
-logger = logging.getLogger(__name__)
 
 
 def get_alembic_config(db_engine: Engine) -> Config:
-    """Creates and configures an Alembic Config instance bound to the target engine."""
-    current_path = Path(__file__).resolve()
-    root_dir = current_path.parent.parent.parent
+    """Bind Alembic to the supplied engine without rendering its URL."""
+    root_dir = Path(__file__).resolve().parent.parent.parent
     ini_path = root_dir / "alembic.ini"
-
     if not ini_path.exists():
         ini_path = Path("alembic.ini").resolve()
-
     cfg = Config(str(ini_path))
-    cfg.set_main_option("sqlalchemy.url", str(db_engine.url))
     cfg.attributes["connection"] = db_engine
     cfg.attributes["target_engine"] = db_engine
     return cfg
+
+
+def _legacy_metadata() -> sa.MetaData:
+    """Fixed complete 001/002 definitions, independent of later model columns."""
+    metadata = sa.MetaData()
+    guid = GUID()
+    money = sa.Numeric(15, 2)
+    timestamp = sa.DateTime(timezone=True)
+    columns = {
+        "users": [
+            ("id", guid, False), ("email", sa.String(255), False),
+            ("password_hash", sa.String(255), False), ("full_name", sa.String(100), False),
+            ("telegram_chat_id", sa.BigInteger(), True), ("telegram_pairing_code", sa.String(32), True),
+            ("pairing_code_expires_at", timestamp, True), ("monthly_cycle_day", sa.Integer(), False),
+            ("currency", sa.String(3), False), ("created_at", timestamp, True),
+        ],
+        "accounts": [
+            ("id", guid, False), ("user_id", guid, False), ("name", sa.String(100), False),
+            ("account_type", sa.String(9), False), ("current_balance", money, False),
+            ("is_active", sa.Boolean(), True), ("created_at", timestamp, True),
+        ],
+        "vaults": [
+            ("id", guid, False), ("user_id", guid, False), ("name", sa.String(100), False),
+            ("vault_type", sa.String(10), False), ("target_amount", money, False),
+            ("allocated_amount", money, False), ("target_date", sa.Date(), True),
+            ("is_locked", sa.Boolean(), True), ("created_at", timestamp, True),
+        ],
+        "categories": [
+            ("id", guid, False), ("user_id", guid, False), ("name", sa.String(50), False),
+            ("category_type", sa.String(7), False), ("icon", sa.String(50), True),
+            ("color", sa.String(20), True),
+        ],
+        "transactions": [
+            ("id", guid, False), ("user_id", guid, False), ("description", sa.Text(), False),
+            ("raw_input_text", sa.Text(), True), ("receipt_image_url", sa.String(512), True),
+            ("source_channel", sa.String(20), False), ("transaction_date", timestamp, True),
+            ("created_at", timestamp, True),
+        ],
+        "ledger_entries": [
+            ("id", guid, False), ("transaction_id", guid, False), ("user_id", guid, False),
+            ("account_id", guid, True), ("category_id", guid, True), ("vault_id", guid, True),
+            ("entry_type", sa.String(6), False), ("amount", money, False),
+        ],
+        "user_settings": [
+            ("id", guid, False), ("user_id", guid, False), ("ai_provider", sa.String(20), False),
+            ("ai_model", sa.String(100), False), ("encrypted_api_key", sa.Text(), True),
+            ("key_hint", sa.String(16), True), ("is_custom_ai_enabled", sa.Boolean(), False),
+            ("created_at", timestamp, False), ("updated_at", timestamp, False),
+        ],
+    }
+    for name, definition in columns.items():
+        table = sa.Table(name, metadata, *[
+            sa.Column(column, kind, nullable=nullable, primary_key=column == "id")
+            for column, kind, nullable in definition
+        ])
+        if name != "users":
+            table.append_constraint(sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"))
+    for column in ("email", "telegram_chat_id", "telegram_pairing_code"):
+        metadata.tables["users"].append_constraint(sa.UniqueConstraint(column))
+    metadata.tables["user_settings"].append_constraint(sa.UniqueConstraint("user_id"))
+    for column, target, ondelete in (
+        ("transaction_id", "transactions.id", "CASCADE"),
+        ("account_id", "accounts.id", None), ("category_id", "categories.id", None),
+        ("vault_id", "vaults.id", None),
+    ):
+        metadata.tables["ledger_entries"].append_constraint(sa.ForeignKeyConstraint([column], [target], ondelete=ondelete))
+    return metadata
+
+
+def _schema_signature(metadata: sa.MetaData, conn: Connection) -> dict:
+    """Compare structural guarantees, not names/defaults or non-unique indexes."""
+    return {
+        name: (
+            {column.name: (column.type.compile(dialect=conn.dialect), column.nullable) for column in table.columns},
+            tuple(column.name for column in table.primary_key.columns),
+            {
+                (tuple(fk.column_keys), tuple(element.target_fullname for element in fk.elements), fk.ondelete, fk.onupdate)
+                for fk in table.foreign_key_constraints
+            },
+            {tuple(column.name for column in constraint.columns) for constraint in table.constraints if isinstance(constraint, sa.UniqueConstraint)}
+            | {
+                tuple(column.name for column in index.columns)
+                for index in table.indexes
+                if index.unique and index.dialect_options[conn.dialect.name].get("where") is None
+            },
+        )
+        for name, table in metadata.tables.items()
+    }
+
+
+def _unversioned_revision(conn: Connection) -> str:
+    actual = sa.MetaData()
+    actual.reflect(bind=conn)
+    signature = _schema_signature(actual, conn)
+    if signature == _schema_signature(Base.metadata, conn):
+        return "head"
+    legacy = _legacy_metadata()
+    if signature == _schema_signature(legacy, conn):
+        return "002_user_settings_and_byok"
+    legacy.remove(legacy.tables["user_settings"])
+    if signature == _schema_signature(legacy, conn):
+        return "001_initial_schema"
+    raise RuntimeError(
+        "Unrecognized unversioned schema; expected complete 001, complete 002, or current Base.metadata. "
+        "Restore a supported schema or reconcile it manually before startup; no schema changes or stamp were applied."
+    )
 
 
 def init_db(
@@ -39,99 +137,27 @@ def init_db(
     max_retries: int = 30,
     retry_interval: float = 2.0,
 ) -> bool:
-    """Connects to database with retry loop and applies Alembic migrations with hybrid fallback."""
-    # ponytail: synchronous Alembic commands with retry loop. Upgrade to async runner when ASGI requires async migration hooks.
+    """Retry connection establishment only; propagate migration/adoption failures."""
     db_engine = target_engine or default_engine
-
     for attempt in range(1, max_retries + 1):
         try:
-            print(f"[Schema Boot] Connecting to database (Attempt {attempt}/{max_retries})...")
-            with db_engine.connect() as conn:
-                print("[Schema Boot] Database connection established successfully.")
-                inspector = inspect(conn)
-                table_names = set(inspector.get_table_names())
-
-                try:
-                    cfg = get_alembic_config(db_engine)
-                    has_alembic = "alembic_version" in table_names
-                    has_users = "users" in table_names
-
-                    if not has_alembic and has_users:
-                        stamp_revision = (
-                            "002_user_settings_and_byok"
-                            if "user_settings" in table_names
-                            else "001_initial_schema"
-                        )
-                        print(
-                            f"[Schema Boot] Existing unversioned schema detected. Stamping alembic {stamp_revision}..."
-                        )
-                        command.stamp(cfg, stamp_revision)
-                        print(
-                            f"[Schema Boot] Database stamped with {stamp_revision}. Applying pending migrations ('upgrade head')..."
-                        )
-                        command.upgrade(cfg, "head")
-                        print("[Schema Boot] Schema successfully upgraded to head.")
-                    elif has_alembic:
-                        print(
-                            "[Schema Boot] Versioned database detected. Applying pending migrations ('upgrade head')..."
-                        )
-                        command.upgrade(cfg, "head")
-                        print("[Schema Boot] Database migrations are up to date.")
-                    else:
-                        print(
-                            "[Schema Boot] Fresh database detected. Applying alembic migrations to head..."
-                        )
-                        command.upgrade(cfg, "head")
-                        print("[Schema Boot] Schema successfully initialized to head.")
-
-                except Exception as alembic_err:
-                    logger.warning("Alembic execution encountered an error: %s", alembic_err)
-                    print(
-                        f"[Schema Boot] WARNING: Alembic migration encountered an error: {alembic_err}. "
-                        "Falling back to Base.metadata.create_all()...",
-                        file=sys.stderr,
-                    )
-                    Base.metadata.create_all(bind=db_engine)
-                    print("[Schema Boot] Fallback Base.metadata.create_all() executed successfully.")
-                    try:
-                        cfg = get_alembic_config(db_engine)
-                        command.stamp(cfg, "head")
-                        print("[Schema Boot] Fallback stamped head successfully.")
-                    except Exception as stamp_err:
-                        logger.warning("Failed to stamp head during fallback: %s", stamp_err)
-
-                # Post-migration column reconciliation safety check
-                inspector = inspect(conn)
-                if "users" in inspector.get_table_names():
-                    user_columns = [col["name"] for col in inspector.get_columns("users")]
-                    if "safe_runway_threshold" not in user_columns:
-                        if conn.dialect.name == "postgresql":
-                            conn.execute(
-                                text(
-                                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS safe_runway_threshold NUMERIC(15, 2) NOT NULL DEFAULT 30000.00;"
-                                )
-                            )
-                        else:
-                            conn.execute(
-                                text(
-                                    "ALTER TABLE users ADD COLUMN safe_runway_threshold NUMERIC(15, 2) NOT NULL DEFAULT 30000.00;"
-                                )
-                            )
-                        conn.commit()
-                        print("[Schema Boot] Reconciled missing safe_runway_threshold column in users table.")
-
-                return True
-
-        except OperationalError as exc:
+            conn = db_engine.connect()
+        except OperationalError:
             if attempt == max_retries:
-                print(
-                    f"[Schema Boot] CRITICAL: Failed to connect to database after {max_retries} attempts: {exc}",
-                    file=sys.stderr,
-                )
-                raise exc
-            print(f"[Schema Boot] Database not ready yet: {exc}. Retrying in {retry_interval}s...")
+                raise
+            print(f"[Schema Boot] Database not ready (attempt {attempt}/{max_retries}); retrying in {retry_interval}s.")
             time.sleep(retry_interval)
+            continue
 
+        with conn, conn.begin():
+            cfg = get_alembic_config(db_engine)
+            cfg.attributes["connection"] = conn
+            table_names = set(sa.inspect(conn).get_table_names())
+            if table_names and "alembic_version" not in table_names:
+                command.stamp(cfg, _unversioned_revision(conn))
+            command.upgrade(cfg, "head")
+        print("[Schema Boot] Database migrations are up to date.")
+        return True
     return False
 
 

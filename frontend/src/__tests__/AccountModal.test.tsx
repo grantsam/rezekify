@@ -19,11 +19,11 @@ describe('AccountModal Component', () => {
   it('renders all form fields when isOpen is true', () => {
     render(<AccountModal isOpen={true} onClose={vi.fn()} onSuccess={vi.fn()} />);
 
-    expect(screen.getByText(/Tambah Akun Baru/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tambah Rekening/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Nama Rekening/i)).toBeInTheDocument();
     expect(screen.getByText(/Tipe Akun/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Saldo Awal/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Simpan Akun/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Simpan Rekening/i })).toBeInTheDocument();
   });
 
   it('submits account creation successfully with selected account type and balance', async () => {
@@ -51,7 +51,7 @@ describe('AccountModal Component', () => {
       target: { value: '500000' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Simpan Akun/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Simpan Rekening/i }));
 
     await waitFor(() => {
       expect(apiFetchSpy).toHaveBeenCalledWith(
@@ -80,7 +80,7 @@ describe('AccountModal Component', () => {
     fireEvent.change(screen.getByLabelText(/Nama Rekening/i), {
       target: { value: 'BCA' },
     });
-    fireEvent.click(screen.getByRole('button', { name: /Simpan Akun/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Simpan Rekening/i }));
 
     await waitFor(() => {
       expect(screen.getByText(/Nama akun sudah ada/i)).toBeInTheDocument();
@@ -102,7 +102,7 @@ describe('AccountModal Component', () => {
     fireEvent.change(screen.getByLabelText(/Nama Rekening/i), {
       target: { value: 'Dana Dompet' },
     });
-    const submitBtn = screen.getByRole('button', { name: /Simpan Akun/i });
+    const submitBtn = screen.getByRole('button', { name: /Simpan Rekening/i });
     fireEvent.click(submitBtn);
 
     expect(submitBtn).toBeDisabled();
@@ -250,7 +250,7 @@ describe('AccountModal Component', () => {
     fireEvent.click(liabilityButton);
 
     expect(screen.getByLabelText(/Saldo Tagihan Awal \(Rp\)/i)).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Contoh: 750.000')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Contoh: 750000')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Contoh: BCA Card, SpayLater, Kredivo')).toBeInTheDocument();
     expect(screen.getByText('Nominal tagihan atau cicilan berjalan saat ini (Rp)')).toBeInTheDocument();
   });
@@ -279,7 +279,7 @@ describe('AccountModal Component', () => {
       target: { value: '750000' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Simpan Akun/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Simpan Rekening/i }));
 
     await waitFor(() => {
       expect(apiFetchSpy).toHaveBeenCalledWith(

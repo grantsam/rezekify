@@ -199,12 +199,12 @@ test.describe('Liability Accounts & PayLater Tracking E2E Suite', () => {
   test('account creation modal exposes PayLater / Kredit type with adapted label', async ({ page }) => {
     await page.goto('/dashboard');
 
-    const tambahAkunBtn = page.getByRole('button', { name: /Tambah Akun/i });
+    const tambahAkunBtn = page.getByRole('button', { name: /Tambah (Akun|Rekening)/i }).first();
     await expect(tambahAkunBtn).toBeVisible();
     await tambahAkunBtn.click();
 
     await expect(page.getByRole('dialog')).toBeVisible();
-    await expect(page.getByText('Tambah Akun Baru')).toBeVisible();
+    await expect(page.getByText(/Tambah (Akun|Rekening)/i).first()).toBeVisible();
 
     const paylaterOption = page.getByRole('radio', { name: /PayLater \/ Kredit/i });
     await expect(paylaterOption).toBeVisible();

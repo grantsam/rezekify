@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowUpRight, Loader2, XCircle, CheckCircle2 } from 'lucide-react';
+import { ArrowUpRight, Loader2, XCircle } from 'lucide-react';
 import { TransactionSummary } from '../types/api';
 
 export interface ChatTransactionCardProps {
@@ -25,6 +25,7 @@ export const ChatTransactionCard: React.FC<ChatTransactionCardProps> = ({
 }) => {
   const [isCancelled, setIsCancelled] = useState(Boolean(isInitiallyCancelled));
   const [isCanceling, setIsCanceling] = useState(false);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
 
   useEffect(() => {
     setIsCancelled(Boolean(isInitiallyCancelled));
@@ -69,7 +70,7 @@ export const ChatTransactionCard: React.FC<ChatTransactionCardProps> = ({
         </div>
         {isCancelled && (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
-            <CheckCircle2 className="w-3 h-3 text-slate-400" />
+            <XCircle className="w-3 h-3 text-slate-400" />
             Dibatalkan
           </span>
         )}
@@ -95,28 +96,50 @@ export const ChatTransactionCard: React.FC<ChatTransactionCardProps> = ({
         </div>
       )}
 
-      {/* Actions */}
+      {/* Actions — cancel is a hard delete, so it always requires an explicit confirmation */}
       <div className="flex items-center gap-2 pt-1">
         {!isCancelled ? (
-          <button
-            type="button"
-            onClick={handleCancel}
-            disabled={isCanceling}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold min-h-[38px] text-rose-600 dark:text-rose-300 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 active:scale-[0.98] transition-all disabled:opacity-50 disabled:pointer-events-none"
-            aria-label="Batalkan Transaksi"
-          >
-            {isCanceling ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Membatalkan...</span>
-              </>
-            ) : (
-              <>
-                <XCircle className="w-3.5 h-3.5" />
-                <span>Batalkan Transaksi</span>
-              </>
-            )}
-          </button>
+          confirmingCancel ? (
+            <>
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-300 truncate">
+                Hapus transaksi ini?
+              </span>
+              <button
+                type="button"
+                onClick={handleCancel}
+                disabled={isCanceling}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold min-h-[38px] text-white bg-rose-600 hover:bg-rose-500 active:scale-[0.98] transition-all disabled:opacity-50 disabled:pointer-events-none"
+                aria-label="Ya, Batalkan Transaksi"
+              >
+                {isCanceling ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Membatalkan...</span>
+                  </>
+                ) : (
+                  <span>Ya, Batalkan</span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmingCancel(false)}
+                className="inline-flex items-center justify-center px-3 py-1.5 rounded-xl text-xs font-bold min-h-[38px] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-zinc-800 active:scale-[0.98] transition-all"
+                aria-label="Jangan batalkan"
+              >
+                <span>Batal</span>
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmingCancel(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold min-h-[38px] text-rose-600 dark:text-rose-300 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 active:scale-[0.98] transition-all"
+              aria-label="Batalkan Transaksi"
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              <span>Batalkan Transaksi</span>
+            </button>
+          )
         ) : null}
 
         {onViewLedger && (

@@ -72,7 +72,7 @@ export const RecentTransactionsCard: React.FC<RecentTransactionsCardProps> = ({
             variant="flat"
             onPress={onViewAll}
             endContent={<ArrowRight className="w-3.5 h-3.5" />}
-            className="shrink-0 bg-slate-100 dark:bg-zinc-800/90 hover:bg-zinc-700/80 text-slate-700 dark:text-zinc-200 hover:text-teal-600 dark:hover:text-teal-400 border border-slate-200/80 dark:border-zinc-800/80 min-h-[36px] rounded-xl text-xs font-bold px-3 transition-all"
+            className="shrink-0 bg-slate-100 dark:bg-zinc-800/90 hover:bg-zinc-700/80 text-slate-700 dark:text-zinc-200 hover:text-teal-600 dark:hover:text-teal-400 border border-slate-200/80 dark:border-zinc-800/80 min-h-[38px] rounded-xl text-xs font-bold px-3 transition-all duration-200"
           >
             <span>Lihat Semua</span>
           </Button>

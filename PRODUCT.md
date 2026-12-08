@@ -18,6 +18,9 @@ Conversational and multimodal ingestion as the casual front door, strictly isola
 
 ## Operating Context
 - Environments: Mobile responsive browser (primary on-the-go logging) and desktop cockpit (weekly/monthly planning), plus Telegram Bot webhook gateway for instant chat/voice logging.
+- Surface Modes:
+  - `Persuade` Mode: Public Landing Page (`/`, `/register`, `/login`) focusing on reassurance, instant zero-FOUC LCP, and friction-free conversion.
+  - `Operate` Mode: Authenticated Financial Cockpit (`/dashboard`) focusing on dense data scanning, real-time runway telemetry, and transactional speed.
 - Workflows: Daily casual logging (natural language text prompt, camera receipt dropzone, voice note), morning daily runway checks, pre-purchase impulse simulation, H-7 impending bill alerts.
 
 ## Capabilities and Constraints
@@ -32,7 +35,7 @@ Conversational and multimodal ingestion as the casual front door, strictly isola
 ## Evidence on Hand
 - SIS1-CD1 Academic Proposal Document (`docs/CD1.md`, Vigris Labs - UNESA 2026).
 - Bidirectional Check-and-Balance Audit Report (`docs/audit/AUDIT_CD1_VS_PROJECT_2026-10-13.md`).
-- Fully implemented test suites: 336 backend tests and 320 frontend tests across 36 test files passing.
+- Fully implemented test suites: 336 backend tests and 439 frontend tests across 50 test files passing with zero regressions.
 
 ## Product Principles
 1. **Deterministic Financial Math:** Zero floating-point, zero probabilistic math; double-entry ledger journals where sum(Debit) = sum(Credit).

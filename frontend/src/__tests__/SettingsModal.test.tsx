@@ -151,18 +151,31 @@ describe('SettingsModal Component', () => {
     fireEvent.click(saveBtn);
 
     await waitFor(() => {
-      expect(updateSpy).toHaveBeenCalledWith({
-        is_custom_ai_enabled: true,
-        provider: 'CUSTOM',
-        protocol: 'OPENAI',
-        base_url: 'https://api.openai.com/v1',
-        model: 'gpt-4o-mini',
-        api_key: 'sk-TestKey9999',
-      });
+      expect(updateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          is_custom_ai_enabled: true,
+          active_profile_id: expect.any(String),
+          model: 'gpt-4o-mini',
+          profiles: [
+            expect.objectContaining({
+              protocol: 'OPENAI',
+              base_url: 'https://api.openai.com/v1',
+              models: ['gpt-4o-mini'],
+              active_key_id: expect.any(String),
+              keys: [
+                expect.objectContaining({
+                  api_key: 'sk-TestKey9999',
+                  is_active: true,
+                }),
+              ],
+            }),
+          ],
+        })
+      );
     });
   });
 
-  it('renders profile tab trigger and displays pre-populated cycle and threshold values', async () => {
+  it('renders profile tab trigger and displays pre-populated cycle and threshold values with clarified copy', async () => {
     render(<SettingsModal isOpen={true} onClose={vi.fn()} />);
 
     await waitFor(() => {
@@ -171,11 +184,13 @@ describe('SettingsModal Component', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Siklus & Ambang Batas/i }));
 
-    const cycleDayInput = screen.getByLabelText(/Hari Siklus Finansial Bulanan/i) as HTMLInputElement;
-    const thresholdInput = screen.getByLabelText(/Ambang Batas Jatah Harian Aman/i) as HTMLInputElement;
+    const cycleDayInput = screen.getByLabelText(/Tanggal Awal Siklus \/ Gajian Bulanan/i) as HTMLInputElement;
+    const thresholdInput = screen.getByLabelText(/Batas Minimum Alarm Harian \(Status Waspada\)/i) as HTMLInputElement;
 
     expect(cycleDayInput.value).toBe('1');
     expect(thresholdInput.value).toBe('30000');
+    expect(screen.getByText(/Nominal gaji dicatat melalui transaksi Pemasukan/i)).toBeInTheDocument();
+    expect(screen.getByText(/jatah harian dihitung otomatis dari Uang Bebas/i)).toBeInTheDocument();
   });
 
   it('updates monthly cycle day and safe runway threshold and calls updateUserProfile on submit', async () => {
@@ -196,8 +211,8 @@ describe('SettingsModal Component', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Siklus & Ambang Batas/i }));
 
-    const cycleDayInput = screen.getByLabelText(/Hari Siklus Finansial Bulanan/i);
-    const thresholdInput = screen.getByLabelText(/Ambang Batas Jatah Harian Aman/i);
+    const cycleDayInput = screen.getByLabelText(/Tanggal Awal Siklus \/ Gajian Bulanan/i);
+    const thresholdInput = screen.getByLabelText(/Batas Minimum Alarm Harian \(Status Waspada\)/i);
 
     fireEvent.change(cycleDayInput, { target: { value: '25' } });
     fireEvent.change(thresholdInput, { target: { value: '50000' } });
@@ -226,7 +241,7 @@ describe('SettingsModal Component', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Siklus & Ambang Batas/i }));
 
-    const cycleDayInput = screen.getByLabelText(/Hari Siklus Finansial Bulanan/i);
+    const cycleDayInput = screen.getByLabelText(/Tanggal Awal Siklus \/ Gajian Bulanan/i);
     const saveBtn = screen.getByRole('button', { name: /Simpan Preferensi Siklus/i });
 
     // Invalid day (> 31)
@@ -265,25 +280,280 @@ describe('SettingsModal Component', () => {
     const anthropicRadio = screen.getByRole('radio', { name: /Anthropic-compatible/i });
     fireEvent.click(anthropicRadio);
 
-    // Fill base URL and model
+    // Fill base URL, model, and key
     const baseUrlInput = screen.getByLabelText(/Base URL Endpoint/i);
     fireEvent.change(baseUrlInput, { target: { value: 'https://api.anthropic.com' } });
 
     const modelInput = screen.getByLabelText(/Nama Model/i);
     fireEvent.change(modelInput, { target: { value: 'claude-3-5-haiku-20241022' } });
 
+    const keyInput = screen.getByLabelText(/Kunci API/i);
+    fireEvent.change(keyInput, { target: { value: 'sk-ant-test-9999' } });
+
     const saveBtn = screen.getByRole('button', { name: /Simpan Pengaturan/i });
     fireEvent.click(saveBtn);
 
     await waitFor(() => {
-      expect(updateSpy).toHaveBeenCalledWith({
-        is_custom_ai_enabled: true,
-        provider: 'CUSTOM',
+      expect(updateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          is_custom_ai_enabled: true,
+          active_profile_id: expect.any(String),
+          model: 'claude-3-5-haiku-20241022',
+          profiles: [
+            expect.objectContaining({
+              protocol: 'ANTHROPIC',
+              base_url: 'https://api.anthropic.com',
+              models: ['claude-3-5-haiku-20241022'],
+              keys: [
+                expect.objectContaining({
+                  api_key: 'sk-ant-test-9999',
+                  is_active: true,
+                }),
+              ],
+            }),
+          ],
+        })
+      );
+    });
+  });
+
+  it('supports adding multiple BYOK profiles, multiple models, multiple API keys, and manual active key selection', async () => {
+    const updateSpy = vi.spyOn(apiClient, 'updateAISettings').mockResolvedValue({
+      is_custom_ai_enabled: true,
+      provider: 'CUSTOM',
+      protocol: 'ANTHROPIC',
+      base_url: 'https://api.anthropic.com',
+      model: 'claude-3-5-sonnet-latest',
+      has_api_key: true,
+      key_hint: '...3333',
+      active_profile_id: 'prof-anthropic',
+      profiles: [],
+      available_models: [],
+    });
+
+    render(<SettingsModal isOpen={true} onClose={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Model & Kunci AI \(BYOK\)/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Model & Kunci AI \(BYOK\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Bring Your Own Key/i }));
+
+    // Configure Profile 1
+    fireEvent.change(screen.getByLabelText(/Nama Profil/i), { target: { value: 'OpenAI Personal' } });
+    fireEvent.change(screen.getByLabelText(/Base URL Endpoint/i), {
+      target: { value: 'https://api.openai.com/v1' },
+    });
+
+    // Add multiple models to Profile 1
+    const modelInput = screen.getByLabelText(/Nama Model/i);
+    fireEvent.change(modelInput, { target: { value: 'gpt-4o-mini' } });
+    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Model/i }));
+
+    fireEvent.change(modelInput, { target: { value: 'gpt-4o' } });
+    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Model/i }));
+
+    expect(screen.getByText('gpt-4o-mini')).toBeInTheDocument();
+    expect(screen.getByText('gpt-4o')).toBeInTheDocument();
+
+    // Add multiple keys to Profile 1 and manually activate Backup
+    const keyLabelInput = screen.getByLabelText(/Label Kunci/i);
+    const apiKeyInput = screen.getByLabelText(/Kunci API/i);
+
+    fireEvent.change(keyLabelInput, { target: { value: 'Primary' } });
+    fireEvent.change(apiKeyInput, { target: { value: 'sk-openai-primary-1111' } });
+    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Key/i }));
+
+    fireEvent.change(keyLabelInput, { target: { value: 'Backup' } });
+    fireEvent.change(apiKeyInput, { target: { value: 'sk-openai-backup-2222' } });
+    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Key/i }));
+
+    const activateBackupBtn = screen.getByRole('button', { name: /Aktifkan Key.*Backup/i });
+    fireEvent.click(activateBackupBtn);
+
+    // Add Profile 2
+    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Profil/i }));
+    fireEvent.change(screen.getByLabelText(/Nama Profil/i), { target: { value: 'Anthropic Work' } });
+    fireEvent.click(screen.getByRole('radio', { name: /Anthropic-compatible/i }));
+    fireEvent.change(screen.getByLabelText(/Base URL Endpoint/i), {
+      target: { value: 'https://api.anthropic.com' },
+    });
+    fireEvent.change(screen.getByLabelText(/Nama Model/i), {
+      target: { value: 'claude-3-5-sonnet-latest' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Model/i }));
+    fireEvent.change(screen.getByLabelText(/Label Kunci/i), { target: { value: 'Claude Key' } });
+    fireEvent.change(screen.getByLabelText(/Kunci API/i), { target: { value: 'sk-ant-work-3333' } });
+    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Key/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Simpan Pengaturan/i }));
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+      const payload = updateSpy.mock.calls[0][0];
+      expect(payload.is_custom_ai_enabled).toBe(true);
+      expect(payload.model).toBe('claude-3-5-sonnet-latest');
+      expect(payload.profiles).toHaveLength(2);
+      expect(payload.profiles?.[0]).toMatchObject({
+        name: 'OpenAI Personal',
+        protocol: 'OPENAI',
+        base_url: 'https://api.openai.com/v1',
+        models: ['gpt-4o-mini', 'gpt-4o'],
+      });
+      expect(payload.profiles?.[0].keys).toEqual([
+        expect.objectContaining({ label: 'Primary', api_key: 'sk-openai-primary-1111', is_active: false }),
+        expect.objectContaining({ label: 'Backup', api_key: 'sk-openai-backup-2222', is_active: true }),
+      ]);
+      expect(payload.profiles?.[1]).toMatchObject({
+        name: 'Anthropic Work',
         protocol: 'ANTHROPIC',
         base_url: 'https://api.anthropic.com',
-        model: 'claude-3-5-haiku-20241022',
-        api_key: undefined,
+        models: ['claude-3-5-sonnet-latest'],
       });
+      expect(payload.active_profile_id).toBe(payload.profiles?.[1].id);
+    });
+  });
+
+  it('validates a saved key via profile_id and key_id without retyping raw api_key', async () => {
+    vi.spyOn(apiClient, 'getSettings').mockResolvedValue({
+      ...mockSettings,
+      ai: {
+        is_custom_ai_enabled: true,
+        provider: 'CUSTOM',
+        protocol: 'OPENAI',
+        base_url: 'https://api.openai.com/v1',
+        model: 'gpt-4o-mini',
+        has_api_key: true,
+        key_hint: '...1111',
+        active_profile_id: 'prof-openai',
+        profiles: [
+          {
+            id: 'prof-openai',
+            name: 'OpenAI Personal',
+            protocol: 'OPENAI',
+            base_url: 'https://api.openai.com/v1',
+            models: ['gpt-4o-mini', 'gpt-4o'],
+            active_key_id: 'key-1',
+            keys: [
+              { id: 'key-1', label: 'Primary', key_hint: '...1111', is_active: true },
+              { id: 'key-2', label: 'Backup', key_hint: '...2222', is_active: false },
+            ],
+          },
+        ],
+        available_models: [],
+      },
+    });
+    const validateSpy = vi.spyOn(apiClient, 'validateAIKey').mockResolvedValue({
+      valid: true,
+      message: 'Koneksi ke endpoint OPENAI berhasil diverifikasi.',
+    });
+
+    render(<SettingsModal isOpen={true} onClose={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Model & Kunci AI \(BYOK\)/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Model & Kunci AI \(BYOK\)/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Primary')).toBeInTheDocument();
+      expect(screen.getByText('Backup')).toBeInTheDocument();
+    });
+
+    // Test saved Backup key directly
+    fireEvent.click(screen.getByRole('button', { name: /^Uji Backup$/i }));
+
+    await waitFor(() => {
+      expect(validateSpy).toHaveBeenCalledWith({
+        protocol: 'OPENAI',
+        base_url: 'https://api.openai.com/v1',
+        model: 'gpt-4o-mini',
+        profile_id: 'prof-openai',
+        key_id: 'key-2',
+      });
+    });
+
+    // Also test Uji Koneksi using currently active saved key (key-1)
+    fireEvent.click(screen.getByRole('button', { name: /Uji Koneksi/i }));
+
+    await waitFor(() => {
+      expect(validateSpy).toHaveBeenLastCalledWith({
+        protocol: 'OPENAI',
+        base_url: 'https://api.openai.com/v1',
+        model: 'gpt-4o-mini',
+        profile_id: 'prof-openai',
+        key_id: 'key-1',
+      });
+    });
+  });
+
+  it('renders sliding pill inside active tab and moves it across Telegram, BYOK, and Siklus tabs', async () => {
+    render(<SettingsModal isOpen={true} onClose={vi.fn()} />);
+
+    const telegramBtn = await screen.findByRole('button', { name: /Integrasi Telegram/i });
+    const aiBtn = screen.getByRole('button', { name: /Model & Kunci AI \(BYOK\)/i });
+    const profileBtn = screen.getByRole('button', { name: /Siklus & Ambang Batas/i });
+
+    expect(telegramBtn.querySelector('[data-testid="settings-tab-pill"]')).not.toBeNull();
+    expect(telegramBtn).toHaveClass('text-white');
+    expect(aiBtn.querySelector('[data-testid="settings-tab-pill"]')).toBeNull();
+    expect(profileBtn.querySelector('[data-testid="settings-tab-pill"]')).toBeNull();
+
+    fireEvent.click(aiBtn);
+    await waitFor(() => {
+      expect(aiBtn.querySelector('[data-testid="settings-tab-pill"]')).not.toBeNull();
+      expect(aiBtn).toHaveClass('text-white');
+      expect(telegramBtn.querySelector('[data-testid="settings-tab-pill"]')).toBeNull();
+      expect(screen.getByRole('button', { name: /Bring Your Own Key/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(profileBtn);
+    await waitFor(() => {
+      expect(profileBtn.querySelector('[data-testid="settings-tab-pill"]')).not.toBeNull();
+      expect(profileBtn).toHaveClass('text-white');
+      expect(aiBtn.querySelector('[data-testid="settings-tab-pill"]')).toBeNull();
+      expect(screen.getByLabelText(/Tanggal Awal Siklus \/ Gajian Bulanan/i)).toBeInTheDocument();
+    });
+  });
+
+  it('updates DOM cleanly when adding and removing BYOK profiles, models, and API keys', async () => {
+    render(<SettingsModal isOpen={true} onClose={vi.fn()} />);
+
+    const aiBtn = await screen.findByRole('button', { name: /Model & Kunci AI \(BYOK\)/i });
+    fireEvent.click(aiBtn);
+    fireEvent.click(screen.getByRole('button', { name: /Bring Your Own Key/i }));
+
+    // Add and remove model chip
+    const modelInput = screen.getByLabelText(/Nama Model/i);
+    fireEvent.change(modelInput, { target: { value: 'gpt-4o-mini' } });
+    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Model/i }));
+    expect(screen.getByText('gpt-4o-mini')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Hapus model gpt-4o-mini/i }));
+    await waitFor(() => {
+      expect(screen.queryByText('gpt-4o-mini')).not.toBeInTheDocument();
+    });
+
+    // Add and remove API key item
+    fireEvent.change(screen.getByLabelText(/Label Kunci/i), { target: { value: 'TempKey' } });
+    fireEvent.change(screen.getByLabelText(/Kunci API/i), { target: { value: 'sk-temp-1234' } });
+    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Key/i }));
+    expect(screen.getByText('TempKey')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Hapus TempKey/i }));
+    await waitFor(() => {
+      expect(screen.queryByText('TempKey')).not.toBeInTheDocument();
+    });
+
+    // Add and delete BYOK profile
+    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Profil/i }));
+    expect(screen.getByRole('button', { name: /Profil BYOK 2/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Hapus Profil/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /Profil BYOK 2/i })).not.toBeInTheDocument();
     });
   });
 });

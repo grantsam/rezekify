@@ -8,7 +8,8 @@ from contextlib import contextmanager
 from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -159,6 +160,74 @@ def test_api_accounts_and_vaults_crud():
     vault_list = client.get("/api/v1/vaults", headers=headers)
     assert vault_list.status_code == 200
     assert len(vault_list.json()) == 1
+
+
+@pytest.mark.parametrize("initial,target,history,status", [
+    ("BANK", "LIABILITY", True, 400),
+    ("LIABILITY", "BANK", True, 400),
+    ("BANK", "CASH", True, 200),
+    ("BANK", "LIABILITY", False, 200),
+    ("LIABILITY", "BANK", False, 200),
+])
+def test_account_type_history_guard(initial, target, history, status):
+    registered = client.post("/api/v1/auth/register", json={
+        "email": f"account-guard-{uuid.uuid4().hex}@rezekify.id",
+        "password": "Password123!", "full_name": "Account guard",
+    })
+    assert registered.status_code == 200
+    user_id = uuid.UUID(registered.json()["user"]["id"])
+    headers = {"Authorization": f"Bearer {registered.json()['access_token']}"}
+    account = client.post("/api/v1/accounts", headers=headers, json={
+        "name": "Original", "account_type": initial, "initial_balance": "1000.00",
+    }).json()
+    account_id = uuid.UUID(account["id"])
+    if history:
+        posted = client.post("/api/v1/transactions", headers=headers, json={
+            "transaction_type": "EXPENSE", "account_id": account["id"],
+            "amount": "100.00", "description": "Ledger history",
+        })
+        assert posted.status_code == 200
+    statements = []
+
+    def capture(state):
+        if state.is_select:
+            statements.append(state.statement.compile(dialect=postgresql.dialect()))
+
+    event.listen(TestingSessionLocal, "do_orm_execute", capture)
+    try:
+        response = client.put(f"/api/v1/accounts/{account['id']}", headers=headers,
+                              json={"name": "Changed", "account_type": target})
+    finally:
+        event.remove(TestingSessionLocal, "do_orm_execute", capture)
+    assert response.status_code == status, response.text
+    with TestingSessionLocal() as db:
+        stored = db.get(Account, account_id)
+        assert stored.name == ("Original" if status == 400 else "Changed")
+        assert stored.account_type.value == (initial if status == 400 else target)
+        assert stored.current_balance == Decimal(
+            "1100.00" if history and initial == "LIABILITY" else "900.00" if history else "1000.00")
+    account_locks = [(i, sql) for i, sql in enumerate(statements)
+                     if "FROM accounts" in str(sql) and "FOR UPDATE" in str(sql)]
+    assert len(account_locks) == 1
+    lock_index, lock_sql = account_locks[0]
+    assert "accounts.user_id =" in str(lock_sql) and user_id in lock_sql.params.values()
+    assert account_id in lock_sql.params.values()
+    if initial != "BANK" or target != "CASH":
+        history_queries = [(i, sql) for i, sql in enumerate(statements) if "FROM ledger_entries" in str(sql)]
+        assert history_queries
+        for index, sql in history_queries:
+            assert lock_index < index
+            assert "ledger_entries.user_id =" in str(sql) and user_id in sql.params.values()
+            assert account_id in sql.params.values()
+    foreign = client.post("/api/v1/auth/register", json={
+        "email": f"account-foreign-{uuid.uuid4().hex}@rezekify.id",
+        "password": "Password123!", "full_name": "Foreign user",
+    })
+    assert foreign.status_code == 200
+    denied = client.put(f"/api/v1/accounts/{account['id']}",
+                        headers={"Authorization": f"Bearer {foreign.json()['access_token']}"},
+                        json={"name": "Stolen", "account_type": target})
+    assert denied.status_code == 404
 
 
 def test_api_dashboard_and_analytics():
@@ -1238,7 +1307,7 @@ def test_list_transactions_query_filtering_and_pagination():
         json={
             "transaction_type": "INCOME",
             "account_id": acc1_id,
-            "category_id": cat1_id,
+            "category_id": None,  # Expense categories cannot label income.
             "amount": 500000.00,
             "description": "Gaji Proyek Lepas",
             "transaction_date": "2026-09-22T10:00:00Z",
@@ -1691,6 +1760,101 @@ def test_api_spending_breakdown_cashflow_and_dedicated_endpoint(sample_user, db_
         assert data3["period"] == "cashflow"
         assert Decimal(str(data3["net_cashflow"])) == Decimal("6000000.00")
         assert data3["status"] == "HEALTHY"
+
+
+def test_web_ai_chat_strips_markdown_syntax(sample_user, db_session):
+    """Verifies strip_markdown_for_plain_text and POST /ai-chat plain-text Markdown cleanup."""
+    from rezekify.agent.orchestrator import strip_markdown_for_plain_text
+    from rezekify.core.security import create_access_token
+
+    assert (
+        strip_markdown_for_plain_text("### Ringkasan\n**Tercatat:** `Rp 50.000`")
+        == "Ringkasan\nTercatat: Rp 50.000"
+    )
+    assert (
+        strip_markdown_for_plain_text("# Judul\n###### Sub\n__Tebal__ dan user_id tetap utuh")
+        == "Judul\nSub\nTebal dan user_id tetap utuh"
+    )
+
+    with db_override(db_session):
+        token = create_access_token({"sub": str(sample_user.id)})
+        headers = {"Authorization": f"Bearer {token}"}
+        with patch(
+            "rezekify.agent.orchestrator.AgentOrchestrator.handle_message_async",
+            new_callable=AsyncMock,
+            return_value={
+                "reply": "### Ringkasan\n**Tercatat:** `Rp 50.000`",
+                "transaction_id": None,
+                "transaction": None,
+                "telemetry": None,
+            },
+        ):
+            res = client.post(
+                "/api/v1/dashboard/ai-chat",
+                json={"message": "catat kopi 50rb"},
+                headers=headers,
+            )
+            assert res.status_code == 200
+            assert res.json()["reply"] == "Ringkasan\nTercatat: Rp 50.000"
+
+            history = client.get("/api/v1/dashboard/ai-chat/messages", headers=headers)
+            assert history.status_code == 200
+            assert history.json()[-1]["content"] == "Ringkasan\nTercatat: Rp 50.000"
+
+
+def test_web_ai_receipt_and_voice_strips_markdown_syntax(sample_user, db_session):
+    """Verifies POST /ai-receipt and POST /ai-voice strip raw Markdown in reply and persisted content."""
+    from rezekify.core.security import create_access_token
+
+    with db_override(db_session):
+        token = create_access_token({"sub": str(sample_user.id)})
+        headers = {"Authorization": f"Bearer {token}"}
+
+        fake_jpeg = io.BytesIO(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00`\x00`\x00\x00\xff\xdb")
+        with patch(
+            "rezekify.agent.orchestrator.AgentOrchestrator.handle_message_async",
+            new_callable=AsyncMock,
+            return_value={
+                "reply": "## Struk\n**Total:** `Rp 45.000`",
+                "transaction_id": None,
+                "transaction": None,
+                "telemetry": None,
+            },
+        ):
+            res_receipt = client.post(
+                "/api/v1/dashboard/ai-receipt",
+                files={"file": ("receipt.jpg", fake_jpeg, "image/jpeg")},
+                headers=headers,
+            )
+            assert res_receipt.status_code == 200
+            assert res_receipt.json()["reply"] == "Struk\nTotal: Rp 45.000"
+
+        fake_audio = io.BytesIO(b"RIFF....WAVEfmt ....data....")
+        with patch(
+            "rezekify.agent.orchestrator.AgentOrchestrator.handle_voice_async",
+            new_callable=AsyncMock,
+            return_value={
+                "reply": "### Suara\n__Kopi:__ `Rp 20.000`",
+                "transcription": "beli kopi 20rb",
+                "transaction_id": None,
+                "transaction": None,
+                "telemetry": None,
+            },
+        ):
+            res_voice = client.post(
+                "/api/v1/dashboard/ai-voice",
+                files={"file": ("voice.webm", fake_audio, "audio/webm")},
+                headers=headers,
+            )
+            assert res_voice.status_code == 200
+            assert res_voice.json()["reply"] == "Suara\nKopi: Rp 20.000"
+
+        history = client.get("/api/v1/dashboard/ai-chat/messages", headers=headers)
+        assert history.status_code == 200
+        assistant_contents = [m["content"] for m in history.json() if m["role"] == "assistant"]
+        assert "Struk\nTotal: Rp 45.000" in assistant_contents
+        assert "Suara\nKopi: Rp 20.000" in assistant_contents
+
 
 
 

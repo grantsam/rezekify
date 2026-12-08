@@ -5,8 +5,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from rezekify.api.main import dispatch_daily_bill_reminders
@@ -358,6 +358,231 @@ async def test_dispatch_daily_bill_reminders_escapes_markdown(linked_user):
         text = call_kwargs["json"]["text"]
         assert r"Danang\_Sutanto\* \[VIP\]" in text
         assert r"Cicilan\_KPR\* \[BCA\] \`ok\`" in text
+
+
+@pytest.mark.asyncio
+async def test_scheduled_bills_notifier_skips_when_pg_advisory_lock_denied():
+    """scheduled_bills_notifier closes temp Session, checks AUTOCOMMIT conn, and skips dispatch if lock denied."""
+    from datetime import datetime, timezone
+    from rezekify.gateway.telegram_bot import scheduled_bills_notifier
+
+    wib_tz = timezone(timedelta(hours=7))
+    simulated_now = datetime(2026, 10, 13, 8, 0, 0, tzinfo=wib_tz)
+
+    call_order = []
+    mock_conn = MagicMock()
+    mock_conn.dialect.name = "postgresql"
+    mock_conn.execute.return_value.scalar.return_value = False
+    mock_conn.close.side_effect = lambda: call_order.append("conn_close")
+
+    mock_raw_conn = MagicMock()
+    mock_raw_conn.execution_options.side_effect = lambda **kw: (call_order.append("exec_opts"), mock_conn)[1]
+
+    mock_db = MagicMock()
+    mock_db.get_bind.return_value.dialect.name = "postgresql"
+    mock_db.get_bind.return_value.engine.connect.return_value = mock_raw_conn
+    mock_db.close.side_effect = lambda: call_order.append("db_close")
+    mock_factory = MagicMock(return_value=mock_db)
+
+    sleep_call_count = 0
+
+    async def fake_sleep(seconds):
+        nonlocal sleep_call_count
+        sleep_call_count += 1
+        if sleep_call_count >= 2:
+            raise asyncio.CancelledError()
+
+    mock_dispatch = AsyncMock(return_value=1)
+    with patch("rezekify.gateway.telegram_bot.dispatch_daily_bill_reminders", mock_dispatch):
+        with patch("rezekify.gateway.telegram_bot.asyncio.sleep", side_effect=fake_sleep):
+            with patch("rezekify.gateway.telegram_bot.datetime") as mock_datetime:
+                mock_datetime.now.return_value = simulated_now
+                task = asyncio.create_task(
+                    scheduled_bills_notifier(
+                        session_factory=mock_factory,
+                        bot_token="test_token",
+                        sleep_interval=0.01,
+                    )
+                )
+                await asyncio.gather(task, return_exceptions=True)
+
+    assert mock_dispatch.await_count == 0
+    assert mock_db.close.call_count == 1
+    assert mock_db.execute.call_count == 0
+    assert call_order.index("db_close") < call_order.index("exec_opts")
+    mock_raw_conn.execution_options.assert_called_once_with(isolation_level="AUTOCOMMIT")
+    assert mock_conn.execute.call_count == 1
+    assert "pg_try_advisory_lock" in str(mock_conn.execute.call_args.args[0])
+    assert mock_conn.close.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_scheduled_bills_notifier_dispatches_with_pg_advisory_lock_and_closes_leader():
+    """scheduled_bills_notifier acquires AUTOCOMMIT lock, dispatches once, unlocks and closes conn on exit."""
+    from datetime import datetime, timezone
+    from rezekify.gateway.telegram_bot import scheduled_bills_notifier
+
+    wib_tz = timezone(timedelta(hours=7))
+    simulated_now = datetime(2026, 10, 13, 8, 0, 0, tzinfo=wib_tz)
+
+    mock_conn = MagicMock()
+    mock_conn.dialect.name = "postgresql"
+    mock_conn.execute.return_value.scalar.return_value = True
+
+    mock_raw_conn = MagicMock()
+    mock_raw_conn.execution_options.return_value = mock_conn
+
+    mock_db = MagicMock()
+    mock_db.get_bind.return_value.dialect.name = "postgresql"
+    mock_db.get_bind.return_value.engine.connect.return_value = mock_raw_conn
+    mock_factory = MagicMock(return_value=mock_db)
+
+    sleep_call_count = 0
+
+    async def fake_sleep(seconds):
+        nonlocal sleep_call_count
+        sleep_call_count += 1
+        if sleep_call_count >= 3:
+            raise asyncio.CancelledError()
+
+    mock_dispatch = AsyncMock(return_value=1)
+    with patch("rezekify.gateway.telegram_bot.dispatch_daily_bill_reminders", mock_dispatch):
+        with patch("rezekify.gateway.telegram_bot.asyncio.sleep", side_effect=fake_sleep):
+            with patch("rezekify.gateway.telegram_bot.datetime") as mock_datetime:
+                mock_datetime.now.return_value = simulated_now
+                task = asyncio.create_task(
+                    scheduled_bills_notifier(
+                        session_factory=mock_factory,
+                        bot_token="test_token",
+                        sleep_interval=0.01,
+                    )
+                )
+                await asyncio.gather(task, return_exceptions=True)
+
+    assert mock_dispatch.await_count == 1
+    assert mock_db.close.call_count == 1
+    assert mock_db.execute.call_count == 0
+    mock_raw_conn.execution_options.assert_called_once_with(isolation_level="AUTOCOMMIT")
+    executed_sqls = [str(call.args[0]) for call in mock_conn.execute.call_args_list]
+    assert any("pg_try_advisory_lock" in sql for sql in executed_sqls)
+    assert any("SELECT 1" in sql for sql in executed_sqls)
+    assert any("pg_advisory_unlock" in sql for sql in executed_sqls)
+    assert mock_conn.close.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_scheduled_bills_notifier_drops_broken_leader_and_reacquires():
+    """Broken PostgreSQL AUTOCOMMIT connection closes on SELECT 1 error and reacquires on next tick."""
+    from datetime import datetime, timezone
+    from rezekify.gateway.telegram_bot import scheduled_bills_notifier
+
+    wib_tz = timezone(timedelta(hours=7))
+    simulated_now = datetime(2026, 10, 13, 8, 0, 0, tzinfo=wib_tz)
+
+    broken_conn = MagicMock()
+    broken_conn.dialect.name = "postgresql"
+    lock_ok = MagicMock()
+    lock_ok.scalar.return_value = True
+    broken_conn.execute.side_effect = [lock_ok, RuntimeError("connection dropped")]
+
+    broken_raw_conn = MagicMock()
+    broken_raw_conn.execution_options.return_value = broken_conn
+
+    broken_db = MagicMock()
+    broken_db.get_bind.return_value.dialect.name = "postgresql"
+    broken_db.get_bind.return_value.engine.connect.return_value = broken_raw_conn
+
+    fresh_conn = MagicMock()
+    fresh_conn.dialect.name = "postgresql"
+    fresh_conn.execute.return_value.scalar.return_value = True
+
+    fresh_raw_conn = MagicMock()
+    fresh_raw_conn.execution_options.return_value = fresh_conn
+
+    fresh_db = MagicMock()
+    fresh_db.get_bind.return_value.dialect.name = "postgresql"
+    fresh_db.get_bind.return_value.engine.connect.return_value = fresh_raw_conn
+
+    mock_factory = MagicMock(side_effect=[broken_db, fresh_db])
+
+    sleep_call_count = 0
+
+    async def fake_sleep(seconds):
+        nonlocal sleep_call_count
+        sleep_call_count += 1
+        if sleep_call_count >= 4:
+            raise asyncio.CancelledError()
+
+    mock_dispatch = AsyncMock(return_value=1)
+    with patch("rezekify.gateway.telegram_bot.dispatch_daily_bill_reminders", mock_dispatch):
+        with patch("rezekify.gateway.telegram_bot.asyncio.sleep", side_effect=fake_sleep):
+            with patch("rezekify.gateway.telegram_bot.datetime") as mock_datetime:
+                mock_datetime.now.return_value = simulated_now
+                task = asyncio.create_task(
+                    scheduled_bills_notifier(
+                        session_factory=mock_factory,
+                        bot_token="test_token",
+                        sleep_interval=0.01,
+                    )
+                )
+                await asyncio.gather(task, return_exceptions=True)
+
+    assert mock_factory.call_count == 2
+    assert broken_db.close.call_count == 1
+    assert broken_db.execute.call_count == 0
+    assert broken_conn.close.call_count == 1
+    assert fresh_db.close.call_count == 1
+    assert fresh_db.execute.call_count == 0
+    assert fresh_conn.close.call_count == 1
+    broken_raw_conn.execution_options.assert_called_once_with(isolation_level="AUTOCOMMIT")
+    fresh_raw_conn.execution_options.assert_called_once_with(isolation_level="AUTOCOMMIT")
+    assert any("pg_advisory_unlock" in str(c.args[0]) for c in fresh_conn.execute.call_args_list)
+    assert mock_dispatch.await_count == 1
+
+
+def test_scheduler_leader_autocommit_vs_session_transaction_state():
+    """Real SQLAlchemy Session enters transaction after SELECT 1 while AUTOCOMMIT connection stays non-transactional at DBAPI."""
+    from rezekify.gateway.telegram_bot import (
+        _check_leader_connection,
+        _release_scheduler_leader,
+        _try_acquire_scheduler_leader,
+    )
+
+    session_engine = create_engine("sqlite:///:memory:")
+    session = Session(bind=session_engine, autocommit=False)
+    try:
+        assert session.execute(text("SELECT 1")).scalar() == 1
+        assert session.in_transaction() is True
+        session.execute(text("CREATE TABLE tmp_tx_check (id INTEGER)"))
+        session.execute(text("INSERT INTO tmp_tx_check VALUES (1)"))
+        assert session.connection().connection.dbapi_connection.in_transaction is True
+
+        # Non-PostgreSQL dialects preserve Session passthrough and close cleanly on release
+        leader = _try_acquire_scheduler_leader(lambda: session)
+        assert leader is session
+        assert _check_leader_connection(leader) is session
+        _release_scheduler_leader(leader)
+        assert session.in_transaction() is False
+    finally:
+        session.close()
+        session_engine.dispose()
+
+    autocommit_engine = create_engine("sqlite:///:memory:")
+    conn = autocommit_engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+    try:
+        assert conn.execute(text("SELECT 1")).scalar() == 1
+        assert conn.get_execution_options()["isolation_level"] == "AUTOCOMMIT"
+        # SQLAlchemy 2.0 wraps Connection in a logical RootTransaction, while DBAPI stays non-transactional
+        assert conn.connection.dbapi_connection.isolation_level is None
+        assert conn.connection.dbapi_connection.in_transaction is False
+        conn.execute(text("CREATE TABLE tmp_tx_check (id INTEGER)"))
+        conn.execute(text("INSERT INTO tmp_tx_check VALUES (1)"))
+        assert conn.connection.dbapi_connection.in_transaction is False
+    finally:
+        conn.close()
+        autocommit_engine.dispose()
+
+
 
 
 

@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from rezekify.api.deps import get_current_user, get_db
-from rezekify.db.models import Account, AccountType, User
+from rezekify.db.models import Account, AccountType, LedgerEntry, User
 
 accounts_router = APIRouter()
 
@@ -77,9 +77,26 @@ def update_account(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    account = db.query(Account).filter_by(id=account_id, user_id=current_user.id).one_or_none()
+    account = (
+        db.query(Account)
+        .filter_by(id=account_id, user_id=current_user.id)
+        .with_for_update()
+        .populate_existing()
+        .one_or_none()
+    )
     if not account:
         raise HTTPException(status_code=404, detail="Rekening tidak ditemukan.")
+
+    if req.account_type is not None and (
+        (account.account_type == AccountType.LIABILITY) != (req.account_type == AccountType.LIABILITY)
+    ):
+        has_history = (
+            db.query(LedgerEntry.id)
+            .filter_by(account_id=account_id, user_id=current_user.id)
+            .first()
+        )
+        if has_history:
+            raise HTTPException(status_code=400, detail="Jenis aset/utang tidak dapat diubah setelah ada transaksi.")
 
     if req.name is not None and req.name.strip():
         account.name = req.name.strip()

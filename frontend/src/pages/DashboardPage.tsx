@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Button } from '@heroui/react';
 import { AlertCircle, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -11,6 +12,7 @@ import { OverviewView } from '../components/OverviewView';
 import { LedgerView } from '../components/LedgerView';
 import { VaultsView } from '../components/VaultsView';
 import { AIChatView } from '../components/AIChatView';
+import { TAUT_EASE, useHasBeenOpened, useLatchedValue } from '../utils/motion';
 
 const ManualTransactionModal = React.lazy(() => import('../components/ManualTransactionModal').then(m => ({ default: m.ManualTransactionModal })));
 const AccountModal = React.lazy(() => import('../components/AccountModal').then(m => ({ default: m.AccountModal })));
@@ -27,6 +29,12 @@ const LumpSumAllocationModal = React.lazy(() => import('../components/LumpSumAll
 
 type ActiveViewType = 'overview' | 'ledger' | 'vaults' | 'chat' | 'settings';
 
+const VIEW_SWITCH_VARIANTS = {
+  initial: { opacity: 0, y: 4 },
+  enter: { opacity: 1, y: 0, transition: { duration: 0.16, ease: TAUT_EASE } },
+  exit: { opacity: 0, y: -4, transition: { duration: 0.12, ease: TAUT_EASE } },
+};
+
 export const DashboardPage = () => {
   const { user, logout } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -34,6 +42,7 @@ export const DashboardPage = () => {
   const modals = useDashboardModals();
   const ledger = useTransactionsLedger();
   const dashboard = useDashboardData();
+  const hasAnimatedOverviewRef = useRef(false);
 
   const rawView = searchParams.get('view');
   // ponytail: url view router; upgrade to react-router nested routes if views require individual code-splitting or deep sub-paths.
@@ -58,10 +67,35 @@ export const DashboardPage = () => {
     }, { replace: true });
   };
 
+  useEffect(() => {
+    if (activeView === 'overview' && dashboard.hasLoaded && Boolean(dashboard.summary)) {
+      hasAnimatedOverviewRef.current = true;
+    }
+  }, [activeView, dashboard.hasLoaded, dashboard.summary]);
+
   const [chatPrompt, setChatPrompt] = useState<string>('');
+  const [settingsVersion, setSettingsVersion] = useState<number>(0);
   const [txErrorMessage, setTxErrorMessage] = useState<string | null>(null);
   const [isProfileOpen, setIsProfileOpen] = useState<boolean>(false);
   const [isLumpSumModalOpen, setIsLumpSumModalOpen] = useState<boolean>(false);
+
+  const hasOpenedEditTx = useHasBeenOpened(modals.isEditTxModalOpen);
+  const latchedTxForEdit = useLatchedValue(modals.selectedTxForEdit, modals.isEditTxModalOpen);
+  const hasOpenedAccount = useHasBeenOpened(modals.isAccountModalOpen);
+  const latchedAccountForEdit = useLatchedValue(modals.selectedAccountForEdit, modals.isAccountModalOpen);
+  const hasOpenedVault = useHasBeenOpened(modals.isVaultModalOpen);
+  const hasOpenedEditVault = useHasBeenOpened(modals.isEditVaultModalOpen);
+  const latchedVaultForEdit = useLatchedValue(modals.selectedVaultForEdit, modals.isEditVaultModalOpen);
+  const hasOpenedDeposit = useHasBeenOpened(modals.isDepositModalOpen);
+  const latchedVaultForDeposit = useLatchedValue(modals.selectedVaultForDeposit, modals.isDepositModalOpen);
+  const hasOpenedPayBill = useHasBeenOpened(modals.isPayBillModalOpen);
+  const latchedVaultForPayBill = useLatchedValue(modals.selectedVaultForPayBill, modals.isPayBillModalOpen);
+  const hasOpenedSimulate = useHasBeenOpened(modals.isSimulateModalOpen);
+  const hasOpenedManual = useHasBeenOpened(modals.isManualModalOpen);
+  const hasOpenedSettings = useHasBeenOpened(modals.isSettingsModalOpen);
+  const hasOpenedCategory = useHasBeenOpened(modals.isCategoryModalOpen);
+  const hasOpenedProfile = useHasBeenOpened(isProfileOpen);
+  const hasOpenedLumpSum = useHasBeenOpened(isLumpSumModalOpen);
 
   // Inisialisasi state mode gelap berdasarkan kelas elemen root <html>
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
@@ -102,6 +136,8 @@ export const DashboardPage = () => {
       const success = await ledger.deleteTransaction(id);
       if (success) {
         await dashboard.refreshAll();
+      } else {
+        setTxErrorMessage('Gagal menghapus transaksi.');
       }
     } catch (err: any) {
       setTxErrorMessage(err?.message || 'Gagal menghapus transaksi.');
@@ -109,7 +145,7 @@ export const DashboardPage = () => {
   };
 
   return (
-    <div className="relative min-h-screen bg-slate-50 dark:bg-[#0c0c0e] text-slate-900 dark:text-slate-100 transition-colors duration-300 overflow-hidden">
+    <div className="relative min-h-screen bg-slate-50 dark:bg-[#0c0c0e] text-slate-900 dark:text-slate-100 transition-colors duration-300 overflow-x-clip">
       <AppLayout
         activeView={activeView}
         onViewChange={handleViewChange}
@@ -127,6 +163,9 @@ export const DashboardPage = () => {
         isDarkMode={isDarkMode}
         onToggleTheme={handleToggleTheme}
         onOpenProfile={() => setIsProfileOpen(true)}
+        lastUpdatedAt={dashboard.lastUpdatedAt}
+        isRefreshingData={dashboard.isLoading || ledger.isLoading}
+        onRefreshData={refreshAllData}
       >
         <main
           className={
@@ -148,13 +187,18 @@ export const DashboardPage = () => {
                 <AlertCircle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-extrabold text-xs uppercase tracking-wider mb-0.5 text-rose-700 dark:text-rose-400">
-                    Gagal Menghapus Transaksi
+                    {txErrorMessage ? 'Gagal Menghapus Transaksi' : 'Gagal Memuat Transaksi'}
                   </p>
                   <p className="text-slate-800 dark:text-rose-200 text-xs md:text-sm font-medium">
                     {activeTxError}
                   </p>
                 </div>
               </div>
+              {!txErrorMessage && (
+                <Button size="sm" variant="light" onPress={() => void ledger.loadTransactions()} isDisabled={ledger.isLoading} className="min-h-[38px] text-rose-700 dark:text-rose-300">
+                  Coba lagi
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="light"
@@ -167,140 +211,154 @@ export const DashboardPage = () => {
             </div>
           )}
 
-          {/* ACTIVE DEDICATED VIEW */}
-          {activeView === 'overview' && (
-            <OverviewView
-              summary={dashboard.summary}
-              vaults={dashboard.vaults}
-              accounts={dashboard.accounts}
-              transactions={ledger.transactions}
-              isLoading={dashboard.isLoading}
-              refreshTrigger={dashboard.refreshTrigger}
-              onNavigateToLedger={() => handleViewChange('ledger')}
-              onNavigateToVaults={() => handleViewChange('vaults')}
-              onOpenCreateAccount={modals.openCreateAccount}
-              onOpenSimulateModal={modals.openSimulateModal}
-              onOpenManualModal={modals.onOpenManualModal}
-              onOpenLumpSumModal={() => setIsLumpSumModalOpen(true)}
-              onOpenChat={(prompt) => {
-                if (prompt) setChatPrompt(prompt);
-                handleViewChange('chat');
-              }}
-              onDepositVault={modals.openDepositModal}
-              onPayBillVault={modals.openPayBillModal}
-              onRefreshData={refreshAllData}
-            />
-          )}
+          {/* ACTIVE DEDICATED VIEW WITH UNIFIED FLUID TRANSITION */}
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeView}
+              variants={VIEW_SWITCH_VARIANTS}
+              initial="initial"
+              animate="enter"
+              exit="exit"
+              className="w-full"
+            >
+              {activeView === 'overview' && (
+                <OverviewView
+                  summary={dashboard.summary}
+                  vaults={dashboard.vaults}
+                  accounts={dashboard.accounts}
+                  transactions={ledger.transactions}
+                  isLoading={dashboard.isLoading}
+                  hasLoaded={dashboard.hasLoaded}
+                  error={dashboard.error}
+                  refreshTrigger={dashboard.refreshTrigger}
+                  skipEntranceStagger={hasAnimatedOverviewRef.current}
+                  onNavigateToLedger={() => handleViewChange('ledger')}
+                  onNavigateToVaults={() => handleViewChange('vaults')}
+                  onOpenCreateAccount={modals.openCreateAccount}
+                  onOpenSimulateModal={modals.openSimulateModal}
+                  onOpenManualModal={modals.onOpenManualModal}
+                  onOpenLumpSumModal={() => setIsLumpSumModalOpen(true)}
+                  onOpenChat={(prompt) => {
+                    if (prompt) setChatPrompt(prompt);
+                    handleViewChange('chat');
+                  }}
+                  onDepositVault={modals.openDepositModal}
+                  onPayBillVault={modals.openPayBillModal}
+                  onOpenTransaction={modals.openEditTx}
+                  onRefreshData={refreshAllData}
+                />
+              )}
 
-          {activeView === 'chat' && (
-            <AIChatView
-              initialTelemetry={
-                dashboard.summary
-                  ? {
-                      operational_free_cash: dashboard.summary.operational_free_cash,
-                      daily_safe_runway: dashboard.summary.daily_safe_runway,
-                      days_remaining: dashboard.summary.days_remaining,
-                      health_status: dashboard.summary.health_status,
-                    }
-                  : null
-              }
-              initialPrompt={chatPrompt}
-              onNavigateToLedger={() => handleViewChange('ledger')}
-              onDataMutated={refreshAllData}
-            />
-          )}
+              {activeView === 'chat' && (
+                <AIChatView
+                  initialTelemetry={
+                    dashboard.summary
+                      ? {
+                          operational_free_cash: dashboard.summary.operational_free_cash,
+                          daily_safe_runway: dashboard.summary.daily_safe_runway,
+                          days_remaining: dashboard.summary.days_remaining,
+                          health_status: dashboard.summary.health_status,
+                        }
+                      : null
+                  }
+                  initialPrompt={chatPrompt}
+                  settingsVersion={settingsVersion}
+                  onModelChanged={refreshAllData}
+                  onNavigateToLedger={() => handleViewChange('ledger')}
+                  onNavigateToOverview={() => handleViewChange('overview')}
+                  onDataMutated={refreshAllData}
+                />
+              )}
 
-          {activeView === 'ledger' && (
-            <LedgerView
-              transactions={ledger.transactions}
-              accounts={dashboard.accounts}
-              categories={dashboard.categories}
-              vaults={dashboard.vaults}
-              total={ledger.pagination.total}
-              page={ledger.pagination.page}
-              pageSize={ledger.filters.page_size ?? 20}
-              totalPages={ledger.pagination.total_pages}
-              activeFilters={ledger.filters}
-              onParamsChange={ledger.handleParamsChange}
-              onPageChange={ledger.handlePageChange}
-              onDeleteTransaction={handleDeleteTransaction}
-              onEditTransaction={modals.openEditTx}
-              onOpenManualModal={modals.openManualModal}
-              onOpenSimulateModal={modals.openSimulateModal}
-              onOpenCategoryModal={modals.openCategoryModal}
-              isLoading={ledger.isDeleting}
-            />
-          )}
+              {activeView === 'ledger' && (
+                <LedgerView
+                  transactions={ledger.transactions}
+                  accounts={dashboard.accounts}
+                  categories={dashboard.categories}
+                  vaults={dashboard.vaults}
+                  total={ledger.pagination.total}
+                  page={ledger.pagination.page}
+                  pageSize={ledger.filters.page_size ?? 20}
+                  totalPages={ledger.pagination.total_pages}
+                  activeFilters={ledger.filters}
+                  onParamsChange={ledger.handleParamsChange}
+                  onPageChange={ledger.handlePageChange}
+                  onDeleteTransaction={handleDeleteTransaction}
+                  onEditTransaction={modals.openEditTx}
+                  onOpenManualModal={modals.openManualModal}
+                  onOpenSimulateModal={modals.openSimulateModal}
+                  onOpenCategoryModal={modals.openCategoryModal}
+                  isLoading={ledger.isDeleting}
+                />
+              )}
 
-          {activeView === 'vaults' && (
-            <VaultsView
-              vaults={dashboard.vaults}
-              accounts={dashboard.accounts}
-              isLoading={dashboard.isLoading}
-              errorMessage={dashboard.vaultErrorMessage}
-              onDismissError={dashboard.clearVaultError}
-              onToggleLock={dashboard.handleToggleVaultLock}
-              onEditVault={modals.openEditVault}
-              onDeleteVault={dashboard.handleDeleteVault}
-              onOpenCreateVault={modals.openVaultModal}
-              onDepositVault={modals.openDepositModal}
-              onPayBillVault={modals.openPayBillModal}
-              onDataMutated={refreshAllData}
-            />
-          )}
+              {activeView === 'vaults' && (
+                <VaultsView
+                  vaults={dashboard.vaults}
+                  accounts={dashboard.accounts}
+                  isLoading={dashboard.isLoading}
+                  errorMessage={dashboard.vaultErrorMessage}
+                  onDismissError={dashboard.clearVaultError}
+                  onToggleLock={dashboard.handleToggleVaultLock}
+                  onEditVault={modals.openEditVault}
+                  onDeleteVault={dashboard.handleDeleteVault}
+                  onOpenCreateVault={modals.openVaultModal}
+                  onDepositVault={modals.openDepositModal}
+                  onPayBillVault={modals.openPayBillModal}
+                  onDataMutated={refreshAllData}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
         </main>
 
         {/* DOMAIN MODALS */}
         <React.Suspense fallback={null}>
-          {modals.isEditTxModalOpen && (
+          {hasOpenedEditTx && (
             <EditTransactionModal
               isOpen={modals.isEditTxModalOpen}
               onClose={modals.closeEditTxModal}
-              onSuccess={() => {
+              onSuccess={async () => {
                 modals.closeEditTxModal();
-                refreshAllData();
+                await refreshAllData();
               }}
-              transaction={modals.selectedTxForEdit}
+              transaction={latchedTxForEdit}
               accounts={dashboard.accounts}
               categories={dashboard.categories}
               vaults={dashboard.vaults}
             />
           )}
 
-          {modals.isAccountModalOpen && (
+          {hasOpenedAccount && (
             <AccountModal
               isOpen={modals.isAccountModalOpen}
               onClose={modals.closeAccountModal}
-              accountToEdit={modals.selectedAccountForEdit}
-              onSuccess={() => {
-                refreshAllData();
-              }}
+              accountToEdit={latchedAccountForEdit}
+              onSuccess={refreshAllData}
             />
           )}
 
-          {modals.isVaultModalOpen && (
+          {hasOpenedVault && (
             <VaultModal
               isOpen={modals.isVaultModalOpen}
               onClose={modals.closeVaultModal}
-              onSuccess={() => {
-                refreshAllData();
-              }}
+              onSuccess={refreshAllData}
             />
           )}
 
-          {modals.isEditVaultModalOpen && modals.selectedVaultForEdit && (
+          {hasOpenedEditVault && latchedVaultForEdit && (
             <EditVaultModal
               isOpen={modals.isEditVaultModalOpen}
               onClose={modals.closeEditVaultModal}
-              onSuccess={() => {
+              onSuccess={async () => {
                 modals.closeEditVaultModal();
-                refreshAllData();
+                await refreshAllData();
               }}
-              vault={modals.selectedVaultForEdit}
+              vault={latchedVaultForEdit}
             />
           )}
 
-          {modals.isDepositModalOpen && (
+          {hasOpenedDeposit && (
             <DepositVaultModal
               isOpen={modals.isDepositModalOpen}
               onClose={modals.closeDepositModal}
@@ -308,12 +366,12 @@ export const DashboardPage = () => {
                 modals.closeDepositModal();
                 await refreshAllData();
               }}
-              vault={modals.selectedVaultForDeposit}
+              vault={latchedVaultForDeposit ?? null}
               accounts={dashboard.accounts}
             />
           )}
 
-          {modals.isPayBillModalOpen && (
+          {hasOpenedPayBill && (
             <PayBillModal
               isOpen={modals.isPayBillModalOpen}
               onClose={modals.closePayBillModal}
@@ -321,53 +379,50 @@ export const DashboardPage = () => {
                 modals.closePayBillModal();
                 await refreshAllData();
               }}
-              vault={modals.selectedVaultForPayBill}
+              vault={latchedVaultForPayBill ?? null}
               accounts={dashboard.accounts}
             />
           )}
 
-          {modals.isSimulateModalOpen && (
+          {hasOpenedSimulate && (
             <SimulatePurchaseModal
               isOpen={modals.isSimulateModalOpen}
               onClose={modals.closeSimulateModal}
             />
           )}
 
-          {modals.isManualModalOpen && (
+          {hasOpenedManual && (
             <ManualTransactionModal
               isOpen={modals.isManualModalOpen}
               onClose={modals.closeManualModal}
               accounts={dashboard.accounts}
               categories={dashboard.categories}
               vaults={dashboard.vaults}
-              onSuccess={() => {
-                refreshAllData();
-              }}
+              onSuccess={refreshAllData}
             />
           )}
 
-          {modals.isSettingsModalOpen && (
+          {hasOpenedSettings && (
             <SettingsModal
               isOpen={modals.isSettingsModalOpen}
               onClose={modals.closeSettingsModal}
               onSettingsUpdated={() => {
+                setSettingsVersion((v) => v + 1);
                 refreshAllData();
               }}
             />
           )}
 
-          {modals.isCategoryModalOpen && (
+          {hasOpenedCategory && (
             <CategoryManagerModal
               isOpen={modals.isCategoryModalOpen}
               onClose={modals.closeCategoryModal}
-              onSuccess={() => {
-                refreshAllData();
-              }}
+              onSuccess={refreshAllData}
               categories={dashboard.categories}
             />
           )}
 
-          {isProfileOpen && (
+          {hasOpenedProfile && (
             <ProfileModal
               isOpen={isProfileOpen}
               onClose={() => setIsProfileOpen(false)}
@@ -378,7 +433,7 @@ export const DashboardPage = () => {
             />
           )}
 
-          {isLumpSumModalOpen && (
+          {hasOpenedLumpSum && (
             <LumpSumAllocationModal
               isOpen={isLumpSumModalOpen}
               onClose={() => setIsLumpSumModalOpen(false)}

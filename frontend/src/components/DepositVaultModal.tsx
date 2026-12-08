@@ -13,7 +13,7 @@ import { PiggyBank, Loader2, AlertCircle } from 'lucide-react';
 import { Account, Vault } from '../types/api';
 import { depositVault } from '../services/apiClient';
 import { formatRupiah } from '../utils/formatters';
-import { MODAL_MOTION_PROPS } from '../utils/motion';
+import { MODAL_MOTION_PROPS, useHasBeenOpened, useLatchedValue } from '../utils/motion';
 
 export interface DepositVaultModalProps {
   isOpen: boolean;
@@ -45,8 +45,11 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
 
   const titleId = 'deposit-vault-modal-title';
 
+  const hasOpened = useHasBeenOpened(isOpen);
+  const activeVault = useLatchedValue(vault, isOpen);
+
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && activeVault) {
       setAmountStr('');
       setSelectedAccountId('');
       setErrorMessage(null);
@@ -58,12 +61,12 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
       }, 0);
       return () => clearTimeout(timer);
     }
-  }, [isOpen, vault]);
+  }, [isOpen, activeVault]);
 
-  if (!isOpen || !vault) return null;
+  if (!hasOpened || (isOpen && !vault) || !activeVault) return null;
 
-  const currentAllocated = vault.allocated_amount || 0;
-  const target = vault.target_amount || 0;
+  const currentAllocated = activeVault.allocated_amount || 0;
+  const target = activeVault.target_amount || 0;
   const depositNum = parseFloat(amountStr) || 0;
   const projectedAllocated = currentAllocated + depositNum;
   const projectedPct = target > 0 ? Math.min(100, Math.round((projectedAllocated / target) * 100)) : 100;
@@ -75,8 +78,6 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
   };
 
   const handleClose = () => {
-    setAmountStr('');
-    setSelectedAccountId('');
     setErrorMessage(null);
     onClose();
   };
@@ -92,7 +93,7 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
       setIsSubmitting(true);
       setErrorMessage(null);
       // ponytail: direct payload pass-through without multi-currency convert; add FX conversion when multi-currency accounts are supported.
-      await depositVault(vault.id, {
+      await depositVault(activeVault.id, {
         amount: depositNum,
         source_account_id: selectedAccountId || null,
       });
@@ -133,7 +134,7 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
               </div>
               <div>
                 <h2 id={titleId} className="text-base font-extrabold text-slate-900 dark:text-white">
-                  Nabung ke {vault.name}
+                  Nabung ke {activeVault.name}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium">
                   Terkumpul saat ini: {formatRupiah(currentAllocated)} / {formatRupiah(target)}

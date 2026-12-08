@@ -1,10 +1,16 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { DashboardPage } from '../pages/DashboardPage';
 import { App } from '../App';
 import * as apiClient from '../services/apiClient';
 import * as AuthContextModule from '../context/AuthContext';
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => { resolve = res; });
+  return { promise, resolve };
+}
 
 describe('DashboardPage Component', () => {
   const mockLogout = vi.fn();
@@ -53,6 +59,7 @@ describe('DashboardPage Component', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     mockLogout.mockReset();
+    vi.spyOn(apiClient, 'getAuthToken').mockReturnValue('mock-token');
 
     vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       user: mockUser,
@@ -93,11 +100,100 @@ describe('DashboardPage Component', () => {
     }));
   });
 
+  it('shows dashboard failure instead of zero balances or onboarding', async () => {
+    vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint: string) => {
+      if (endpoint === '/dashboard/summary') throw new Error('Dashboard tidak tersedia');
+      return [];
+    });
+    render(<MemoryRouter><DashboardPage /></MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Dashboard tidak tersedia');
+    expect(screen.queryByText('Mulai Hitung Batas Belanja Harian')).not.toBeInTheDocument();
+    expect(screen.queryByText('Jatah Belanja Hari Ini')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Rp\s*0\b/)).not.toBeInTheDocument();
+  });
+
+  it('keeps same-session last-good data with retry error', async () => {
+    let fail = false;
+    vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint: string) => {
+      if (endpoint === '/dashboard/summary') {
+        if (fail) throw new Error('Pembaruan dashboard gagal');
+        return mockSummary;
+      }
+      if (endpoint === '/accounts') return mockAccounts;
+      if (endpoint.startsWith('/analytics')) return null;
+      return [];
+    });
+    render(<MemoryRouter><DashboardPage /></MemoryRouter>);
+    await screen.findByText('Jatah Belanja Hari Ini');
+    expect(screen.getByText(/Diperbarui/)).toBeInTheDocument();
+    fail = true;
+    fireEvent.click(screen.getByRole('button', { name: /muat ulang data dashboard/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Pembaruan dashboard gagal');
+    expect(screen.getAllByText(/Rp\s*100\.000/)[0]).toBeInTheDocument();
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: /coba lagi/i }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.getByText('Jatah Belanja Hari Ini')).toBeInTheDocument();
+  });
+
+  it('awaits mutation refresh and updates chart trigger once', async () => {
+    const summaryRefresh = deferred<typeof mockSummary>();
+    const ledgerRefresh = deferred<typeof mockTransactions>();
+    let refreshing = false;
+    const fetch = vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint: string) => {
+      if (endpoint === '/dashboard/summary') return refreshing ? summaryRefresh.promise : mockSummary;
+      if (endpoint === '/transactions') return refreshing ? ledgerRefresh.promise : mockTransactions;
+      if (endpoint === '/accounts') return mockAccounts;
+      if (endpoint.startsWith('/analytics/spending-breakdown')) {
+        return { period: 'daily', daily_safe_runway: 100000, total_spent_in_period: 0, items: [] };
+      }
+      if (endpoint === '/analytics/cashflow-summary') return null;
+      return [];
+    });
+    render(<MemoryRouter><DashboardPage /></MemoryRouter>);
+    const input = await screen.findByPlaceholderText(/Ketik mutasi/i);
+    await waitFor(() => expect(screen.queryByTestId('expense-charts-skeleton')).not.toBeInTheDocument());
+    const chartRequests = () => fetch.mock.calls.filter(([path]) => path === '/analytics/spending-breakdown?period=daily').length;
+    const initialCharts = chartRequests();
+    refreshing = true;
+    fireEvent.change(input, { target: { value: 'Bensin 35rb BCA' } });
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+    await waitFor(() => expect(fetch.mock.calls.filter(([path]) => path === '/dashboard/summary')).toHaveLength(2));
+    expect(input).toBeDisabled();
+    expect(screen.getByRole('button', { name: /muat ulang data dashboard/i })).toBeDisabled();
+    expect(chartRequests()).toBe(initialCharts);
+    await act(async () => summaryRefresh.resolve({ ...mockSummary, daily_safe_runway: 90000 }));
+    expect(input).toBeDisabled();
+    expect(screen.getByRole('button', { name: /muat ulang data dashboard/i })).toBeDisabled();
+    expect(chartRequests()).toBe(initialCharts + 1);
+    await act(async () => ledgerRefresh.resolve(mockTransactions));
+    expect(input).toBeEnabled();
+    expect(screen.getByRole('button', { name: /muat ulang data dashboard/i })).toBeEnabled();
+    expect(chartRequests()).toBe(initialCharts + 1);
+    expect(screen.getAllByText(/Rp\s*90\.000/)[0]).toBeInTheDocument();
+  });
+
+  it('distinguishes ledger loading failure from deletion errors and retries', async () => {
+    vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint: string) => {
+      if (endpoint === '/dashboard/summary') return mockSummary;
+      if (endpoint === '/accounts') return mockAccounts;
+      return [];
+    });
+    vi.mocked(apiClient.getTransactions).mockRejectedValueOnce(new Error('Ledger tidak tersedia'));
+    render(<MemoryRouter initialEntries={['/dashboard?view=ledger']}><DashboardPage /></MemoryRouter>);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Gagal Memuat Transaksi');
+    expect(alert).not.toHaveTextContent('Gagal Menghapus Transaksi');
+    fireEvent.click(within(alert).getByRole('button', { name: /coba lagi/i }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
   it('renders dashboard with navigation shell and overview cockpit', async () => {
     vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint: string) => {
       if (endpoint === '/dashboard/summary') return mockSummary;
       if (endpoint.startsWith('/transactions')) return mockTransactions;
       if (endpoint === '/accounts') return mockAccounts;
+      if (endpoint === '/categories' || endpoint === '/vaults') return [];
       if (endpoint.includes('/analytics/spending-breakdown')) {
         return { period: 'daily', daily_safe_runway: 100000, total_spent_in_period: 25000, items: [] };
       }
@@ -124,6 +220,7 @@ describe('DashboardPage Component', () => {
       if (endpoint === '/dashboard/summary') return mockSummary;
       if (endpoint.startsWith('/transactions')) return mockTransactions;
       if (endpoint === '/accounts') return mockAccounts;
+      if (endpoint === '/categories' || endpoint === '/vaults') return [];
       if (endpoint === '/vaults') return [];
       if (endpoint.includes('/analytics/spending-breakdown')) {
         return { period: 'daily', daily_safe_runway: 100000, total_spent_in_period: 0, items: [] };
@@ -146,20 +243,20 @@ describe('DashboardPage Component', () => {
     fireEvent.click(ledgerNavBtn);
 
     await waitFor(() => {
-      expect(screen.getByText('Buku Besar (Ledger)')).toBeInTheDocument();
+      expect(screen.getAllByText('Buku Besar').length).toBeGreaterThan(0);
       expect(screen.getAllByText(/Makan Siang Soto Ayam/i)[0]).toBeInTheDocument();
     });
 
-    // Switch to Komitmen & Vaults
-    const vaultsNavBtn = screen.getByRole('button', { name: /Komitmen & Vaults/i });
+    // Switch to Komitmen & Vaults / Pos
+    const vaultsNavBtn = screen.getAllByRole('button', { name: /Pos|Vaults|Tagihan/i })[0];
     fireEvent.click(vaultsNavBtn);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /\+ Tambah Vault/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /\+ Tambah Pos|\+ Tambah Vault/i })).toBeInTheDocument();
     });
 
     // Switch to AI Copilot
-    const chatNavBtn = screen.getAllByRole('button', { name: /AI Copilot/i })[0];
+    const chatNavBtn = screen.getAllByRole('button', { name: /AI Copilot|Asisten AI/i })[0];
     fireEvent.click(chatNavBtn);
 
     await waitFor(() => {
@@ -172,6 +269,7 @@ describe('DashboardPage Component', () => {
       if (endpoint === '/dashboard/summary') return mockSummary;
       if (endpoint.startsWith('/transactions')) return mockTransactions;
       if (endpoint === '/accounts') return mockAccounts;
+      if (endpoint === '/categories' || endpoint === '/vaults') return [];
       if (endpoint.includes('/analytics/spending-breakdown')) {
         return { period: 'daily', daily_safe_runway: 100000, total_spent_in_period: 35000, items: [] };
       }
@@ -210,6 +308,7 @@ describe('DashboardPage Component', () => {
       if (endpoint === '/dashboard/summary') return mockSummary;
       if (endpoint.startsWith('/transactions')) return mockTransactions;
       if (endpoint === '/accounts') return mockAccounts;
+      if (endpoint === '/categories' || endpoint === '/vaults') return [];
       if (endpoint.includes('/analytics/spending-breakdown')) {
         return { period: 'daily', daily_safe_runway: 100000, total_spent_in_period: 0, items: [] };
       }
@@ -226,18 +325,17 @@ describe('DashboardPage Component', () => {
       expect(screen.getByText('Jatah Belanja Hari Ini')).toBeInTheDocument();
     });
 
-    const openBtn = screen.getByRole('button', { name: /Tambah Akun/i });
+    const openBtn = screen.getByRole('button', { name: /Tambah (Akun|Rekening)/i });
     fireEvent.click(openBtn);
 
-    await waitFor(() => {
-      expect(screen.getByText('Tambah Akun Baru')).toBeInTheDocument();
-    });
+    const modalTitle = await screen.findByRole('heading', { name: /Tambah (Akun|Rekening)/i });
+    expect(modalTitle).toBeInTheDocument();
 
-    const closeBtn = screen.getByRole('button', { name: /Tutup modal/i });
+    const closeBtn = await screen.findByRole('button', { name: 'Close' });
     fireEvent.click(closeBtn);
 
     await waitFor(() => {
-      expect(screen.queryByText('Tambah Akun Baru')).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: /Tambah (Akun|Rekening)/i })).not.toBeInTheDocument();
     });
   });
 
@@ -246,6 +344,7 @@ describe('DashboardPage Component', () => {
       if (endpoint === '/dashboard/summary') return mockSummary;
       if (endpoint.startsWith('/transactions')) return mockTransactions;
       if (endpoint === '/accounts') return mockAccounts;
+      if (endpoint === '/categories' || endpoint === '/vaults') return [];
       if (endpoint === '/categories') return [];
       if (endpoint === '/vaults') return [];
       if (endpoint === '/settings') {
@@ -283,6 +382,7 @@ describe('DashboardPage Component', () => {
       if (endpoint === '/dashboard/summary') return mockSummary;
       if (endpoint.startsWith('/transactions')) return mockTransactions;
       if (endpoint === '/accounts') return mockAccounts;
+      if (endpoint === '/categories' || endpoint === '/vaults') return [];
       if (endpoint === '/categories') return [];
       if (endpoint === '/vaults') return [];
       if (endpoint.includes('/analytics/spending-breakdown')) {
@@ -298,7 +398,7 @@ describe('DashboardPage Component', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Buku Besar (Ledger)')).toBeInTheDocument();
+      expect(screen.getAllByText('Buku Besar').length).toBeGreaterThan(0);
       expect(screen.getAllByText(/Makan Siang Soto Ayam/i)[0]).toBeInTheDocument();
     });
   });
@@ -308,6 +408,7 @@ describe('DashboardPage Component', () => {
       if (endpoint === '/dashboard/summary') return mockSummary;
       if (endpoint.startsWith('/transactions')) return mockTransactions;
       if (endpoint === '/accounts') return mockAccounts;
+      if (endpoint === '/categories' || endpoint === '/vaults') return [];
       if (endpoint === '/categories') return [];
       if (endpoint === '/vaults') return [];
       if (endpoint.includes('/analytics/spending-breakdown')) {
@@ -341,6 +442,72 @@ describe('DashboardPage Component', () => {
       expect(params.get('view')).toBe('ledger');
       expect(params.get('period')).toBe('monthly');
     });
+  });
+
+  it('navigates back to Overview when clicking back button in AIChatView', async () => {
+    vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint: string) => {
+      if (endpoint === '/dashboard/summary') return mockSummary;
+      if (endpoint.startsWith('/transactions')) return mockTransactions;
+      if (endpoint === '/accounts') return mockAccounts;
+      if (endpoint === '/categories' || endpoint === '/vaults') return [];
+      if (endpoint.includes('/analytics/spending-breakdown')) {
+        return { period: 'daily', daily_safe_runway: 100000, total_spent_in_period: 35000, items: [] };
+      }
+      return null;
+    });
+
+    render(
+      <MemoryRouter>
+        <DashboardPage />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Jatah Belanja Hari Ini')).toBeInTheDocument();
+    });
+
+    const chatNavBtn = screen.getAllByRole('button', { name: /AI Copilot/i })[0];
+    fireEvent.click(chatNavBtn);
+
+    const backBtn = await screen.findByRole('button', { name: /kembali ke ringkasan/i });
+    fireEvent.click(backBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText('Jatah Belanja Hari Ini')).toBeInTheDocument();
+    });
+  });
+
+  it('uses overflow-x-clip on outer cockpit root and narrowed layout transitions on AppLayout and Sidebar', async () => {
+    vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint: string) => {
+      if (endpoint === '/dashboard/summary') return mockSummary;
+      if (endpoint === '/accounts') return mockAccounts;
+      if (endpoint.startsWith('/analytics')) return null;
+      return [];
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <DashboardPage />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Jatah Belanja Hari Ini')).toBeInTheDocument();
+    });
+
+    const root = container.firstElementChild as HTMLElement;
+    expect(root).toHaveClass('overflow-x-clip');
+    expect(root).not.toHaveClass('overflow-hidden');
+
+    const sidebar = container.querySelector('aside');
+    expect(sidebar).not.toBeNull();
+    expect(sidebar).toHaveClass('transition-[width,padding]', 'duration-200', 'ease-out');
+    expect(sidebar).not.toHaveClass('transition-all');
+
+    const mainColumn = sidebar?.nextElementSibling as HTMLElement | null;
+    expect(mainColumn).not.toBeNull();
+    expect(mainColumn).toHaveClass('transition-[padding]', 'duration-200', 'ease-out');
+    expect(mainColumn).not.toHaveClass('transition-all');
   });
 });
 

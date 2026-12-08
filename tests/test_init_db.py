@@ -6,6 +6,10 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, inspect, text
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
+import sqlalchemy as sa
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import StaticPool
 
@@ -58,6 +62,9 @@ def test_init_db_unversioned_existing_tables():
     assert "alembic_version" in table_names
     assert "users" in table_names
     assert "accounts" in table_names
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+    engine.dispose()
 
 
 def test_init_db_idempotency():
@@ -82,39 +89,54 @@ def test_init_db_idempotency():
 
 def test_init_db_retry_on_operational_error(monkeypatch):
     """Verifies that init_db retries on transient operational error."""
-    mock_engine = MagicMock()
-    mock_conn = MagicMock()
-
-    # Fail on first attempt, succeed on second attempt
-    mock_engine.connect.side_effect = [
+    engine = create_engine("sqlite:///:memory:", poolclass=StaticPool)
+    connection = engine.connect()
+    connect = MagicMock(side_effect=[
         OperationalError("connection failed", {}, Exception("Database starting")),
-        mock_conn,
-    ]
+        connection,
+    ])
+    monkeypatch.setattr(engine, "connect", connect)
 
-    monkeypatch.setattr(Base.metadata, "create_all", MagicMock())
+    assert init_db(target_engine=engine, max_retries=3, retry_interval=0) is True
+    assert connect.call_count == 2
+    monkeypatch.undo()
+    assert "users" in inspect(engine).get_table_names()
+    engine.dispose()
 
-    result = init_db(target_engine=mock_engine, max_retries=3, retry_interval=0.01)
-    assert result is True
-    assert mock_engine.connect.call_count == 2
+
+def test_init_db_migration_failure_propagates_without_fallback(monkeypatch, tmp_path):
+    engine = create_engine(f"sqlite:///{(tmp_path / 'failure.db').as_posix()}")
+    upgrade = MagicMock(side_effect=RuntimeError("Simulated Alembic failure"))
+    create_all = MagicMock()
+    stamp = MagicMock()
+    monkeypatch.setattr("rezekify.db.init_db.get_alembic_config", lambda engine: Config())
+    monkeypatch.setattr(command, "upgrade", upgrade)
+    monkeypatch.setattr(command, "stamp", stamp)
+    monkeypatch.setattr(Base.metadata, "create_all", create_all)
+
+    with pytest.raises(RuntimeError, match="Simulated Alembic failure"):
+        init_db(target_engine=engine, max_retries=3, retry_interval=0)
+
+    upgrade.assert_called_once()
+    create_all.assert_not_called()
+    stamp.assert_not_called()
+    assert inspect(engine).get_table_names() == []
+    engine.dispose()
 
 
-def test_init_db_fallback_to_create_all_on_alembic_exception(monkeypatch):
-    """Verifies that if Alembic upgrade raises an exception, init_db falls back to Base.metadata.create_all."""
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
+def test_migration_failure_is_not_connection_retry(monkeypatch):
+    engine = create_engine("sqlite:///:memory:", poolclass=StaticPool)
+    upgrade = MagicMock(side_effect=OperationalError("upgrade failed", {}, Exception("migration failed")))
+    monkeypatch.setattr("rezekify.db.init_db.get_alembic_config", lambda engine: Config())
+    monkeypatch.setattr(command, "stamp", MagicMock())
+    monkeypatch.setattr(command, "upgrade", upgrade)
 
-    import alembic.command
-    monkeypatch.setattr(alembic.command, "upgrade", MagicMock(side_effect=Exception("Simulated Alembic failure")))
+    with pytest.raises(OperationalError, match="migration failed"):
+        init_db(target_engine=engine, max_retries=3, retry_interval=0)
 
-    result = init_db(target_engine=engine, max_retries=3, retry_interval=0.01)
-    assert result is True
-
-    inspector = inspect(engine)
-    assert "users" in inspector.get_table_names()
-    assert "accounts" in inspector.get_table_names()
+    upgrade.assert_called_once()
+    assert inspect(engine).get_table_names() == []
+    engine.dispose()
 
 
 def test_init_db_exhausts_retries_raises():
@@ -152,7 +174,6 @@ def test_init_db_unversioned_without_user_settings_stamps_001_and_upgrades_head(
         poolclass=StaticPool,
     )
     cfg = Config("alembic.ini")
-    cfg.set_main_option("sqlalchemy.url", str(engine.url))
     cfg.attributes["connection"] = engine
     cfg.attributes["target_engine"] = engine
 
@@ -182,7 +203,6 @@ def test_init_db_unversioned_with_user_settings_stamps_002_and_upgrades_head():
         poolclass=StaticPool,
     )
     cfg = Config("alembic.ini")
-    cfg.set_main_option("sqlalchemy.url", str(engine.url))
     cfg.attributes["connection"] = engine
     cfg.attributes["target_engine"] = engine
 
@@ -204,37 +224,86 @@ def test_init_db_unversioned_with_user_settings_stamps_002_and_upgrades_head():
     assert "safe_runway_threshold" in user_cols
 
 
-def test_init_db_column_reconciliation_safety_check():
-    """Verifies that post-migration column reconciliation adds safe_runway_threshold if missing."""
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    # Create minimal users table without safe_runway_threshold
+def test_unknown_legacy_schema_rejected(monkeypatch):
+    engine = create_engine("sqlite:///:memory:", poolclass=StaticPool)
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE users (id CHAR(36) PRIMARY KEY, email VARCHAR(255) NOT NULL)"))
+    stamp = MagicMock()
+    monkeypatch.setattr(command, "stamp", stamp)
+
+    with pytest.raises(RuntimeError, match="[Uu]nrecognized.*schema"):
+        init_db(target_engine=engine, max_retries=1)
+
+    stamp.assert_not_called()
+    assert set(inspect(engine).get_table_names()) == {"users"}
+    assert {c["name"] for c in inspect(engine).get_columns("users")} == {"id", "email"}
+    engine.dispose()
+
+
+@pytest.mark.parametrize("revision", ["001_initial_schema", "002_user_settings_and_byok", "metadata"])
+@pytest.mark.parametrize("defect", [
+    "missing_column", "extra_column", "money_type", "money_scale", "nullable",
+    "primary_key", "tenant_foreign_key", "uniqueness", "partial_uniqueness", "extra_table", "mixed_revision",
+])
+def test_unversioned_schema_drift_is_rejected_without_repair(revision, defect, monkeypatch):
+    engine = create_engine("sqlite:///:memory:", poolclass=StaticPool)
+    if revision == "metadata":
+        Base.metadata.create_all(engine)
+    else:
+        cfg = Config("alembic.ini")
+        cfg.attributes["connection"] = engine
+        command.upgrade(cfg, revision)
+        with engine.begin() as conn:
+            conn.execute(text("DROP TABLE alembic_version"))
+
+    with engine.begin() as conn:
+        ops = Operations(MigrationContext.configure(conn))
+        with ops.batch_alter_table("accounts", naming_convention={"fk": "fk_%(table_name)s_%(column_0_name)s", "pk": "pk_%(table_name)s"}) as batch:
+            if defect == "missing_column":
+                batch.drop_column("created_at")
+            elif defect == "extra_column":
+                batch.add_column(sa.Column("unknown", sa.String(10)))
+            elif defect == "money_type":
+                batch.alter_column("current_balance", type_=sa.String(15))
+            elif defect == "money_scale":
+                batch.alter_column("current_balance", type_=sa.Numeric(15, 3))
+            elif defect == "nullable":
+                batch.alter_column("user_id", nullable=True)
+            elif defect == "primary_key":
+                batch.drop_constraint("pk_accounts", type_="primary")
+            elif defect == "tenant_foreign_key":
+                batch.drop_constraint("fk_accounts_user_id", type_="foreignkey")
+        if defect in {"uniqueness", "partial_uniqueness"}:
+            conn.execute(text("DROP INDEX ix_users_email"))
+            if defect == "partial_uniqueness":
+                conn.execute(text("CREATE UNIQUE INDEX ix_users_email ON users(email) WHERE email LIKE '%@example.com'"))
+        elif defect == "extra_table":
+            conn.execute(text("CREATE TABLE unexpected (id INTEGER)"))
+        elif defect == "mixed_revision":
+            if revision == "metadata":
+                ops.drop_column("users", "safe_runway_threshold")
+            else:
+                ops.add_column("users", sa.Column("safe_runway_threshold", sa.Numeric(15, 2)))
+        before = conn.execute(text("SELECT name, sql FROM sqlite_master ORDER BY name")).all()
+
+    stamp = MagicMock()
+    monkeypatch.setattr(command, "stamp", stamp)
+    with pytest.raises(RuntimeError, match="[Uu]nrecognized.*schema"):
+        init_db(target_engine=engine, max_retries=1)
+    stamp.assert_not_called()
     with engine.connect() as conn:
-        conn.execute(
-            text(
-                "CREATE TABLE users ("
-                "id CHAR(36) PRIMARY KEY, "
-                "email VARCHAR(255) NOT NULL, "
-                "password_hash VARCHAR(255) NOT NULL, "
-                "full_name VARCHAR(100) NOT NULL"
-                ");"
-            )
-        )
-        conn.execute(
-            text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY);")
-        )
-        # Stamp as if head was already applied
-        conn.execute(
-            text("INSERT INTO alembic_version (version_num) VALUES ('003_add_safe_runway_threshold');")
-        )
-        conn.commit()
+        assert conn.execute(text("SELECT name, sql FROM sqlite_master ORDER BY name")).all() == before
+    engine.dispose()
 
-    result = init_db(target_engine=engine, max_retries=3, retry_interval=0.01)
-    assert result is True
 
-    inspector = inspect(engine)
-    user_cols = {col["name"] for col in inspector.get_columns("users")}
-    assert "safe_runway_threshold" in user_cols
+def test_versioned_partial_schema_is_not_repaired():
+    engine = create_engine("sqlite:///:memory:", poolclass=StaticPool)
+    cfg = Config("alembic.ini")
+    cfg.attributes["connection"] = engine
+    command.upgrade(cfg, "003_add_safe_runway_threshold")
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE users DROP COLUMN safe_runway_threshold"))
+    assert init_db(target_engine=engine, max_retries=1) is True
+    # Version markers are authoritative; bootstrap must not invent missing columns.
+    assert "safe_runway_threshold" not in {c["name"] for c in inspect(engine).get_columns("users")}
+    engine.dispose()

@@ -1,7 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Paperclip, Mic, Square, X, Loader2, Send } from 'lucide-react';
+import { Paperclip, Mic, Square, X, Loader2, Send, Cpu, ChevronDown } from 'lucide-react';
+import { Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, Button } from '@heroui/react';
+import { AvailableAIModel } from '../types/api';
 import { compressImage } from '../utils/imageCompression';
+
+export function getModelOptionKey(option: AvailableAIModel): string {
+  return `${option.source}:${option.profile_id || 'system'}:${option.model}`;
+}
 
 export interface ChatOmniInputProps {
   onSubmit: (text: string, file: File | null) => Promise<void> | void;
@@ -9,6 +15,11 @@ export interface ChatOmniInputProps {
   isLoading?: boolean;
   placeholder?: string;
   initialPrompt?: string;
+  availableModels?: AvailableAIModel[];
+  activeModelKey?: string;
+  activeModelLabel?: string;
+  isSwitchingModel?: boolean;
+  onSelectModel?: (option: AvailableAIModel) => void;
 }
 
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -19,6 +30,11 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
   isLoading = false,
   placeholder,
   initialPrompt,
+  availableModels,
+  activeModelKey,
+  activeModelLabel,
+  isSwitchingModel = false,
+  onSelectModel,
 }) => {
   const [text, setText] = useState<string>(initialPrompt || '');
   const [file, setFile] = useState<File | null>(null);
@@ -322,8 +338,8 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
           />
 
           {/* Bottom actions toolbar */}
-          <div className="flex items-center justify-between pt-1 border-t border-slate-200/80 dark:border-zinc-800/80">
-            <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/80 dark:border-zinc-800/80">
+            <div className="flex items-center gap-1 min-w-0 flex-1">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -337,7 +353,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
                 disabled={isLoading}
                 aria-label="Unggah struk atau gambar"
                 title="Unggah struk atau gambar (JPEG, PNG, WebP)"
-                className="min-w-[36px] min-h-[36px] p-2 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10 active:scale-95 transition-all disabled:opacity-50 disabled:pointer-events-none"
+                className="min-w-[36px] min-h-[36px] p-2 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10 active:scale-95 transition-all disabled:opacity-50 disabled:pointer-events-none shrink-0"
               >
                 <Paperclip className="w-4 h-4" />
               </button>
@@ -348,10 +364,57 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
                 disabled={isLoading}
                 aria-label="Rekam pesan suara"
                 title="Rekam pesan suara mutasi atau pertanyaan"
-                className="min-w-[36px] min-h-[36px] p-2 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10 active:scale-95 transition-all disabled:opacity-50 disabled:pointer-events-none"
+                className="min-w-[36px] min-h-[36px] p-2 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10 active:scale-95 transition-all disabled:opacity-50 disabled:pointer-events-none shrink-0"
               >
                 <Mic className="w-4 h-4" />
               </button>
+
+              {availableModels && availableModels.length > 0 && onSelectModel && (
+                <Dropdown placement="top-start">
+                  <DropdownTrigger>
+                    <Button
+                      size="sm"
+                      variant="flat"
+                      isDisabled={isLoading || isSwitchingModel}
+                      aria-label="Pilih model AI"
+                      data-testid="in-chat-model-selector"
+                      startContent={<Cpu className="w-3.5 h-3.5 shrink-0 text-teal-600 dark:text-teal-400" />}
+                      endContent={<ChevronDown className="w-3.5 h-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />}
+                      className="min-h-[36px] h-9 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-zinc-900 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800 text-slate-800 dark:text-zinc-100 text-xs font-semibold max-w-[180px] sm:max-w-[240px]"
+                    >
+                      <span className="truncate">
+                        {isSwitchingModel
+                          ? 'Mengganti...'
+                          : (activeModelLabel || availableModels[0].label)}
+                      </span>
+                    </Button>
+                  </DropdownTrigger>
+                  <DropdownMenu
+                    aria-label="Daftar model AI tersedia"
+                    selectionMode="single"
+                    selectedKeys={activeModelKey ? new Set([activeModelKey]) : new Set()}
+                    onAction={(key) => {
+                      const selected = availableModels.find(
+                        (opt) => getModelOptionKey(opt) === String(key)
+                      );
+                      if (selected) {
+                        onSelectModel(selected);
+                      }
+                    }}
+                    className="max-w-[300px]"
+                  >
+                    {availableModels.map((opt) => (
+                      <DropdownItem
+                        key={getModelOptionKey(opt)}
+                        textValue={opt.label}
+                        description={opt.source === 'SYSTEM' ? 'Bawaan platform' : opt.profile_name}
+                      >
+                        {opt.label}
+                      </DropdownItem>
+                    ))}
+                  </DropdownMenu>
+                </Dropdown>
+              )}
             </div>
 
             <button
@@ -360,7 +423,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
               disabled={isSubmitDisabled}
               aria-label="Kirim pesan"
               title="Kirim pesan (Enter)"
-              className="min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold active:scale-95 transition-all shadow-md shadow-emerald-900/20 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold active:scale-95 transition-all shadow-md shadow-emerald-900/20 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
             >
               {isLoading ? (
                 <Loader2 className="w-4 h-4 animate-spin text-white" />

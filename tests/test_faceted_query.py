@@ -645,7 +645,8 @@ def test_faceted_query_default_date_range_90_days_for_raw_items(db_session: Sess
     )
     res_raw = engine.execute(sample_user.id, raw_params)
     assert res_raw.status == "success"
-    today = date.today()
+    from rezekify.core.timezone import app_today
+    today = app_today()
     expected_start = today - timedelta(days=90)
     assert res_raw.query_metadata["period_current"]["start"] == expected_start.isoformat()
 

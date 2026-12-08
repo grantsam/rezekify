@@ -71,7 +71,7 @@ describe('Dedicated Ledger & Vaults Views', () => {
         />
       );
 
-      expect(screen.getByText('Buku Besar (Ledger)')).toBeInTheDocument();
+      expect(screen.getByText('Buku Besar')).toBeInTheDocument();
       expect(screen.getAllByText('Makan Soto Lamongan')[0]).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: /\+ Catat Manual/i }));
@@ -101,19 +101,37 @@ describe('Dedicated Ledger & Vaults Views', () => {
         />
       );
 
-      expect(screen.getByText('Komitmen & Vaults')).toBeInTheDocument();
+      expect(screen.getByText('Tagihan & Tabungan')).toBeInTheDocument();
       expect(screen.getByText('Listrik & WiFi')).toBeInTheDocument();
       expect(screen.getByText('Liburan Akhir Tahun')).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Vault/i }));
+      fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Pos/i }));
       expect(handleOpenCreateVault).toHaveBeenCalledTimes(1);
 
       const lumpSumBtn = screen.getByRole('button', { name: /Alokasikan Dana \(Lump-Sum\)/i });
       expect(lumpSumBtn).toBeInTheDocument();
       fireEvent.click(lumpSumBtn);
       await waitFor(() => {
-        expect(screen.getByText(/Alokasi Lump-Sum Multi-Vault/i)).toBeInTheDocument();
+        expect(screen.getByText(/Bagi Dana ke Pos \(Lump-Sum\)/i)).toBeInTheDocument();
       }, { timeout: 4000 });
+    });
+
+    it('renders 3-card bento skeleton when isLoading is true', () => {
+      render(
+        <VaultsView
+          vaults={[]}
+          isLoading={true}
+          errorMessage={null}
+          onDismissError={vi.fn()}
+          onToggleLock={vi.fn()}
+          onEditVault={vi.fn()}
+          onDeleteVault={vi.fn()}
+          onOpenCreateVault={vi.fn()}
+        />
+      );
+
+      expect(screen.getByTestId('vaults-loading-skeleton')).toBeInTheDocument();
+      expect(screen.queryByText('Belum ada pos tagihan atau tabungan')).not.toBeInTheDocument();
     });
 
     it('filters vaults by tab: Semua, Tagihan Tetap, Tabungan', () => {
@@ -153,7 +171,7 @@ describe('Dedicated Ledger & Vaults Views', () => {
         />
       );
 
-      const deleteButtons = screen.getAllByRole('button', { name: /Hapus vault/i });
+      const deleteButtons = screen.getAllByRole('button', { name: /Hapus pos/i });
       // First vault is locked: delete button must be disabled
       expect(deleteButtons[0]).toBeDisabled();
       // Second vault is unlocked: delete button must be enabled
@@ -166,7 +184,7 @@ describe('Dedicated Ledger & Vaults Views', () => {
         <VaultsView
           vaults={mockVaults}
           isLoading={false}
-          errorMessage="Gagal menghapus vault dari server."
+          errorMessage="Gagal menghapus pos dari server."
           onDismissError={handleDismiss}
           onToggleLock={vi.fn()}
           onEditVault={vi.fn()}
@@ -175,7 +193,7 @@ describe('Dedicated Ledger & Vaults Views', () => {
         />
       );
 
-      expect(screen.getByText('Gagal menghapus vault dari server.')).toBeInTheDocument();
+      expect(screen.getByText('Gagal menghapus pos dari server.')).toBeInTheDocument();
       const dismissBtn = screen.getByRole('button', { name: /Tutup pesan kesalahan/i });
       fireEvent.click(dismissBtn);
       expect(handleDismiss).toHaveBeenCalledTimes(1);

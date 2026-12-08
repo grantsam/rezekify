@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from decimal import Decimal
 from typing import Any, Dict, Optional
 from uuid import UUID
@@ -27,6 +28,37 @@ from rezekify.services.ledger import LedgerService
 from rezekify.services.runway import RunwayService
 
 
+def strip_markdown_for_plain_text(text: str) -> str:
+    """Strips Markdown markers (**bold**, __bold__, `code`, # headings) for plain-text web chat."""
+    if not text:
+        return text
+    cleaned = re.sub(r"```(?:[a-zA-Z0-9_-]*\n)?([\s\S]*?)```", r"\1", text)
+    cleaned = re.sub(r"`([^`\n]+)`", r"\1", cleaned)
+    cleaned = re.sub(r"\*\*(.+?)\*\*", r"\1", cleaned)
+    cleaned = re.sub(r"__(.+?)__", r"\1", cleaned)
+    cleaned = re.sub(r"^[ \t]*#{1,6}[ \t]+", "", cleaned, flags=re.MULTILINE)
+    return cleaned
+
+
+def _extract_executed_transaction(
+    tool_name: Optional[str], observation: Any
+) -> tuple[Optional[Dict[str, Any]], Any]:
+    """Extracts transaction metadata and UUID from successful ledger mutation observations."""
+    if tool_name not in ("record_transaction", "manage_vault") or not isinstance(observation, dict):
+        return None, None
+    if observation.get("status") != "success":
+        return None, None
+    tx_info = observation.get("transaction")
+    if not isinstance(tx_info, dict):
+        return None, None
+    raw_id = tx_info.get("id")
+    try:
+        tx_id: Any = UUID(str(raw_id)) if raw_id else None
+    except Exception:
+        tx_id = raw_id
+    return tx_info, tx_id
+
+
 class AgentOrchestrator:
     """Coordinates between ReActAgent entity extraction and deterministic Layer 1 financial services.
 
@@ -43,35 +75,78 @@ class AgentOrchestrator:
         self.runway = RunwayService(db)
         self.dispatcher = AgentToolDispatcher(db)
 
+    def _find_active_profile_and_key(
+        self, profiles: object, active_profile_id: Optional[str]
+    ) -> Optional[tuple[Dict[str, Any], Dict[str, Any]]]:
+        """Finds matching active profile and its manually selected active key."""
+        if not isinstance(profiles, list) or not active_profile_id:
+            return None
+        profile = next(
+            (p for p in profiles if isinstance(p, dict) and p.get("id") == active_profile_id),
+            None,
+        )
+        if not profile:
+            return None
+        active_kid = profile.get("active_key_id")
+        active_key = next(
+            (k for k in profile.get("keys", []) if isinstance(k, dict) and k.get("id") == active_kid),
+            None,
+        )
+        return (profile, active_key) if active_key else None
+
+    def _extract_profile_credentials(
+        self, settings_rec: UserSettings
+    ) -> Optional[tuple[str, str, str, str]]:
+        """Resolves (protocol, base_url, model, encrypted_key) for the active profile without key rotation."""
+        try:
+            profiles = json.loads(settings_rec.byok_profiles_json or "")
+        except (json.JSONDecodeError, TypeError):
+            return None
+        found = self._find_active_profile_and_key(profiles, settings_rec.active_profile_id)
+        if not found:
+            return None
+        profile, active_key = found
+        models = profile.get("models") or [""]
+        model = (settings_rec.ai_model or "").strip() or str(models[0]).strip()
+        protocol = profile.get("protocol")
+        base_url = profile.get("base_url")
+        enc_key = active_key.get("encrypted_key")
+        if protocol and base_url and enc_key:
+            return str(protocol), str(base_url), model, str(enc_key)
+        return None
+
     def _resolve_agent_for_user(self, user_id: UUID) -> tuple[Optional[ReActAgent], bool]:
         """Resolves an ephemeral BYOK ReActAgent for a CUSTOM user or falls back to the system agent."""
         settings_rec = (
             self.db.query(UserSettings).filter(UserSettings.user_id == user_id).first()
         )
+        if not settings_rec or not settings_rec.is_custom_ai_enabled or settings_rec.ai_provider != AIProvider.CUSTOM:
+            return self.agent, False
 
-        if (
-            settings_rec
-            and settings_rec.is_custom_ai_enabled
-            and settings_rec.encrypted_api_key
-            and settings_rec.ai_provider == AIProvider.CUSTOM
-            and settings_rec.ai_protocol
-            and settings_rec.ai_base_url
-        ):
-            try:
-                raw_key = decrypt_key(settings_rec.encrypted_api_key)
-                protocol = getattr(settings_rec.ai_protocol, "value", str(settings_rec.ai_protocol))
-                config = BYOKConfig(
-                    protocol=protocol,
-                    base_url=settings_rec.ai_base_url,
-                    model=settings_rec.ai_model,
-                    api_key=raw_key,
-                )
-                agent = ReActAgent(byok=config, is_byok=True)
-                return agent, True
-            except Exception:
-                pass
+        creds: Optional[tuple[str, str, str, str]] = None
+        if settings_rec.byok_profiles_json is not None:
+            creds = self._extract_profile_credentials(settings_rec)
+        elif settings_rec.encrypted_api_key and settings_rec.ai_protocol and settings_rec.ai_base_url:
+            proto = getattr(settings_rec.ai_protocol, "value", str(settings_rec.ai_protocol))
+            creds = (proto, settings_rec.ai_base_url, settings_rec.ai_model, settings_rec.encrypted_api_key)
 
-        return self.agent, False
+        if not creds:
+            return None, True
+        try:
+            raw_key = decrypt_key(creds[3])
+            config = BYOKConfig(protocol=creds[0], base_url=creds[1], model=creds[2], api_key=raw_key)
+            return ReActAgent(byok=config, is_byok=True), True
+        except Exception:
+            return None, True
+
+    def _resolve_effective_agent(self, user_id: Optional[UUID]) -> tuple[Optional[ReActAgent], bool]:
+        """Resolves active agent while blocking Shared Platform fallback when custom AI is active."""
+        if not user_id:
+            return self.agent, False
+        resolved_agent, is_custom = self._resolve_agent_for_user(user_id)
+        if is_custom:
+            return resolved_agent, True
+        return resolved_agent or self.agent, False
 
     def extract_entities(
         self,
@@ -85,11 +160,13 @@ class AgentOrchestrator:
         if lower in ("cek runway", "runway", "saldo", "cek saldo", "status", "cek status", "cek runway hari ini"):
             return {"action": "query_runway"}
 
-        agent_to_use = self.agent
-        if user_id:
-            resolved_agent, _ = self._resolve_agent_for_user(user_id)
-            if resolved_agent:
-                agent_to_use = resolved_agent
+        agent_to_use, is_custom = self._resolve_effective_agent(user_id)
+        if is_custom and not agent_to_use:
+            return {
+                "action": "byok_error",
+                "status_code": 401,
+                "detail": "Konfigurasi profil atau kunci API BYOK aktif tidak valid.",
+            }
 
         if agent_to_use:
             uid = user_id or UUID("00000000-0000-0000-0000-000000000000")
@@ -240,8 +317,8 @@ class AgentOrchestrator:
                 }
 
             reply = (
-                f"✅ **Tercatat:** Rp {amount:,.0f} ({note}) via {account.name}.\n"
-                f"📊 **Sisa Jatah Belanja Hari Ini:** Rp {runway.daily_safe_runway:,.0f} "
+                f"✅ Tercatat: Rp {amount:,.0f} ({note}) via {account.name}.\n"
+                f"📊 Sisa Jatah Belanja Hari Ini: Rp {runway.daily_safe_runway:,.0f} "
                 f"({runway.days_remaining} hari menuju siklus baru)."
             )
             return {
@@ -303,7 +380,7 @@ class AgentOrchestrator:
                 }
 
             reply = (
-                f"💰 **Pemasukan Berhasil Dicatat:** Rp {amount:,.0f} ({note}) ke {account.name}.\n"
+                f"💰 Pemasukan Berhasil Dicatat: Rp {amount:,.0f} ({note}) ke {account.name}.\n"
                 f"📈 Jatah aman belanja harian Anda meningkat menjadi Rp {runway.daily_safe_runway:,.0f}/hari."
             )
             return {
@@ -360,7 +437,7 @@ class AgentOrchestrator:
                     "telemetry": self._safe_get_telemetry(user_id),
                 }
 
-            reply = f"🔁 **Transfer Berhasil:** Rp {amount:,.0f} dari {from_acc.name} ke {to_acc.name}."
+            reply = f"🔁 Transfer Berhasil: Rp {amount:,.0f} dari {from_acc.name} ke {to_acc.name}."
             return {
                 "reply": reply,
                 "transaction_id": tx.id,
@@ -389,14 +466,14 @@ class AgentOrchestrator:
 
             if runway:
                 reply = (
-                    f"📈 **Status Keuangan Rezekify:**\n"
+                    f"📈 Status Keuangan Rezekify:\n"
                     f"• Saldo Bebas Operasional: Rp {runway.operational_free_cash:,.0f}\n"
                     f"• Jatah Aman Belanja Hari Ini: Rp {runway.daily_safe_runway:,.0f}/hari\n"
                     f"• Sisa Hari Siklus: {runway.days_remaining} hari\n"
-                    f"• Status: **{runway.health_status}**"
+                    f"• Status: {runway.health_status}"
                 )
                 if runway.upcoming_bills:
-                    reply += "\n\n⚠️ **Tagihan Mendatang (H-7):**"
+                    reply += "\n\n⚠️ Tagihan Mendatang (H-7):"
                     for b in runway.upcoming_bills:
                         reply += f"\n• {b.name}: Rp {b.target_amount:,.0f} (sisa {b.days_until_due} hari)"
                 telemetry = {
@@ -443,13 +520,16 @@ class AgentOrchestrator:
         ponytail: max_turns hardcoded to 3 ceiling; increase if multi-goal agent workflows require 5 hops.
         """
         traces = []
-        agent_to_use, _ = self._resolve_agent_for_user(user_id)
-        if not agent_to_use:
-            agent_to_use = self.agent
+        agent_to_use, is_custom = self._resolve_effective_agent(user_id)
 
         if not agent_to_use:
+            reply = (
+                "Konfigurasi profil atau kunci API AI kustom Anda tidak valid. Silakan periksa di menu Pengaturan."
+                if is_custom
+                else "Layanan AI belum terkonfigurasi."
+            )
             return {
-                "reply": "Layanan AI belum terkonfigurasi.",
+                "reply": reply,
                 "transaction_id": None,
                 "transaction": None,
                 "telemetry": self._safe_get_telemetry(user_id),
@@ -540,15 +620,10 @@ class AgentOrchestrator:
                 "observation": observation,
             })
 
-            if turn.tool_name == "record_transaction" and observation.get("status") == "success":
-                tx_info = observation.get("transaction")
-                if tx_info:
-                    executed_tx_meta = tx_info
-                    raw_id = tx_info.get("id")
-                    try:
-                        executed_tx_id = UUID(str(raw_id)) if raw_id else None
-                    except Exception:
-                        executed_tx_id = raw_id
+            tx_meta, tx_id = _extract_executed_transaction(turn.tool_name, observation)
+            if tx_meta is not None:
+                executed_tx_meta = tx_meta
+                executed_tx_id = tx_id
 
             obs_str = json.dumps(observation, default=str)
             last_observation_summary = obs_str
@@ -585,13 +660,16 @@ class AgentOrchestrator:
     ) -> Dict[str, Any]:
         """Closed-loop ReAct execution asynchronously: Prompt -> LLM -> Tool -> Observation -> LLM -> Final Answer."""
         traces = []
-        agent_to_use, _ = self._resolve_agent_for_user(user_id)
-        if not agent_to_use:
-            agent_to_use = self.agent
+        agent_to_use, is_custom = self._resolve_effective_agent(user_id)
 
         if not agent_to_use:
+            reply = (
+                "Konfigurasi profil atau kunci API AI kustom Anda tidak valid. Silakan periksa di menu Pengaturan."
+                if is_custom
+                else "Layanan AI belum terkonfigurasi."
+            )
             return {
-                "reply": "Layanan AI belum terkonfigurasi.",
+                "reply": reply,
                 "transaction_id": None,
                 "transaction": None,
                 "telemetry": self._safe_get_telemetry(user_id),
@@ -679,15 +757,10 @@ class AgentOrchestrator:
                 "observation": observation,
             })
 
-            if turn.tool_name == "record_transaction" and observation.get("status") == "success":
-                tx_info = observation.get("transaction")
-                if tx_info:
-                    executed_tx_meta = tx_info
-                    raw_id = tx_info.get("id")
-                    try:
-                        executed_tx_id = UUID(str(raw_id)) if raw_id else None
-                    except Exception:
-                        executed_tx_id = raw_id
+            tx_meta, tx_id = _extract_executed_transaction(turn.tool_name, observation)
+            if tx_meta is not None:
+                executed_tx_meta = tx_meta
+                executed_tx_id = tx_id
 
             obs_str = json.dumps(observation, default=str)
             last_observation_summary = obs_str
@@ -715,6 +788,91 @@ class AgentOrchestrator:
             "thought": turn.thought if turn else None,
         }
 
+    _FAST_RUNWAY_COMMANDS = (
+        "cek runway",
+        "runway",
+        "saldo",
+        "cek saldo",
+        "status",
+        "cek status",
+        "cek runway hari ini",
+        "/runway",
+        "/saldo",
+        "/status",
+    )
+
+    def _is_extract_entities_mocked(self) -> bool:
+        """Detects whether extract_entities was overridden or mocked on this instance."""
+        return (
+            getattr(self.extract_entities, "__func__", self.extract_entities)
+            is not _ORIGINAL_EXTRACT_ENTITIES
+            or "extract_entities" in self.__dict__
+            or hasattr(self.extract_entities, "mock_calls")
+        )
+
+    def _call_extract_entities_compat(
+        self,
+        text: str,
+        image_bytes: Optional[bytes],
+        user_id: UUID,
+        mime_type: Optional[str],
+    ) -> Dict[str, Any]:
+        """Invokes extract_entities while staying compatible with 3-arg legacy mocks."""
+        try:
+            return self.extract_entities(
+                text=text, image_bytes=image_bytes, user_id=user_id, mime_type=mime_type
+            )
+        except TypeError:
+            return self.extract_entities(
+                text=text, image_bytes=image_bytes, user_id=user_id
+            )
+
+    @staticmethod
+    def _build_message_meta(res: Any, is_autonomous: bool) -> Dict[str, Any]:
+        """Normalizes orchestrator execution result into structured metadata output."""
+        if not isinstance(res, dict):
+            return {
+                "reply": "" if res is None else str(res),
+                "transaction_id": None,
+                "transaction": None,
+                "telemetry": None,
+                "is_autonomous": is_autonomous,
+            }
+        raw_reply = res.get("reply", "")
+        reply = raw_reply if isinstance(raw_reply, str) else ("" if raw_reply is None else str(raw_reply))
+        return {
+            "reply": reply,
+            "transaction_id": res.get("transaction_id"),
+            "transaction": res.get("transaction"),
+            "telemetry": res.get("telemetry"),
+            "is_autonomous": is_autonomous,
+        }
+
+    def handle_message_with_meta(
+        self,
+        user_id: UUID,
+        text: str,
+        image_bytes: Optional[bytes] = None,
+        mime_type: Optional[str] = "image/jpeg",
+    ) -> Dict[str, Any]:
+        """Processes natural language or receipt input and returns reply with transaction/telemetry metadata."""
+        if image_bytes is not None:
+            entities = self._call_extract_entities_compat(text, image_bytes, user_id, mime_type)
+            return self._build_message_meta(self._execute_action(user_id, entities, text), False)
+
+        if text.lower().strip() in self._FAST_RUNWAY_COMMANDS:
+            return self._build_message_meta(
+                self._execute_action(user_id, {"action": "query_runway"}, text), False
+            )
+
+        if self._is_extract_entities_mocked():
+            entities = self._call_extract_entities_compat(text, image_bytes, user_id, mime_type)
+            return self._build_message_meta(self._execute_action(user_id, entities, text), False)
+
+        return self._build_message_meta(
+            self.run_autonomous_loop(user_id=user_id, prompt=text), True
+        )
+
     def handle_message(
         self,
         user_id: UUID,
@@ -723,45 +881,10 @@ class AgentOrchestrator:
         mime_type: Optional[str] = "image/jpeg",
     ) -> str:
         """Processes natural language input or receipts, executes ledger mutations, and returns telemetry response."""
-        # Fast path 1: Receipt image OCR
-        if image_bytes is not None:
-            try:
-                entities = self.extract_entities(
-                    text=text, image_bytes=image_bytes, user_id=user_id, mime_type=mime_type
-                )
-            except TypeError:
-                entities = self.extract_entities(
-                    text=text, image_bytes=image_bytes, user_id=user_id
-                )
-            res = self._execute_action(user_id, entities, text)
-            return res.get("reply", "") if isinstance(res, dict) else res
-
-        # Fast path 2: Direct runway commands
-        lower = text.lower().strip()
-        if lower in ("cek runway", "runway", "saldo", "cek saldo", "status", "cek status", "cek runway hari ini", "/runway", "/saldo", "/status"):
-            res = self._execute_action(user_id, {"action": "query_runway"}, text)
-            return res.get("reply", "") if isinstance(res, dict) else res
-
-        # Compatibility path: If extract_entities was overridden/mocked in tests
-        is_mocked = (
-            getattr(self.extract_entities, "__func__", self.extract_entities) is not _ORIGINAL_EXTRACT_ENTITIES
-            or "extract_entities" in self.__dict__
-            or hasattr(self.extract_entities, "mock_calls")
+        res = self.handle_message_with_meta(
+            user_id=user_id, text=text, image_bytes=image_bytes, mime_type=mime_type
         )
-        if is_mocked:
-            try:
-                entities = self.extract_entities(
-                    text=text, image_bytes=image_bytes, user_id=user_id, mime_type=mime_type
-                )
-            except TypeError:
-                entities = self.extract_entities(
-                    text=text, image_bytes=image_bytes, user_id=user_id
-                )
-            res = self._execute_action(user_id, entities, text)
-            return res.get("reply", "") if isinstance(res, dict) else res
-
-        res = self.run_autonomous_loop(user_id=user_id, prompt=text)
-        return res.get("reply", "") if isinstance(res, dict) else str(res)
+        return res.get("reply", "")
 
     def handle_voice(
         self,
@@ -791,16 +914,17 @@ class AgentOrchestrator:
                 "telemetry": None,
             }
 
-        active_agent = self.agent
-        if user_id:
-            resolved_agent, _ = self._resolve_agent_for_user(user_id)
-            if resolved_agent:
-                active_agent = resolved_agent
+        active_agent, is_custom = self._resolve_effective_agent(user_id)
 
         if not active_agent:
+            reply = (
+                "❌ Konfigurasi profil atau kunci API AI kustom Anda tidak valid. Silakan periksa di menu Pengaturan."
+                if is_custom
+                else "❌ Layanan AI belum terkonfigurasi."
+            )
             return {
                 "transcription": "",
-                "reply": "❌ Layanan AI belum terkonfigurasi.",
+                "reply": reply,
                 "success": False,
                 "transaction_id": None,
                 "transaction": None,
@@ -845,7 +969,7 @@ class AgentOrchestrator:
         return {
             "transcription": transcription,
             "reply": reply,
-            "success": action != "unknown",
+            "success": action not in ("unknown", "byok_error"),
             "parsed_data": parsed_result,
             "transaction_id": tx_id,
             "transaction": tx,
@@ -864,11 +988,13 @@ class AgentOrchestrator:
         if lower in ("cek runway", "runway", "saldo", "cek saldo", "status", "cek status", "cek runway hari ini"):
             return {"action": "query_runway"}
 
-        agent_to_use = self.agent
-        if user_id:
-            resolved_agent, _ = self._resolve_agent_for_user(user_id)
-            if resolved_agent:
-                agent_to_use = resolved_agent
+        agent_to_use, is_custom = self._resolve_effective_agent(user_id)
+        if is_custom and not agent_to_use:
+            return {
+                "action": "byok_error",
+                "status_code": 401,
+                "detail": "Konfigurasi profil atau kunci API BYOK aktif tidak valid.",
+            }
 
         if agent_to_use:
             uid = user_id or UUID("00000000-0000-0000-0000-000000000000")
@@ -942,16 +1068,17 @@ class AgentOrchestrator:
                 "telemetry": None,
             }
 
-        active_agent = self.agent
-        if user_id:
-            resolved_agent, _ = self._resolve_agent_for_user(user_id)
-            if resolved_agent:
-                active_agent = resolved_agent
+        active_agent, is_custom = self._resolve_effective_agent(user_id)
 
         if not active_agent:
+            reply = (
+                "❌ Konfigurasi profil atau kunci API AI kustom Anda tidak valid. Silakan periksa di menu Pengaturan."
+                if is_custom
+                else "❌ Layanan AI belum terkonfigurasi."
+            )
             return {
                 "transcription": "",
-                "reply": "❌ Layanan AI belum terkonfigurasi.",
+                "reply": reply,
                 "success": False,
                 "transaction_id": None,
                 "transaction": None,
@@ -996,7 +1123,7 @@ class AgentOrchestrator:
         return {
             "transcription": transcription,
             "reply": reply,
-            "success": action != "unknown",
+            "success": action not in ("unknown", "byok_error"),
             "parsed_data": parsed_result,
             "transaction_id": tx_id,
             "transaction": tx,

@@ -2,12 +2,24 @@ import React, { useState } from 'react';
 import { Sidebar } from './Sidebar';
 import { BottomDock } from './BottomDock';
 import { NotificationBell } from './NotificationBell';
+import { RefreshStatus } from './RefreshStatus';
+import { LogOut, User as UserIcon } from 'lucide-react';
 import { Account, UpcomingBill, User } from '../types/api';
+
+export type DashboardView = 'overview' | 'ledger' | 'vaults' | 'chat' | 'settings';
+
+const VIEW_LABELS: Record<DashboardView, string> = {
+  overview: 'Ringkasan',
+  ledger: 'Buku Besar',
+  vaults: 'Tagihan & Tabungan',
+  chat: 'Asisten AI',
+  settings: 'Pengaturan',
+};
 
 export interface AppLayoutProps {
   children: React.ReactNode;
-  activeView: 'overview' | 'ledger' | 'vaults' | 'chat' | 'settings';
-  onViewChange: (view: 'overview' | 'ledger' | 'vaults' | 'chat' | 'settings') => void;
+  activeView: DashboardView;
+  onViewChange: (view: DashboardView) => void;
   accounts: Account[];
   transactionCount?: number;
   upcomingBills?: UpcomingBill[];
@@ -19,6 +31,9 @@ export interface AppLayoutProps {
   isDarkMode?: boolean;
   onToggleTheme?: () => void;
   onOpenProfile?: () => void;
+  lastUpdatedAt?: number | null;
+  isRefreshingData?: boolean;
+  onRefreshData?: () => void;
 }
 
 export const AppLayout: React.FC<AppLayoutProps> = ({
@@ -36,6 +51,9 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   isDarkMode,
   onToggleTheme,
   onOpenProfile,
+  lastUpdatedAt = null,
+  isRefreshingData = false,
+  onRefreshData,
 }) => {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const upcomingBillsCount = upcomingBills.length;
@@ -62,7 +80,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 
       {/* Main Content Area */}
       <div
-        className={`flex-1 flex flex-col min-w-0 min-h-screen pb-20 md:pb-6 relative z-10 transition-all duration-300 ${
+        className={`flex-1 flex flex-col min-w-0 min-h-screen pb-20 md:pb-6 relative z-10 transition-[padding] duration-200 ease-out ${
           isCollapsed ? 'md:pl-20' : 'md:pl-64'
         }`}
       >
@@ -77,10 +95,39 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           </div>
 
           <div className="hidden md:block">
-            <span className="text-xs text-slate-500 dark:text-zinc-400 font-bold capitalize">{activeView}</span>
+            <span className="text-xs text-slate-500 dark:text-zinc-400 font-bold">
+              {VIEW_LABELS[activeView]}
+            </span>
           </div>
 
           <div className="flex items-center gap-3 ml-auto">
+            {onOpenProfile && (
+              <button
+                type="button"
+                onClick={onOpenProfile}
+                aria-label={`Akun ${user?.full_name || 'Pengguna'}`}
+                title="Buka Profil Pengguna"
+                className="md:hidden inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-slate-200/80 dark:border-zinc-800/80 bg-slate-100/80 dark:bg-zinc-900/60 text-slate-700 dark:text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/80"
+              >
+                <UserIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onLogout}
+              aria-label="Keluar"
+              title="Keluar"
+              className="md:hidden inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-slate-200/80 dark:border-zinc-800/80 text-slate-600 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/80"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+            </button>
+            {onRefreshData && (
+              <RefreshStatus
+                lastUpdatedAt={lastUpdatedAt}
+                isRefreshing={isRefreshingData}
+                onRefresh={onRefreshData}
+              />
+            )}
             <NotificationBell
               upcomingBills={upcomingBills}
               onViewChange={onViewChange}

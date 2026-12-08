@@ -5,6 +5,7 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -28,7 +29,13 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: "pip"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.10"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
 
       - name: Install System Dependencies
         run: |
@@ -36,21 +43,19 @@ jobs:
           sudo apt-get install -y libpq-dev
 
       - name: Install Python Dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+        run: uv sync --locked --extra dev --python 3.12
 
       - name: Run Ruff Lint Check
-        run: ruff check .
+        run: uv run --no-sync ruff check .
 
       - name: Run Mypy Type Check
-        run: mypy rezekify
+        run: uv run --no-sync mypy rezekify
 
       - name: Run Database Migration Bootstrap
-        run: python -m rezekify.db.init_db
+        run: uv run --no-sync python -m rezekify.db.init_db
 
       - name: Run Pytest Test Suite
-        run: pytest -v
+        run: uv run --no-sync pytest -v
 
   frontend-ci:
     name: Frontend Quality Gates & Build
@@ -81,3 +86,49 @@ jobs:
 
       - name: Build Frontend Production Bundle
         run: npm run build
+
+  docker-ci:
+    name: Docker, Compose & Caddy Validation
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Validate Shell Entrypoint & Backup Scripts
+        run: bash -n docker/backend/docker-entrypoint.sh docker/postgres/backup.sh
+
+      - name: Validate Docker Compose Manifests
+        run: |
+          docker compose --env-file .env.docker.example config -q
+          docker compose --env-file .env.docker.example -f docker-compose.yml -f docker-compose.local.yml config -q
+          docker compose --env-file .env.docker.example -f docker-compose.yml -f docker-compose.prod.yml config -q
+
+      - name: Validate Caddy Production Config
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}/docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -e APP_DOMAIN=finance.example.com \
+            caddy:2.9-alpine \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: Build Backend Docker Image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile.backend
+          push: false
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build Frontend Docker Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          push: false
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend

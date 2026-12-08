@@ -13,6 +13,8 @@ vi.mock('../services/apiClient', async () => {
     submitChatReceipt: vi.fn(),
     submitChatVoice: vi.fn(),
     deleteTransaction: vi.fn(),
+    getSettings: vi.fn(),
+    switchActiveAIModel: vi.fn(),
   };
 });
 
@@ -149,8 +151,11 @@ describe('AIChatView Component', () => {
       expect(screen.getByText('Nasi Padang')).toBeInTheDocument();
     });
 
-    const cancelBtn = screen.getByRole('button', { name: /batalkan transaksi/i });
+    const cancelBtn = screen.getByRole('button', { name: /^batalkan transaksi$/i });
     fireEvent.click(cancelBtn);
+
+    const confirmBtn = screen.getByRole('button', { name: /ya, batalkan/i });
+    fireEvent.click(confirmBtn);
 
     await waitFor(() => {
       expect(apiClient.deleteTransaction).toHaveBeenCalledWith('tx-to-cancel-1');
@@ -220,5 +225,265 @@ describe('AIChatView Component', () => {
 
     const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i) as HTMLTextAreaElement;
     expect(textarea.value).toBe('Berapa saldo bebas saya hari ini?');
+  });
+
+  it('renders back to overview button and triggers onNavigateToOverview', async () => {
+    vi.mocked(apiClient.getChatMessages).mockResolvedValue([]);
+    const handleNavigate = vi.fn();
+
+    const { container } = render(
+      <AIChatView
+        onNavigateToLedger={vi.fn()}
+        onNavigateToOverview={handleNavigate}
+        onDataMutated={vi.fn()}
+      />
+    );
+
+    const backBtn = screen.getByRole('button', { name: /kembali ke ringkasan/i });
+    expect(backBtn).toBeInTheDocument();
+    fireEvent.click(backBtn);
+    expect(handleNavigate).toHaveBeenCalledTimes(1);
+
+    // Verify glass cockpit container styling
+    const rootDiv = container.firstChild as HTMLElement;
+    expect(rootDiv).toHaveClass('rounded-[28px]');
+    expect(rootDiv).toHaveClass('h-[calc(100vh-10rem)]');
+  });
+
+  it('loads available AI models and switches active model in-chat via HeroUI dropdown', async () => {
+    const initialModels = [
+      {
+        source: 'SYSTEM' as const,
+        profile_id: null,
+        profile_name: 'Shared Platform',
+        model: 'gemini-2.5-flash',
+        label: 'Shared Platform (Gemini 2.5 Flash)',
+      },
+      {
+        source: 'CUSTOM' as const,
+        profile_id: 'prof-1',
+        profile_name: 'OpenAI Personal',
+        model: 'gpt-4o-mini',
+        label: 'OpenAI Personal · gpt-4o-mini',
+      },
+      {
+        source: 'CUSTOM' as const,
+        profile_id: 'prof-2',
+        profile_name: 'Anthropic',
+        model: 'claude-3-7-sonnet-20250219',
+        label: 'Anthropic · claude-3-7-sonnet-20250219',
+      },
+    ];
+
+    vi.mocked(apiClient.getChatMessages).mockResolvedValue([]);
+    vi.mocked(apiClient.getSettings).mockResolvedValue({
+      telegram: { is_connected: false, telegram_chat_id: null, bot_username: 'RezekifyBot' },
+      ai: {
+        is_custom_ai_enabled: false,
+        provider: 'SYSTEM',
+        protocol: null,
+        base_url: null,
+        model: 'gemini-2.5-flash',
+        has_api_key: false,
+        key_hint: null,
+        active_profile_id: null,
+        profiles: [],
+        available_models: initialModels,
+      },
+    });
+    vi.mocked(apiClient.switchActiveAIModel).mockResolvedValue({
+      is_custom_ai_enabled: true,
+      provider: 'CUSTOM',
+      protocol: 'OPENAI',
+      base_url: 'https://api.openai.com/v1',
+      model: 'gpt-4o-mini',
+      has_api_key: true,
+      key_hint: '...1234',
+      active_profile_id: 'prof-1',
+      profiles: [],
+      available_models: initialModels,
+    });
+
+    const onModelChanged = vi.fn();
+    render(
+      <AIChatView
+        onNavigateToLedger={vi.fn()}
+        onDataMutated={vi.fn()}
+        onModelChanged={onModelChanged}
+      />
+    );
+
+    const selectorBtn = await screen.findByRole('button', { name: /Pilih model AI/i });
+    expect(selectorBtn).toHaveTextContent('Shared Platform (Gemini 2.5 Flash)');
+    expect(screen.getByTestId('active-model-badge')).toHaveTextContent('Shared Platform (Gemini 2.5 Flash)');
+
+    fireEvent.click(selectorBtn);
+
+    const openAiItem = await screen.findByRole('menuitemradio', { name: /OpenAI Personal · gpt-4o-mini/i });
+    fireEvent.click(openAiItem);
+
+    await waitFor(() => {
+      expect(apiClient.switchActiveAIModel).toHaveBeenCalledWith({
+        provider: 'CUSTOM',
+        profile_id: 'prof-1',
+        model: 'gpt-4o-mini',
+      });
+      expect(onModelChanged).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: /Pilih model AI/i })).toHaveTextContent(
+        'OpenAI Personal · gpt-4o-mini'
+      );
+      expect(screen.getByTestId('active-model-badge')).toHaveTextContent(
+        'OpenAI Personal · gpt-4o-mini'
+      );
+    });
+  });
+
+  it('refreshes available models when settingsVersion increments and falls back when getSettings rejects', async () => {
+    vi.mocked(apiClient.getChatMessages).mockResolvedValue([]);
+    vi.mocked(apiClient.getSettings).mockRejectedValueOnce(new Error('Network down'));
+
+    const { rerender } = render(
+      <AIChatView onNavigateToLedger={vi.fn()} onDataMutated={vi.fn()} settingsVersion={0} />
+    );
+
+    const selectorBtn = await screen.findByRole('button', { name: /Pilih model AI/i });
+    expect(selectorBtn).toHaveTextContent('Shared Platform (Gemini 2.5 Flash)');
+    expect(screen.getByTestId('active-model-badge')).toHaveTextContent('Shared Platform (Gemini 2.5 Flash)');
+
+    vi.mocked(apiClient.getSettings).mockResolvedValueOnce({
+      telegram: { is_connected: false, telegram_chat_id: null, bot_username: 'RezekifyBot' },
+      ai: {
+        is_custom_ai_enabled: true,
+        provider: 'CUSTOM',
+        protocol: 'ANTHROPIC',
+        base_url: 'https://api.anthropic.com',
+        model: 'claude-3-7-sonnet-20250219',
+        has_api_key: true,
+        key_hint: '...4321',
+        active_profile_id: 'prof-2',
+        profiles: [],
+        available_models: [
+          {
+            source: 'SYSTEM',
+            profile_id: null,
+            profile_name: 'Shared Platform',
+            model: 'gemini-2.5-flash',
+            label: 'Shared Platform (Gemini 2.5 Flash)',
+          },
+          {
+            source: 'CUSTOM',
+            profile_id: 'prof-2',
+            profile_name: 'Anthropic',
+            model: 'claude-3-7-sonnet-20250219',
+            label: 'Anthropic · claude-3-7-sonnet-20250219',
+          },
+        ],
+      },
+    });
+
+    rerender(
+      <AIChatView onNavigateToLedger={vi.fn()} onDataMutated={vi.fn()} settingsVersion={1} />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Pilih model AI/i })).toHaveTextContent(
+        'Anthropic · claude-3-7-sonnet-20250219'
+      );
+      expect(screen.getByTestId('active-model-badge')).toHaveTextContent(
+        'Anthropic · claude-3-7-sonnet-20250219'
+      );
+    });
+  });
+
+  it('keeps typed draft intact and shows feedback if switchActiveAIModel fails', async () => {
+    const initialModels = [
+      {
+        source: 'SYSTEM' as const,
+        profile_id: null,
+        profile_name: 'Shared Platform',
+        model: 'gemini-2.5-flash',
+        label: 'Shared Platform (Gemini 2.5 Flash)',
+      },
+      {
+        source: 'CUSTOM' as const,
+        profile_id: 'prof-1',
+        profile_name: 'OpenAI Personal',
+        model: 'gpt-4o-mini',
+        label: 'OpenAI Personal · gpt-4o-mini',
+      },
+    ];
+
+    vi.mocked(apiClient.getChatMessages).mockResolvedValue([]);
+    vi.mocked(apiClient.getSettings).mockResolvedValue({
+      telegram: { is_connected: false, telegram_chat_id: null, bot_username: 'RezekifyBot' },
+      ai: {
+        is_custom_ai_enabled: false,
+        provider: 'SYSTEM',
+        protocol: null,
+        base_url: null,
+        model: 'gemini-2.5-flash',
+        has_api_key: false,
+        key_hint: null,
+        active_profile_id: null,
+        profiles: [],
+        available_models: initialModels,
+      },
+    });
+    vi.mocked(apiClient.switchActiveAIModel).mockRejectedValue(new Error('Gagal mengganti model'));
+
+    render(<AIChatView onNavigateToLedger={vi.fn()} onDataMutated={vi.fn()} />);
+
+    const selectorBtn = await screen.findByRole('button', { name: /Pilih model AI/i });
+    const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: 'kopi 25rb' } });
+    expect(textarea.value).toBe('kopi 25rb');
+
+    fireEvent.click(selectorBtn);
+    const openAiItem = await screen.findByRole('menuitemradio', { name: /OpenAI Personal · gpt-4o-mini/i });
+    fireEvent.click(openAiItem);
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Gagal mengganti model');
+    });
+    expect(textarea.value).toBe('kopi 25rb');
+  });
+
+  it('renders historical trace toggle without animate-pulse and uses animate-fade-in when opened', async () => {
+    vi.mocked(apiClient.getChatMessages).mockResolvedValue([
+      {
+        id: 'msg-trace-1',
+        role: 'assistant',
+        content: 'Saldo BCA Anda Rp 500.000',
+        created_at: new Date().toISOString(),
+        metadata: {
+          thought: 'Cek saldo rekening BCA terlebih dahulu',
+          traces: [
+            {
+              hop: 1,
+              tool_name: 'get_accounts',
+              tool_args: { filter: 'BCA' },
+              observation: 'BCA: 500000',
+            },
+          ],
+        },
+      },
+    ]);
+
+    const { container } = render(<AIChatView onNavigateToLedger={vi.fn()} onDataMutated={vi.fn()} />);
+
+    const traceToggle = await screen.findByRole('button', { name: /Proses Berpikir & Aktivitas/i });
+    const sparklesIcon = traceToggle.querySelector('svg');
+    expect(sparklesIcon).not.toBeNull();
+    expect(sparklesIcon).not.toHaveClass('animate-pulse');
+
+    fireEvent.click(traceToggle);
+
+    const thoughtHeading = await screen.findByText(/Penalaran Asisten/i);
+    const tracePanel = thoughtHeading.closest('div')?.parentElement;
+    expect(tracePanel).not.toBeNull();
+    expect(tracePanel).toHaveClass('animate-fade-in');
+    expect(tracePanel).not.toHaveClass('animate-in');
+    expect(tracePanel).not.toHaveClass('fade-in');
+    expect(container.querySelector('.animate-in')).toBeNull();
   });
 });

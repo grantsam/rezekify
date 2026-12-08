@@ -46,13 +46,13 @@ describe('NotificationBell Component & Popover', () => {
     expect(screen.getByText(/Rp 850\.000/)).toBeInTheDocument();
   });
 
-  it('triggers onViewChange("vaults") when clicking "Buka Komitmen & Vaults" shortcut', () => {
+  it('triggers onViewChange("vaults") when clicking "Buka Tagihan & Tabungan" shortcut', () => {
     const handleViewChange = vi.fn();
     render(<NotificationBell upcomingBills={sampleBills} onViewChange={handleViewChange} />);
 
     fireEvent.click(screen.getByRole('button', { name: /Notifikasi Tagihan/i }));
 
-    const shortcutBtn = screen.getByRole('button', { name: /Buka Komitmen & Vaults/i });
+    const shortcutBtn = screen.getByRole('button', { name: /Buka Tagihan & Tabungan/i });
     fireEvent.click(shortcutBtn);
 
     expect(handleViewChange).toHaveBeenCalledWith('vaults');

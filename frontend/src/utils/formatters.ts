@@ -22,3 +22,21 @@ export function formatRupiah(amount: number, options: FormatRupiahOptions = {}):
   }
   return isNegative ? `-${formatted}` : formatted;
 }
+
+/**
+ * Formats a data-freshness timestamp as a short Indonesian relative label,
+ * e.g. "baru saja", "5 mnt lalu", "2 jam lalu".
+ */
+export function formatRelativeUpdatedAt(
+  timestamp: number | null | undefined,
+  now: number = Date.now()
+): string {
+  if (!timestamp) return '';
+  const diffSeconds = Math.max(0, Math.round((now - timestamp) / 1000));
+  if (diffSeconds < 60) return 'baru saja';
+  const minutes = Math.floor(diffSeconds / 60);
+  if (minutes < 60) return `${minutes} mnt lalu`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} jam lalu`;
+  return `${Math.floor(hours / 24)} hr lalu`;
+}

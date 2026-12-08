@@ -84,7 +84,7 @@ export default function AboutSection() {
 
             <div>
               <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-500/30 text-teal-700 dark:text-emerald-400 text-xs font-bold tracking-wide backdrop-blur-md shadow-sm">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
                 Kenapa Rezekify?
               </div>
             </div>
@@ -106,7 +106,7 @@ export default function AboutSection() {
                   <Zap className="w-5 h-5 text-emerald-400" />
                 </div>
                 <div>
-                  <p ref={refAuto} className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">{countAuto}</p>
+                  <p ref={refAuto} className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums">{countAuto}</p>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium leading-tight">Otomatis & Terintegrasi</p>
                 </div>
               </div>
@@ -116,7 +116,7 @@ export default function AboutSection() {
                   <Bot className="w-5 h-5 text-emerald-400" />
                 </div>
                 <div>
-                  <p ref={ref247} className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">{count247}</p>
+                  <p ref={ref247} className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums">{count247}</p>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium leading-tight">Monitoring AI Realtime</p>
                 </div>
               </div>

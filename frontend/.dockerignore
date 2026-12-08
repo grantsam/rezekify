@@ -3,3 +3,9 @@ dist
 .git
 .env
 .env.*
+e2e
+test-results
+playwright-report
+.vitest
+coverage
+*.log

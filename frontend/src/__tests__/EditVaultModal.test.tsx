@@ -46,11 +46,11 @@ describe('EditVaultModal Component', () => {
       <EditVaultModal isOpen={true} onClose={vi.fn()} onSuccess={vi.fn()} vault={sampleVault} />
     );
 
-    expect(screen.getByText(/Edit Komitmen Vault/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Nama Tagihan \/ Komitmen/i)).toHaveValue('Tabungan Liburan');
-    expect(screen.getByLabelText(/Target Biaya/i)).toHaveValue(10000000);
-    expect(screen.getByLabelText(/Alokasi Terkunci/i)).toHaveValue(4000000);
-    expect(screen.getByLabelText(/Tanggal Jatuh Tempo/i)).toHaveValue('2026-11-20');
+    expect(screen.getByText(/Edit Pos/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Nama Pos/i)).toHaveValue('Tabungan Liburan');
+    expect(screen.getByLabelText(/Target \(Rp\)/i)).toHaveValue(10000000);
+    expect(screen.getByLabelText(/Terkumpul/i)).toHaveValue(4000000);
+    expect(screen.getByLabelText(/Tanggal (Jatuh Tempo|Target)/i)).toHaveValue('2026-11-20');
   });
 
   it('validates that target amount must be greater than 0', async () => {
@@ -58,12 +58,12 @@ describe('EditVaultModal Component', () => {
       <EditVaultModal isOpen={true} onClose={vi.fn()} onSuccess={vi.fn()} vault={sampleVault} />
     );
 
-    const targetInput = screen.getByLabelText(/Target Biaya/i);
+    const targetInput = screen.getByLabelText(/Target \(Rp\)/i);
     fireEvent.change(targetInput, { target: { value: '0' } });
 
     fireEvent.click(screen.getByRole('button', { name: /Simpan Perubahan/i }));
 
-    expect(await screen.findByText(/Target biaya harus lebih besar dari 0/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Target harus lebih besar dari 0/i)).toBeInTheDocument();
   });
 
   it('validates that name cannot be empty', async () => {
@@ -71,12 +71,12 @@ describe('EditVaultModal Component', () => {
       <EditVaultModal isOpen={true} onClose={vi.fn()} onSuccess={vi.fn()} vault={sampleVault} />
     );
 
-    const nameInput = screen.getByLabelText(/Nama Tagihan \/ Komitmen/i);
+    const nameInput = screen.getByLabelText(/Nama Pos/i);
     fireEvent.change(nameInput, { target: { value: '   ' } });
 
     fireEvent.click(screen.getByRole('button', { name: /Simpan Perubahan/i }));
 
-    expect(await screen.findByText(/Nama tagihan \/ komitmen wajib diisi/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Nama pos wajib diisi/i)).toBeInTheDocument();
   });
 
   it('validates that locked vault allocated amount cannot be reduced below current allocated amount', async () => {
@@ -84,13 +84,13 @@ describe('EditVaultModal Component', () => {
       <EditVaultModal isOpen={true} onClose={vi.fn()} onSuccess={vi.fn()} vault={sampleLockedVault} />
     );
 
-    const allocatedInput = screen.getByLabelText(/Alokasi Terkunci/i);
+    const allocatedInput = screen.getByLabelText(/Terkumpul/i);
     fireEvent.change(allocatedInput, { target: { value: '2000000' } });
 
     fireEvent.click(screen.getByRole('button', { name: /Simpan Perubahan/i }));
 
     expect(
-      await screen.findByText(/Alokasi dana pada vault terkunci tidak boleh dikurangi/i)
+      await screen.findByText(/Dana pada pos terkunci tidak boleh dikurangi/i)
     ).toBeInTheDocument();
   });
 
@@ -113,13 +113,13 @@ describe('EditVaultModal Component', () => {
       />
     );
 
-    fireEvent.change(screen.getByLabelText(/Nama Tagihan \/ Komitmen/i), {
+    fireEvent.change(screen.getByLabelText(/Nama Pos/i), {
       target: { value: 'Liburan Akhir Tahun' },
     });
-    fireEvent.change(screen.getByLabelText(/Target Biaya/i), {
+    fireEvent.change(screen.getByLabelText(/Target \(Rp\)/i), {
       target: { value: '12000000' },
     });
-    fireEvent.change(screen.getByLabelText(/Alokasi Terkunci/i), {
+    fireEvent.change(screen.getByLabelText(/Terkumpul/i), {
       target: { value: '5000000' },
     });
 

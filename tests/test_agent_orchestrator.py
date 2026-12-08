@@ -1,6 +1,7 @@
 """Tests for AgentOrchestrator translating extracted intents into deterministic ledger transactions."""
 
 from decimal import Decimal
+import json
 from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
@@ -774,6 +775,352 @@ async def test_handle_voice_async_returns_enriched_dict(db_session, sample_user)
     assert result["transaction_id"] is not None
     assert result["transaction"]["account_balance_after"] == Decimal("45000.00")
     assert result["telemetry"] is not None
+
+
+def test_orchestrator_uses_active_key_without_auto_rotation(db_session, sample_user):
+    from rezekify.agent.providers.base import CapabilityUnsupported, RateLimitError
+
+    profiles_payload = [
+        {
+            "id": "prof-openai",
+            "name": "OpenAI Multi",
+            "protocol": "OPENAI",
+            "base_url": "https://api.openai.com/v1",
+            "models": ["gpt-4o-mini"],
+            "active_key_id": "key-2",
+            "keys": [
+                {
+                    "id": "key-1",
+                    "label": "Key 1",
+                    "encrypted_key": encrypt_key("sk-key-one"),
+                    "key_hint": "...-one",
+                },
+                {
+                    "id": "key-2",
+                    "label": "Key 2",
+                    "encrypted_key": encrypt_key("sk-key-two"),
+                    "key_hint": "...-two",
+                },
+            ],
+        }
+    ]
+    settings_rec = UserSettings(
+        user_id=sample_user.id,
+        ai_provider=AIProvider.CUSTOM,
+        ai_protocol=AIProtocol.OPENAI,
+        ai_base_url="https://api.openai.com/v1",
+        ai_model="gpt-4o-mini",
+        encrypted_api_key=encrypt_key("sk-legacy-wrong-key"),
+        key_hint="...-key",
+        is_custom_ai_enabled=True,
+        active_profile_id="prof-openai",
+        byok_profiles_json=json.dumps(profiles_payload),
+    )
+    db_session.add(settings_rec)
+    db_session.commit()
+
+    mock_system_agent = MagicMock()
+    orchestrator = AgentOrchestrator(db=db_session, agent=mock_system_agent)
+
+    resolved, is_custom = orchestrator._resolve_agent_for_user(sample_user.id)
+    assert is_custom is True
+    assert resolved is not None
+    assert resolved.byok.api_key == "sk-key-two"
+
+    used_keys = []
+
+    def _rate_limited(self, *args, **kwargs):
+        used_keys.append(self.config.api_key)
+        raise RateLimitError("429")
+
+    with patch(
+        "rezekify.agent.providers.openai_compatible.OpenAICompatibleAdapter.process_input",
+        _rate_limited,
+    ):
+        res = orchestrator.run_autonomous_loop(sample_user.id, "beli kopi 20rb")
+    assert used_keys == ["sk-key-two"]
+    assert "Rate Limit" in res["reply"]
+    mock_system_agent.process_input.assert_not_called()
+
+    def _unsupported(self, *args, **kwargs):
+        used_keys.append(self.config.api_key)
+        raise CapabilityUnsupported("Model tidak mendukung input gambar.")
+
+    with patch(
+        "rezekify.agent.providers.openai_compatible.OpenAICompatibleAdapter.process_input",
+        _unsupported,
+    ):
+        img_reply = orchestrator.handle_message(sample_user.id, "struk", image_bytes=b"img")
+    assert used_keys == ["sk-key-two", "sk-key-two"]
+    assert "tidak mendukung input gambar" in img_reply
+    mock_system_agent.process_input.assert_not_called()
+
+    # Broken active_key_id must return explicit BYOK error, never fall back to self.agent or legacy key
+    settings_rec.byok_profiles_json = json.dumps(
+        [{**profiles_payload[0], "active_key_id": "deleted-key"}]
+    )
+    db_session.commit()
+    with patch(
+        "rezekify.agent.providers.openai_compatible.OpenAICompatibleAdapter.process_input",
+        side_effect=AssertionError("Must not call adapter with broken active_key_id"),
+    ):
+        broken_res = orchestrator.run_autonomous_loop(sample_user.id, "beli kopi 20rb")
+    assert "kustom" in broken_res["reply"].lower()
+    mock_system_agent.process_input.assert_not_called()
+
+
+def test_handle_message_with_meta_propagates_record_transaction_and_pay_bill(db_session, sample_user):
+    from datetime import date
+    from rezekify.db.models import Category, CategoryType, Vault, VaultType
+
+    acc = Account(
+        user_id=sample_user.id,
+        name="BCA",
+        account_type=AccountType.BANK,
+        current_balance=Decimal("2000000.00"),
+    )
+    cat = Category(
+        user_id=sample_user.id,
+        name="Makanan",
+        category_type=CategoryType.EXPENSE,
+    )
+    bill_vault = Vault(
+        user_id=sample_user.id,
+        name="Listrik PLN",
+        vault_type=VaultType.FIXED_BILL,
+        target_amount=Decimal("400000.00"),
+        allocated_amount=Decimal("400000.00"),
+        target_date=date(2026, 1, 31),
+        is_locked=True,
+    )
+    db_session.add_all([acc, cat, bill_vault])
+    db_session.commit()
+
+    mock_agent = MagicMock()
+    orchestrator = AgentOrchestrator(db=db_session, agent=mock_agent)
+
+    # Case A: autonomous record_transaction
+    mock_agent.process_input.side_effect = [
+        {
+            "raw": json.dumps(
+                {
+                    "thought": "Mencatat makan siang via BCA.",
+                    "tool_call": {
+                        "name": "record_transaction",
+                        "arguments": {
+                            "action": "expense",
+                            "amount": 50000,
+                            "account_name": "BCA",
+                            "category_name": "Makanan",
+                            "description": "Nasi Padang",
+                        },
+                    },
+                }
+            )
+        },
+        {
+            "raw": json.dumps(
+                {
+                    "thought": "Transaksi selesai.",
+                    "final_response": "**Tercatat** pengeluaran Rp 50.000 via BCA.",
+                }
+            )
+        },
+    ]
+    meta_a = orchestrator.handle_message_with_meta(
+        user_id=sample_user.id, text="makan nasi padang 50rb bca"
+    )
+    assert meta_a["is_autonomous"] is True
+    assert meta_a["reply"] == "**Tercatat** pengeluaran Rp 50.000 via BCA."
+    assert meta_a["transaction_id"] is not None
+    assert meta_a["telemetry"] is not None
+    tx_a = meta_a["transaction"]
+    assert isinstance(tx_a, dict)
+    assert str(meta_a["transaction_id"]) == str(tx_a["id"])
+    assert Decimal(str(tx_a["amount"])) == Decimal("50000")
+    assert tx_a["account_name"] == "BCA"
+    assert tx_a["category_name"] == "Makanan"
+    assert tx_a["description"] == "Nasi Padang"
+    assert tx_a["type"] == "EXPENSE"
+    assert Decimal(str(tx_a["account_balance_after"])) == Decimal("1950000.00")
+
+    mock_agent.process_input.side_effect = [
+        {"raw": json.dumps({"thought": "Sapaan.", "final_response": "Halo!"})}
+    ]
+    str_reply = orchestrator.handle_message(user_id=sample_user.id, text="halo")
+    assert str_reply == "Halo!"
+
+    # Case B: autonomous manage_vault(action="pay_bill")
+    mock_agent.process_input.side_effect = [
+        {
+            "raw": json.dumps(
+                {
+                    "thought": "Membayar tagihan Listrik PLN.",
+                    "tool_call": {
+                        "name": "manage_vault",
+                        "arguments": {
+                            "action": "pay_bill",
+                            "vault_name": "Listrik PLN",
+                            "account_name": "BCA",
+                        },
+                    },
+                }
+            )
+        },
+        {
+            "raw": json.dumps(
+                {
+                    "thought": "Pembayaran selesai.",
+                    "final_response": "Tagihan Listrik PLN sebesar Rp 400.000 berhasil dibayar.",
+                }
+            )
+        },
+    ]
+    meta_b = orchestrator.handle_message_with_meta(
+        user_id=sample_user.id, text="bayar tagihan listrik pln pake bca"
+    )
+    assert meta_b["is_autonomous"] is True
+    assert meta_b["transaction_id"] is not None
+    assert meta_b["telemetry"] is not None
+    tx_b = meta_b["transaction"]
+    assert isinstance(tx_b, dict)
+    assert str(meta_b["transaction_id"]) == str(tx_b["id"])
+    assert Decimal(str(tx_b["amount"])) == Decimal("400000.00")
+    assert tx_b["account_name"] == "BCA"
+    assert tx_b["category_name"] == "Tagihan"
+    assert "Listrik PLN" in tx_b["description"]
+    assert tx_b["type"] == "EXPENSE"
+    assert Decimal(str(tx_b["account_balance_after"])) == Decimal("1550000.00")
+
+
+def test_handle_message_with_meta_fast_paths_and_clean_replies(db_session, sample_user):
+    acc_bca = Account(
+        user_id=sample_user.id,
+        name="BCA",
+        account_type=AccountType.BANK,
+        current_balance=Decimal("500000.00"),
+    )
+    acc_gopay = Account(
+        user_id=sample_user.id,
+        name="GoPay",
+        account_type=AccountType.EWALLET,
+        current_balance=Decimal("20000.00"),
+    )
+    db_session.add_all([acc_bca, acc_gopay])
+    db_session.commit()
+
+    # Fast path 2: query_runway
+    orchestrator = AgentOrchestrator(db=db_session)
+    meta_runway = orchestrator.handle_message_with_meta(user_id=sample_user.id, text="cek runway")
+    assert meta_runway["is_autonomous"] is False
+    assert meta_runway["transaction"] is None
+    assert meta_runway["telemetry"] is not None
+    assert "**" not in meta_runway["reply"]
+    assert "Status Keuangan Rezekify:" in meta_runway["reply"]
+
+    # Fast path 1: image_bytes receipt OCR
+    mock_agent = MagicMock()
+    mock_agent.process_input.return_value = {
+        "action": "expense",
+        "amount": 25000,
+        "account_name": "BCA",
+        "category_name": "Makanan",
+        "note": "Kopi",
+    }
+    orch_img = AgentOrchestrator(db=db_session, agent=mock_agent)
+    meta_img = orch_img.handle_message_with_meta(
+        user_id=sample_user.id, text="struk", image_bytes=b"img-bytes"
+    )
+    assert meta_img["is_autonomous"] is False
+    assert meta_img["transaction_id"] is not None
+    assert "**" not in meta_img["reply"]
+    assert "Tercatat:" in meta_img["reply"]
+
+    # Mocked extract_entities compatibility path (income + transfer)
+    orchestrator.extract_entities = MagicMock(
+        return_value={"action": "income", "amount": 100000, "account_name": "BCA", "note": "Bonus"}
+    )
+    meta_inc = orchestrator.handle_message_with_meta(user_id=sample_user.id, text="bonus 100rb")
+    assert meta_inc["is_autonomous"] is False
+    assert meta_inc["transaction"]["type"] == "INCOME"
+    assert "**" not in meta_inc["reply"]
+
+    orchestrator.extract_entities = MagicMock(
+        return_value={
+            "action": "transfer",
+            "amount": 50000,
+            "from_account": "BCA",
+            "to_account": "GoPay",
+        }
+    )
+    meta_trf = orchestrator.handle_message_with_meta(
+        user_id=sample_user.id, text="transfer 50rb bca ke gopay"
+    )
+    assert meta_trf["is_autonomous"] is False
+    assert meta_trf["transaction"]["type"] == "TRANSFER"
+    assert "**" not in meta_trf["reply"]
+
+
+@pytest.mark.asyncio
+async def test_arun_autonomous_loop_propagates_pay_bill_transaction(db_session, sample_user):
+    from datetime import date
+    from rezekify.db.models import Vault, VaultType
+
+    acc = Account(
+        user_id=sample_user.id,
+        name="BCA",
+        account_type=AccountType.BANK,
+        current_balance=Decimal("1000000.00"),
+    )
+    bill_vault = Vault(
+        user_id=sample_user.id,
+        name="Internet",
+        vault_type=VaultType.FIXED_BILL,
+        target_amount=Decimal("300000.00"),
+        allocated_amount=Decimal("300000.00"),
+        target_date=date(2026, 2, 15),
+        is_locked=True,
+    )
+    db_session.add_all([acc, bill_vault])
+    db_session.commit()
+
+    mock_agent = MagicMock()
+    mock_agent.aprocess_input = AsyncMock(
+        side_effect=[
+            {
+                "raw": json.dumps(
+                    {
+                        "thought": "Bayar tagihan internet.",
+                        "tool_call": {
+                            "name": "manage_vault",
+                            "arguments": {
+                                "action": "pay_bill",
+                                "vault_name": "Internet",
+                                "account_name": "BCA",
+                            },
+                        },
+                    }
+                )
+            },
+            {
+                "raw": json.dumps(
+                    {
+                        "thought": "Selesai.",
+                        "final_response": "Tagihan Internet lunas.",
+                    }
+                )
+            },
+        ]
+    )
+    orchestrator = AgentOrchestrator(db=db_session, agent=mock_agent)
+    res = await orchestrator.arun_autonomous_loop(
+        user_id=sample_user.id, prompt="bayar tagihan internet"
+    )
+    assert res["transaction_id"] is not None
+    assert isinstance(res["transaction"], dict)
+    assert Decimal(str(res["transaction"]["amount"])) == Decimal("300000.00")
+    assert Decimal(str(res["transaction"]["account_balance_after"])) == Decimal("700000.00")
+
 
 
 

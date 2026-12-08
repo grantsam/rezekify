@@ -20,6 +20,7 @@ import {
   CreditCard,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { TAUT_EASE } from '../utils/motion';
 import { DashboardSummaryResponse, Vault, Account, Transaction } from '../types/api';
 import { formatRupiah } from '../utils/formatters';
 import { generateSurvivalGuidance, SurvivalGuidance } from '../utils/survivalGuidance';
@@ -43,12 +44,11 @@ const overviewContainerVariants = {
 };
 
 const overviewItemVariants = {
-  hidden: { opacity: 0, y: 16, filter: 'blur(3px)' },
+  hidden: { opacity: 0, y: 12 },
   visible: {
     opacity: 1,
     y: 0,
-    filter: 'blur(0px)',
-    transition: { duration: 0.38, ease: [0.16, 1, 0.3, 1] as const },
+    transition: { duration: 0.18, ease: TAUT_EASE },
   },
 };
 
@@ -58,7 +58,10 @@ export interface OverviewViewProps {
   accounts: Account[];
   transactions?: Transaction[];
   isLoading: boolean;
+  hasLoaded?: boolean;
+  error?: string | null;
   refreshTrigger: number;
+  skipEntranceStagger?: boolean;
   onNavigateToLedger?: () => void;
   onNavigateToVaults: () => void;
   onOpenCreateAccount: () => void;
@@ -78,7 +81,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   accounts,
   transactions,
   isLoading,
+  hasLoaded = summary !== null,
+  error = null,
   refreshTrigger,
+  skipEntranceStagger = false,
   onNavigateToLedger,
   onNavigateToVaults,
   onOpenCreateAccount,
@@ -311,15 +317,45 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     }, { replace: true });
   };
 
+  const errorNotice = error && (
+    <div role="alert" className="p-4 rounded-2xl border bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300 flex flex-wrap items-center justify-between gap-3 text-sm">
+      <div>
+        <p className="font-bold">{hasLoaded ? 'Pembaruan dashboard gagal' : 'Dashboard belum dapat dimuat'}</p>
+        <p>{error}</p>
+        {hasLoaded && <p>Menampilkan data terakhir yang berhasil dimuat.</p>}
+      </div>
+      {onRefreshData && (
+        <Button onPress={() => void onRefreshData()} isDisabled={isLoading} variant="light" className="min-h-[38px] text-rose-700 dark:text-rose-300">
+          Coba lagi
+        </Button>
+      )}
+    </div>
+  );
+
+  if (!hasLoaded || !summary) {
+    return errorNotice || (
+      <div role="status" aria-label="Memuat dashboard" aria-busy="true" data-testid="overview-bento-skeleton" className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
+        {[1, 2, 3].map((i) => (
+          <div key={i} aria-hidden="true" className="bg-white/80 dark:bg-[#141417]/90 border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] p-6 animate-pulse min-h-[260px] space-y-6">
+            <div className="h-3 w-28 bg-slate-200 dark:bg-zinc-800 rounded-md" />
+            <div className="h-8 w-44 bg-slate-200 dark:bg-zinc-800 rounded-xl" />
+            <div className="h-10 w-full bg-slate-200 dark:bg-zinc-800 rounded-2xl" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   return (
     <motion.div
       variants={overviewContainerVariants}
-      initial="hidden"
+      initial={skipEntranceStagger ? false : 'hidden'}
       animate="visible"
       className="space-y-6 text-left pb-8"
     >
+      {errorNotice}
       {/* 1. ONBOARDING BANNER (JIKA REKENING KOSONG) */}
-      {!isLoading && activeAccounts.length === 0 && (
+      {activeAccounts.length === 0 && (
         <motion.div variants={overviewItemVariants}>
           <Card className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5">
             <CardBody className="p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -339,7 +375,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               <Button
                 onPress={onOpenCreateAccount}
                 startContent={<Building2 className="w-4 h-4" />}
-                className="font-extrabold text-xs py-2.5 px-5 min-h-[42px] rounded-2xl shrink-0 bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white shadow-lg shadow-teal-950/25 active:scale-[0.97] transition-all cursor-pointer"
+                className="font-extrabold text-xs py-2.5 px-5 min-h-[42px] rounded-2xl shrink-0 bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white shadow-lg shadow-teal-950/25 active:scale-[0.97] transition-all duration-200 cursor-pointer"
               >
                 + Tambah Rekening Pertama
               </Button>
@@ -388,7 +424,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               return (
                 <div
                   key={acc.id}
-                  className={`flex items-center gap-2 px-3.5 py-1.5 min-h-[36px] rounded-full shadow-xs shrink-0 transition-all ${
+                  className={`flex items-center gap-2 px-3.5 py-1.5 min-h-[38px] rounded-full shadow-xs shrink-0 transition-all duration-200 ${
                     isLiability
                       ? 'bg-rose-500/5 dark:bg-rose-500/10 border border-rose-500/30 dark:border-rose-500/20 text-rose-950 dark:text-rose-100 hover:border-rose-500/50'
                       : 'bg-white/80 dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800 text-slate-800 dark:text-zinc-200 hover:border-emerald-500/40'
@@ -423,7 +459,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           <button
             type="button"
             onClick={onOpenCreateAccount}
-            className="flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-full bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-400 border border-teal-500/30 text-xs font-bold shrink-0 transition-all active:scale-[0.97] cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-full bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-400 border border-teal-500/30 text-xs font-bold shrink-0 transition-all duration-200 active:scale-[0.97] cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Tambah Akun</span>
@@ -434,29 +470,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       {/* 3-CARD BENTO KPI HEADER */}
       {/* ponytail: 3-card bento KPI header; upgrade to customizable widget grid if users require card reordering */}
       <motion.div variants={overviewItemVariants}>
-        {isLoading ? (
-          <div data-testid="overview-bento-skeleton" className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
-            {[1, 2, 3].map((i) => (
-              <Card
-                key={i}
-                className="bg-white/80 dark:bg-[#141417]/90 border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] p-6 shadow-md animate-pulse min-h-[260px] flex flex-col justify-between"
-              >
-                <CardBody className="p-0 flex flex-col justify-between h-full space-y-4">
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between pb-3 border-b border-slate-200/60 dark:border-zinc-800/60">
-                      <div className="h-3 w-28 bg-slate-200 dark:bg-zinc-800 rounded-md" />
-                      <div className="w-2.5 h-2.5 rounded-full bg-slate-200 dark:bg-zinc-800" />
-                    </div>
-                    <div className="h-3 w-32 bg-slate-200 dark:bg-zinc-800 rounded-md" />
-                    <div className="h-8 w-44 bg-slate-200 dark:bg-zinc-800 rounded-xl mt-1" />
-                    <div className="h-2.5 w-3/4 bg-slate-100 dark:bg-zinc-800/60 rounded" />
-                  </div>
-                  <div className="h-10 w-full bg-slate-200 dark:bg-zinc-800 rounded-2xl" />
-                </CardBody>
-              </Card>
-            ))}
-          </div>
-        ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
             {/* Card 1: Jatah Belanja Hari Ini */}
             <Card className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5 p-6 flex flex-col justify-between">
@@ -596,7 +609,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               </CardBody>
             </Card>
           </div>
-        )}
       </motion.div>
 
       {/* IN-PLACE WHAT-IF SIMULATION DRAWER */}
@@ -917,7 +929,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         <div className="lg:col-span-5 w-full min-h-[380px] h-full flex flex-col">
           <RecentTransactionsCard
             transactions={transactions ?? []}
-            isLoading={isLoading}
+            isLoading={isLoading && !hasLoaded}
             onViewAll={onNavigateToLedger}
             onOpenTransaction={onOpenTransaction}
           />
@@ -930,7 +942,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         <div className="w-full min-h-[340px] h-full flex flex-col">
           <UpcomingBillsCard
             bills={summary?.upcoming_bills}
-            isLoading={isLoading}
+            isLoading={isLoading && !hasLoaded}
             vaults={vaults}
             onDepositVault={onDepositVault}
             onPayBillVault={onPayBillVault}
@@ -953,14 +965,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     onPress={onNavigateToVaults}
                     aria-label="Lihat Semua Vault"
                     endContent={<ArrowRight className="w-3.5 h-3.5" />}
-                    className="text-xs font-bold text-slate-500 dark:text-zinc-400 hover:text-teal-500 bg-transparent p-1 min-h-[32px] rounded-xl active:scale-[0.97] transition-all cursor-pointer"
+                    className="text-xs font-bold text-slate-500 dark:text-zinc-400 hover:text-teal-500 bg-transparent p-1 min-h-[38px] rounded-xl active:scale-[0.97] transition-all duration-200 cursor-pointer"
                   >
                     Lihat Semua Vault
                   </Button>
                 </div>
               </div>
 
-              {isLoading ? (
+              {isLoading && !hasLoaded ? (
                 <div data-testid="priority-vaults-skeleton" className="space-y-3 my-auto py-2 animate-pulse">
                   {[1, 2, 3].map((i) => (
                     <div

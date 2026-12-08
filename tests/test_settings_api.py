@@ -2,7 +2,8 @@
 
 from datetime import datetime, timezone
 from decimal import Decimal
-from unittest.mock import MagicMock, patch
+import json
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import create_engine
@@ -420,4 +421,324 @@ def test_put_user_profile_validation_rejections(api_test_client):
         json={"safe_runway_threshold": -1000.00},
     )
     assert res_bad_threshold.status_code in (400, 422)
+
+
+def test_put_multi_profile_byok_saves_sanitizes_and_preserves_existing_keys(api_test_client):
+    client, user, SessionMaker = api_test_client
+
+    save_payload = {
+        "is_custom_ai_enabled": True,
+        "provider": "CUSTOM",
+        "model": "gpt-4o",
+        "profiles": [
+            {
+                "id": "prof-openai",
+                "name": "OpenAI Personal",
+                "protocol": "OPENAI",
+                "base_url": "https://api.openai.com/v1/",
+                "models": [" gpt-4o-mini ", "gpt-4o", "gpt-4o-mini", ""],
+                "active_key_id": "key-2",
+                "keys": [
+                    {"id": "key-1", "label": "Primary", "api_key": "sk-openai-primary-1111", "is_active": False},
+                    {"id": "key-2", "label": "Backup", "api_key": "sk-openai-backup-2222", "is_active": True},
+                ],
+            },
+            {
+                "id": "prof-anthropic",
+                "name": "Anthropic Work",
+                "protocol": "ANTHROPIC",
+                "base_url": "https://api.anthropic.com",
+                "models": ["claude-3-5-sonnet-latest"],
+                "active_key_id": "key-ant-1",
+                "keys": [
+                    {"id": "key-ant-1", "label": "Claude Key", "api_key": "sk-ant-work-3333", "is_active": True},
+                ],
+            },
+        ],
+        "active_profile_id": "prof-openai",
+    }
+    res = client.put("/api/v1/settings/ai", json=save_payload)
+    assert res.status_code == 200
+    raw_text = json.dumps(res.json())
+    assert "sk-openai-primary-1111" not in raw_text
+    assert "sk-openai-backup-2222" not in raw_text
+    assert "sk-ant-work-3333" not in raw_text
+    assert "encrypted_key" not in raw_text
+
+    get_res = client.get("/api/v1/settings")
+    assert get_res.status_code == 200
+    ai_data = get_res.json()["ai"]
+    get_raw = json.dumps(ai_data)
+    assert "sk-openai-primary-1111" not in get_raw
+    assert "sk-openai-backup-2222" not in get_raw
+    assert "sk-ant-work-3333" not in get_raw
+    assert "encrypted_key" not in get_raw
+
+    assert ai_data["is_custom_ai_enabled"] is True
+    assert ai_data["active_profile_id"] == "prof-openai"
+    assert ai_data["model"] == "gpt-4o"
+    assert ai_data["key_hint"] == "...2222"
+    assert len(ai_data["profiles"]) == 2
+    assert ai_data["profiles"][0]["base_url"] == "https://api.openai.com/v1"
+    assert ai_data["profiles"][0]["models"] == ["gpt-4o-mini", "gpt-4o"]
+    assert ai_data["profiles"][0]["keys"][1]["is_active"] is True
+    assert ai_data["profiles"][0]["keys"][0]["is_active"] is False
+
+    avail = ai_data["available_models"]
+    assert avail[0]["source"] == "SYSTEM"
+    assert avail[0]["profile_id"] is None
+    assert avail[0]["profile_name"] == "Shared Platform"
+    assert avail[0]["model"] == "gemini-2.5-flash"
+    assert [(m["profile_id"], m["model"]) for m in avail[1:]] == [
+        ("prof-openai", "gpt-4o-mini"),
+        ("prof-openai", "gpt-4o"),
+        ("prof-anthropic", "claude-3-5-sonnet-latest"),
+    ]
+
+    # Subsequent PUT omitting raw api_key preserves stored encrypted_key values
+    update_payload = {
+        "is_custom_ai_enabled": True,
+        "active_profile_id": "prof-openai",
+        "model": "gpt-4o-mini",
+        "profiles": [
+            {
+                "id": "prof-openai",
+                "name": "OpenAI Personal",
+                "protocol": "OPENAI",
+                "base_url": "https://api.openai.com/v1",
+                "models": ["gpt-4o-mini", "gpt-4o"],
+                "active_key_id": "key-1",
+                "keys": [
+                    {"id": "key-1", "label": "Primary", "is_active": True},
+                    {"id": "key-2", "label": "Backup", "api_key": "", "is_active": False},
+                ],
+            },
+            {
+                "id": "prof-anthropic",
+                "name": "Anthropic Work",
+                "protocol": "ANTHROPIC",
+                "base_url": "https://api.anthropic.com",
+                "models": ["claude-3-5-sonnet-latest"],
+                "active_key_id": "key-ant-1",
+                "keys": [
+                    {"id": "key-ant-1", "label": "Claude Key", "is_active": True},
+                ],
+            },
+        ],
+    }
+    res2 = client.put("/api/v1/settings/ai", json=update_payload)
+    assert res2.status_code == 200
+    assert res2.json()["key_hint"] == "...1111"
+    assert res2.json()["model"] == "gpt-4o-mini"
+
+    db = SessionMaker()
+    rec = db.query(UserSettings).filter_by(user_id=user.id).first()
+    stored_profiles = json.loads(rec.byok_profiles_json)
+    assert decrypt_key(stored_profiles[0]["keys"][0]["encrypted_key"]) == "sk-openai-primary-1111"
+    assert decrypt_key(stored_profiles[0]["keys"][1]["encrypted_key"]) == "sk-openai-backup-2222"
+    assert decrypt_key(stored_profiles[1]["keys"][0]["encrypted_key"]) == "sk-ant-work-3333"
+    db.close()
+
+    # Enabling a profile with 0 keys must return HTTP 400
+    zero_key_res = client.put(
+        "/api/v1/settings/ai",
+        json={
+            "is_custom_ai_enabled": True,
+            "active_profile_id": "prof-empty",
+            "profiles": [
+                {
+                    "id": "prof-empty",
+                    "name": "Empty Profile",
+                    "protocol": "OPENAI",
+                    "base_url": "https://api.openai.com/v1",
+                    "models": ["gpt-4o-mini"],
+                    "keys": [],
+                }
+            ],
+        },
+    )
+    assert zero_key_res.status_code == 400
+
+
+def test_put_active_model_switches_between_profiles_and_system(api_test_client):
+    client, _, _ = api_test_client
+    client.put(
+        "/api/v1/settings/ai",
+        json={
+            "is_custom_ai_enabled": True,
+            "active_profile_id": "prof-openai",
+            "model": "gpt-4o-mini",
+            "profiles": [
+                {
+                    "id": "prof-openai",
+                    "name": "OpenAI Personal",
+                    "protocol": "OPENAI",
+                    "base_url": "https://api.openai.com/v1",
+                    "models": ["gpt-4o-mini"],
+                    "active_key_id": "k1",
+                    "keys": [{"id": "k1", "label": "K1", "api_key": "sk-openai-1111", "is_active": True}],
+                },
+                {
+                    "id": "prof-anthropic",
+                    "name": "Anthropic Work",
+                    "protocol": "ANTHROPIC",
+                    "base_url": "https://api.anthropic.com",
+                    "models": ["claude-3-5-sonnet-latest"],
+                    "active_key_id": "k2",
+                    "keys": [{"id": "k2", "label": "K2", "api_key": "sk-ant-2222", "is_active": True}],
+                },
+                {
+                    "id": "prof-nokey",
+                    "name": "Draft Profile",
+                    "protocol": "OPENAI",
+                    "base_url": "https://api.openai.com/v1",
+                    "models": ["gpt-4o"],
+                    "keys": [],
+                },
+            ],
+        },
+    )
+
+    sw_ant = client.put(
+        "/api/v1/settings/ai/active-model",
+        json={"provider": "CUSTOM", "profile_id": "prof-anthropic", "model": "claude-3-5-sonnet-latest"},
+    )
+    assert sw_ant.status_code == 200
+    ant_data = sw_ant.json()
+    assert ant_data["is_custom_ai_enabled"] is True
+    assert ant_data["provider"] == "CUSTOM"
+    assert ant_data["protocol"] == "ANTHROPIC"
+    assert ant_data["active_profile_id"] == "prof-anthropic"
+    assert ant_data["model"] == "claude-3-5-sonnet-latest"
+    assert ant_data["key_hint"] == "...2222"
+
+    sw_sys = client.put(
+        "/api/v1/settings/ai/active-model",
+        json={"provider": "SYSTEM", "profile_id": None, "model": "gemini-2.5-flash"},
+    )
+    assert sw_sys.status_code == 200
+    sys_data = sw_sys.json()
+    assert sys_data["is_custom_ai_enabled"] is False
+    assert sys_data["provider"] == "SYSTEM"
+    assert sys_data["active_profile_id"] is None
+    assert sys_data["model"] == "gemini-2.5-flash"
+    assert len(sys_data["profiles"]) == 3
+
+    # Unknown profile, unknown model, and 0-key profile all fail with 400
+    assert client.put(
+        "/api/v1/settings/ai/active-model",
+        json={"provider": "CUSTOM", "profile_id": "missing", "model": "gpt-4o"},
+    ).status_code == 400
+    assert client.put(
+        "/api/v1/settings/ai/active-model",
+        json={"provider": "CUSTOM", "profile_id": "prof-openai", "model": "non-existent"},
+    ).status_code == 400
+    assert client.put(
+        "/api/v1/settings/ai/active-model",
+        json={"provider": "CUSTOM", "profile_id": "prof-nokey", "model": "gpt-4o"},
+    ).status_code == 400
+
+
+def test_post_validate_ai_key_supports_saved_profile_key_id(api_test_client):
+    client, _, _ = api_test_client
+    save_res = client.put(
+        "/api/v1/settings/ai",
+        json={
+            "is_custom_ai_enabled": True,
+            "active_profile_id": "prof-1",
+            "model": "gpt-4o-mini",
+            "profiles": [
+                {
+                    "id": "prof-1",
+                    "name": "OpenAI",
+                    "protocol": "OPENAI",
+                    "base_url": "https://api.openai.com/v1",
+                    "models": ["gpt-4o-mini"],
+                    "active_key_id": "key-saved-1",
+                    "keys": [{"id": "key-saved-1", "label": "Saved", "api_key": "sk-saved-secret-9876", "is_active": True}],
+                }
+            ],
+        },
+    )
+    assert save_res.status_code == 200
+
+    with patch("rezekify.api.v1.settings_router.validate_ai_credentials") as mock_val:
+        mock_val.return_value = (True, "OK")
+        val_res = client.post(
+            "/api/v1/settings/ai/validate",
+            json={
+                "protocol": "OPENAI",
+                "base_url": "https://api.openai.com/v1",
+                "profile_id": "prof-1",
+                "key_id": "key-saved-1",
+                "model": "gpt-4o-mini",
+            },
+        )
+        assert val_res.status_code == 200
+        assert val_res.json()["valid"] is True
+        mock_val.assert_called_once_with(
+            protocol=AIProtocol.OPENAI,
+            base_url="https://api.openai.com/v1",
+            api_key="sk-saved-secret-9876",
+            model="gpt-4o-mini",
+        )
+
+    missing_ref = client.post(
+        "/api/v1/settings/ai/validate",
+        json={
+            "protocol": "OPENAI",
+            "base_url": "https://api.openai.com/v1",
+            "profile_id": "prof-1",
+            "key_id": "unknown-key",
+            "model": "gpt-4o-mini",
+        },
+    )
+    assert missing_ref.status_code in (400, 404)
+
+    empty_ref = client.post(
+        "/api/v1/settings/ai/validate",
+        json={
+            "protocol": "OPENAI",
+            "base_url": "https://api.openai.com/v1",
+            "model": "gpt-4o-mini",
+        },
+    )
+    assert empty_ref.status_code == 422
+
+
+def test_legacy_put_ai_settings_populates_profiles_and_preserves_on_system_switch(api_test_client):
+    client, user, SessionMaker = api_test_client
+    res = client.put(
+        "/api/v1/settings/ai",
+        json={
+            "is_custom_ai_enabled": True,
+            "provider": "CUSTOM",
+            "protocol": "OPENAI",
+            "base_url": "https://api.openai.com/v1",
+            "model": "gpt-4o-mini",
+            "api_key": "sk-legacy-key-5555",
+        },
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["active_profile_id"] is not None
+    assert len(data["profiles"]) == 1
+    assert data["profiles"][0]["models"] == ["gpt-4o-mini"]
+    assert data["profiles"][0]["keys"][0]["key_hint"] == "...5555"
+
+    # Switching back to SYSTEM via legacy PUT keeps saved profiles intact
+    sys_res = client.put(
+        "/api/v1/settings/ai",
+        json={
+            "is_custom_ai_enabled": False,
+            "provider": "SYSTEM",
+            "model": "gemini-2.5-flash",
+        },
+    )
+    assert sys_res.status_code == 200
+    sys_data = sys_res.json()
+    assert sys_data["active_profile_id"] is None
+    assert len(sys_data["profiles"]) == 1
+    assert sys_data["available_models"][0]["source"] == "SYSTEM"
+    assert len(sys_data["available_models"]) == 2
 

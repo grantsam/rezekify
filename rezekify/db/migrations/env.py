@@ -22,15 +22,12 @@ if config is not None and config.config_file_name is not None:
 
 
 def get_url() -> str:
-    """Resolves target database URL with environment variable priority."""
-    env_url = os.getenv("DATABASE_URL")
-    if env_url:
-        return env_url
+    """Prefer an explicit Config URL; environment/settings are fallback only."""
     if config is not None:
         ini_url = config.get_main_option("sqlalchemy.url")
-        if ini_url and not ini_url.startswith("postgresql+psycopg2://postgres:postgres@localhost"):
+        if ini_url:
             return ini_url
-    return settings.DATABASE_URL
+    return os.getenv("DATABASE_URL") or settings.DATABASE_URL
 
 
 def run_migrations_offline() -> None:

@@ -4,7 +4,13 @@ import { Chip, Button, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter,
 import { motion, AnimatePresence } from 'framer-motion';
 import { Account, Category, Transaction, TransactionFilterParams, Vault } from '../types/api';
 import { formatRupiah } from '../utils/formatters';
-import { MODAL_MOTION_PROPS } from '../utils/motion';
+import { MODAL_MOTION_PROPS, TAUT_EASE, useLatchedValue } from '../utils/motion';
+
+const ROW_VARIANTS = {
+  initial: { opacity: 0, y: 4 },
+  enter: { opacity: 1, y: 0, transition: { duration: 0.18, ease: TAUT_EASE } },
+  exit: { opacity: 0, transition: { duration: 0.12, ease: TAUT_EASE } },
+};
 
 interface Props {
   transactions: Transaction[];
@@ -45,6 +51,7 @@ export const TransactionsTable: React.FC<Props> = ({
   onPageChange,
 }) => {
   const [txToDelete, setTxToDelete] = useState<Transaction | null>(null);
+  const latchedTxToDelete = useLatchedValue(txToDelete, Boolean(txToDelete));
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAccount, setSelectedAccount] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('');
@@ -515,10 +522,10 @@ export const TransactionsTable: React.FC<Props> = ({
               return (
                 <motion.div
                   key={tx.id}
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.98 }}
-                  transition={{ duration: 0.2 }}
+                  variants={ROW_VARIANTS}
+                  initial="initial"
+                  animate="enter"
+                  exit="exit"
                   className="p-4 hover:bg-emerald-500/5 transition-colors flex flex-col gap-3"
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -644,10 +651,10 @@ export const TransactionsTable: React.FC<Props> = ({
                   return (
                     <motion.tr
                       key={tx.id}
-                      initial={{ opacity: 0, y: 4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.98 }}
-                      transition={{ duration: 0.2 }}
+                      variants={ROW_VARIANTS}
+                      initial="initial"
+                      animate="enter"
+                      exit="exit"
                       className="hover:bg-zinc-800/30 transition-colors"
                     >
                       <td className="py-3.5 px-6">
@@ -795,7 +802,7 @@ export const TransactionsTable: React.FC<Props> = ({
               </ModalHeader>
               <ModalBody>
                 <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 font-medium">
-                  Apakah Anda yakin ingin menghapus transaksi <strong className="text-slate-900 dark:text-white font-extrabold">"{txToDelete?.description}"</strong>?
+                  Apakah Anda yakin ingin menghapus transaksi <strong className="text-slate-900 dark:text-white font-extrabold">"{latchedTxToDelete?.description}"</strong>?
                 </p>
                 <p className="text-xs text-slate-500 dark:text-emerald-200/70 mt-1 font-medium">
                   Saldo rekening akan otomatis dikembalikan (reversal deterministik).

@@ -1,11 +1,12 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { HeroUIProvider } from '@heroui/react';
 import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
 import LandingPage from './pages/LandingPage';
 
 const AuthPage = React.lazy(() => import('./pages/AuthPage').then(m => ({ default: m.AuthPage })));
+const HeroUIWrapper = React.lazy(() => import('./components/HeroUIWrapper'));
 const DashboardPage = React.lazy(() => import('./pages/DashboardPage').then(m => ({ default: m.DashboardPage })));
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -79,14 +80,14 @@ const AppContent: React.FC = () => {
       <React.Suspense fallback={<div className="min-h-screen bg-slate-50 dark:bg-[#0c0c0e]" />}>
         <Routes>
           <Route path="/" element={<RootRoute />} />
-          <Route path="/login" element={<AuthPage />} />
-          <Route path="/register" element={<AuthPage />} />
+          <Route path="/login" element={<HeroUIWrapper><AuthPage /></HeroUIWrapper>} />
+          <Route path="/register" element={<HeroUIWrapper><AuthPage /></HeroUIWrapper>} />
           <Route
             path="/dashboard"
             element={
               <ProtectedRoute>
                 <div className="min-h-screen bg-slate-50 dark:bg-[#0c0c0e] text-slate-900 dark:text-zinc-100 selection:bg-emerald-500/30">
-                  <DashboardPage />
+                  <HeroUIWrapper><DashboardPage /></HeroUIWrapper>
                 </div>
               </ProtectedRoute>
             }
@@ -100,11 +101,11 @@ const AppContent: React.FC = () => {
 
 export const App: React.FC = () => {
   return (
-    <HeroUIProvider>
+    <ThemeProvider>
       <AuthProvider>
         <AppContent />
       </AuthProvider>
-    </HeroUIProvider>
+    </ThemeProvider>
   );
 };
 

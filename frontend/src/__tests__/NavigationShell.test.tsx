@@ -41,28 +41,70 @@ describe('Navigation Shell Components', () => {
     expect(screen.getByText('Komitmen & Vaults')).toBeInTheDocument();
     expect(screen.getByText('Pengaturan')).toBeInTheDocument();
 
-    // Accounts should NOT be rendered in Sidebar
     expect(screen.queryByText('Rekening Kas')).not.toBeInTheDocument();
     expect(screen.queryByText('BCA Utama')).not.toBeInTheDocument();
     expect(screen.queryByText('GoPay')).not.toBeInTheDocument();
 
-    // Telegram status & User
     expect(screen.getByText(/Terhubung/i)).toBeInTheDocument();
     expect(screen.getByText('Budi Santoso')).toBeInTheDocument();
     expect(screen.getByText('BS')).toBeInTheDocument();
 
-    // Click navigation item
     fireEvent.click(screen.getByText('Buku Besar'));
     expect(handleViewChange).toHaveBeenCalledWith('ledger');
 
-    // AI Copilot navigation item
     expect(screen.getByRole('button', { name: /AI Copilot/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /AI Copilot/i }));
     expect(handleViewChange).toHaveBeenCalledWith('chat');
 
-    // Click logout
     fireEvent.click(screen.getByRole('button', { name: /Keluar/i }));
     expect(handleLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens profile and logs out from the mobile account control', () => {
+    const handleOpenProfile = vi.fn();
+    const handleLogout = vi.fn();
+    render(
+      <AppLayout
+        activeView="overview"
+        onViewChange={vi.fn()}
+        accounts={mockAccounts}
+        user={mockUser}
+        onLogout={handleLogout}
+        onOpenCreateAccount={vi.fn()}
+        onOpenProfile={handleOpenProfile}
+      >
+        <div>Dashboard</div>
+      </AppLayout>
+    );
+
+    const accountControl = screen.getByRole('button', { name: /Akun Budi Santoso/i });
+    expect(accountControl.tagName).toBe('BUTTON');
+    fireEvent.click(accountControl);
+    expect(handleOpenProfile).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getAllByRole('button', { name: /Keluar/i })[0]);
+    expect(handleLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it('desktop profile is a native keyboard button', () => {
+    const handleOpenProfile = vi.fn();
+    render(
+      <Sidebar
+        activeView="overview"
+        onViewChange={vi.fn()}
+        accounts={mockAccounts}
+        user={mockUser}
+        onLogout={vi.fn()}
+        onOpenCreateAccount={vi.fn()}
+        onOpenProfile={handleOpenProfile}
+      />
+    );
+
+    const profileButton = screen.getByText('BS').closest('button');
+    expect(profileButton).not.toBeNull();
+    expect(profileButton?.tagName).toBe('BUTTON');
+    fireEvent.keyDown(profileButton!, { key: 'Enter' });
+    fireEvent.click(profileButton!);
+    expect(handleOpenProfile).toHaveBeenCalledTimes(1);
   });
 
   it('toggles Sidebar collapse state cleanly without accounts', () => {
@@ -144,12 +186,7 @@ describe('Navigation Shell Components', () => {
 
   it('triggers onViewChange("chat") when BottomDock center elevated button is clicked without onQuickCapturePress', () => {
     const handleViewChange = vi.fn();
-    render(
-      <BottomDock
-        activeView="overview"
-        onViewChange={handleViewChange}
-      />
-    );
+    render(<BottomDock activeView="overview" onViewChange={handleViewChange} />);
 
     const copilotBtn = screen.getByRole('button', { name: /ai copilot/i });
     expect(copilotBtn).toBeInTheDocument();
@@ -224,12 +261,7 @@ describe('Navigation Shell Components', () => {
   });
 
   it('applies emerald active styling to BottomDock active navigation item', () => {
-    render(
-      <BottomDock
-        activeView="ledger"
-        onViewChange={vi.fn()}
-      />
-    );
+    render(<BottomDock activeView="ledger" onViewChange={vi.fn()} />);
 
     const activeBtn = screen.getByRole('button', { name: /Buku Besar/i });
     expect(activeBtn).toHaveClass('text-[#10B981]');
@@ -259,16 +291,21 @@ describe('Navigation Shell Components', () => {
 
   it('renders amber indicator dot on Vaults tab in BottomDock when upcomingBillsCount > 0', () => {
     const { container } = render(
-      <BottomDock
-        activeView="overview"
-        onViewChange={vi.fn()}
-        upcomingBillsCount={2}
-      />
+      <BottomDock activeView="overview" onViewChange={vi.fn()} upcomingBillsCount={2} />
     );
 
     const vaultsBtn = screen.getByRole('button', { name: /Vaults/i });
     expect(vaultsBtn).toBeInTheDocument();
     const dot = container.querySelector('.bg-amber-400');
     expect(dot).toBeInTheDocument();
+  });
+
+  it('does not apply animate-pulse to BottomDock AI Copilot Sparkles icon', () => {
+    render(<BottomDock activeView="overview" onViewChange={vi.fn()} />);
+
+    const copilotBtn = screen.getByRole('button', { name: /ai copilot/i });
+    const icon = copilotBtn.querySelector('svg');
+    expect(icon).not.toBeNull();
+    expect(icon).not.toHaveClass('animate-pulse');
   });
 });

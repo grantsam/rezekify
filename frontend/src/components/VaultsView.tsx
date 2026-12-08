@@ -3,7 +3,7 @@ import { Button, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from
 import { Plus, AlertCircle, PiggyBank, X, Sparkles } from 'lucide-react';
 import { Account, Vault } from '../types/api';
 import { VaultCard } from './VaultCard';
-import { MODAL_MOTION_PROPS } from '../utils/motion';
+import { MODAL_MOTION_PROPS, useHasBeenOpened, useLatchedValue } from '../utils/motion';
 
 const DepositVaultModal = React.lazy(() => import('./DepositVaultModal').then(m => ({ default: m.DepositVaultModal })));
 const PayBillModal = React.lazy(() => import('./PayBillModal').then(m => ({ default: m.PayBillModal })));
@@ -44,6 +44,12 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
   const [isLumpSumModalOpen, setIsLumpSumModalOpen] = useState(false);
   const [vaultIdToDelete, setVaultIdToDelete] = useState<string | null>(null);
   const [isDeletingVault, setIsDeletingVault] = useState(false);
+
+  const hasOpenedDeposit = useHasBeenOpened(Boolean(localDepositVault));
+  const latchedDepositVault = useLatchedValue(localDepositVault, Boolean(localDepositVault));
+  const hasOpenedPayBill = useHasBeenOpened(Boolean(localPayBillVault));
+  const latchedPayBillVault = useLatchedValue(localPayBillVault, Boolean(localPayBillVault));
+  const hasOpenedLumpSum = useHasBeenOpened(isLumpSumModalOpen);
 
   const vaultToDelete = vaults.find((v) => v.id === vaultIdToDelete) ?? null;
 
@@ -319,7 +325,7 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
       </Modal>
 
       <React.Suspense fallback={null}>
-        {accounts && localDepositVault && (
+        {accounts && hasOpenedDeposit && latchedDepositVault && (
           <DepositVaultModal
             isOpen={Boolean(localDepositVault)}
             onClose={() => setLocalDepositVault(null)}
@@ -327,12 +333,12 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
               setLocalDepositVault(null);
               await onDataMutated?.();
             }}
-            vault={localDepositVault}
+            vault={latchedDepositVault}
             accounts={accounts}
           />
         )}
 
-        {accounts && localPayBillVault && (
+        {accounts && hasOpenedPayBill && latchedPayBillVault && (
           <PayBillModal
             isOpen={Boolean(localPayBillVault)}
             onClose={() => setLocalPayBillVault(null)}
@@ -340,21 +346,23 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
               setLocalPayBillVault(null);
               await onDataMutated?.();
             }}
-            vault={localPayBillVault}
+            vault={latchedPayBillVault}
             accounts={accounts}
           />
         )}
 
-        <LumpSumAllocationModal
-          isOpen={isLumpSumModalOpen}
-          onClose={() => setIsLumpSumModalOpen(false)}
-          onSuccess={async () => {
-            setIsLumpSumModalOpen(false);
-            await onDataMutated?.();
-          }}
-          vaults={vaults}
-          accounts={accounts || []}
-        />
+        {hasOpenedLumpSum && (
+          <LumpSumAllocationModal
+            isOpen={isLumpSumModalOpen}
+            onClose={() => setIsLumpSumModalOpen(false)}
+            onSuccess={async () => {
+              setIsLumpSumModalOpen(false);
+              await onDataMutated?.();
+            }}
+            vaults={vaults}
+            accounts={accounts || []}
+          />
+        )}
       </React.Suspense>
     </div>
   );

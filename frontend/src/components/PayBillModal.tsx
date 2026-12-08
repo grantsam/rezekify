@@ -13,7 +13,7 @@ import { Receipt, Loader2, AlertCircle, Calendar } from 'lucide-react';
 import { Account, Vault } from '../types/api';
 import { payBillVault } from '../services/apiClient';
 import { formatRupiah } from '../utils/formatters';
-import { MODAL_MOTION_PROPS } from '../utils/motion';
+import { MODAL_MOTION_PROPS, useHasBeenOpened, useLatchedValue } from '../utils/motion';
 
 export interface PayBillModalProps {
   isOpen: boolean;
@@ -39,11 +39,14 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
 
   const titleId = 'pay-bill-modal-title';
 
+  const hasOpened = useHasBeenOpened(isOpen);
+  const activeVault = useLatchedValue(vault, isOpen);
+
   useEffect(() => {
-    if (isOpen && vault) {
+    if (isOpen && activeVault) {
       const defaultAcc = accounts.find((a) => a.is_active);
       setSelectedAccountId(defaultAcc ? defaultAcc.id : '');
-      setAmountStr(vault.target_amount ? vault.target_amount.toString() : '');
+      setAmountStr(activeVault.target_amount ? activeVault.target_amount.toString() : '');
       setNotes('');
       setErrorMessage(null);
 
@@ -55,11 +58,11 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
       }, 0);
       return () => clearTimeout(timer);
     }
-  }, [isOpen, vault, accounts]);
+  }, [isOpen, activeVault, accounts]);
 
-  if (!isOpen || !vault) return null;
+  if (!hasOpened || (isOpen && !vault) || !activeVault) return null;
 
-  const payAmount = parseFloat(amountStr) || vault.target_amount || 0;
+  const payAmount = parseFloat(amountStr) || activeVault.target_amount || 0;
 
   const handleClose = () => {
     setErrorMessage(null);
@@ -81,7 +84,7 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
       setIsSubmitting(true);
       setErrorMessage(null);
       // ponytail: single-currency ledger mutation; add multi-currency fee handling when foreign bill payments are integrated.
-      await payBillVault(vault.id, {
+      await payBillVault(activeVault.id, {
         account_id: selectedAccountId,
         amount: payAmount,
         notes: notes.trim(),
@@ -123,12 +126,12 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
               </div>
               <div>
                 <h2 id={titleId} className="text-base font-extrabold text-slate-900 dark:text-white">
-                  Bayar Tagihan: {vault.name}
+                  Bayar Tagihan: {activeVault.name}
                 </h2>
-                {vault.target_date && (
+                {activeVault.target_date && (
                   <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium flex items-center gap-1 mt-0.5">
                     <Calendar className="w-3.5 h-3.5 text-amber-500" />
-                    Jatuh tempo: {vault.target_date}
+                    Jatuh tempo: {activeVault.target_date}
                   </p>
                 )}
               </div>

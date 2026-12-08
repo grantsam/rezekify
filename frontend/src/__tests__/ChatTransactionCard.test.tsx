@@ -28,6 +28,9 @@ describe('ChatTransactionCard Component', () => {
     render(<ChatTransactionCard transaction={sampleTx} onCancel={handleCancel} onViewLedger={vi.fn()} />);
     const cancelBtn = screen.getByRole('button', { name: /batalkan transaksi/i });
     fireEvent.click(cancelBtn);
+    // Two-step confirmation: the actual delete fires only after explicit confirm
+    const confirmBtn = screen.getByRole('button', { name: /ya, batalkan/i });
+    fireEvent.click(confirmBtn);
 
     await waitFor(() => {
       expect(handleCancel).toHaveBeenCalledWith('tx-123');

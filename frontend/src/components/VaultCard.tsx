@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Vault } from '../types/api';
 import { formatRupiah } from '../utils/formatters';
+import { TAUT_EASE } from '../utils/motion';
 
 export interface VaultCardProps {
   vault: Vault;
@@ -112,8 +113,8 @@ export const VaultCard: React.FC<VaultCardProps> = ({
             variant="light"
             onPress={() => onToggleLock(vault.id)}
             isDisabled={isTogglingLock}
-            aria-label={vault.is_locked ? 'Buka kunci vault' : 'Kunci vault'}
-            title={vault.is_locked ? 'Buka kunci alokasi vault' : 'Kunci alokasi vault'}
+            aria-label={vault.is_locked ? 'Buka kunci pos' : 'Kunci pos'}
+            title={vault.is_locked ? 'Buka kunci alokasi pos' : 'Kunci alokasi pos'}
             className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl transition-all border disabled:opacity-50 ${
               vault.is_locked
                 ? 'bg-amber-500/15 border-amber-500/30 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
@@ -135,8 +136,8 @@ export const VaultCard: React.FC<VaultCardProps> = ({
             size="sm"
             variant="light"
             onPress={() => onEdit(vault)}
-            aria-label="Ubah vault"
-            title="Ubah detail vault"
+            aria-label="Ubah pos"
+            title="Ubah detail pos"
             className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-800/80 text-slate-600 dark:text-slate-300 hover:text-emerald-500 transition-all"
           >
             <Pencil className="w-4 h-4" />
@@ -153,8 +154,8 @@ export const VaultCard: React.FC<VaultCardProps> = ({
               }
             }}
             isDisabled={vault.is_locked || isDeleting}
-            aria-label="Hapus vault"
-            title={vault.is_locked ? 'Vault terkunci tidak dapat dihapus' : 'Hapus vault'}
+            aria-label="Hapus pos"
+            title={vault.is_locked ? 'Pos terkunci tidak dapat dihapus' : 'Hapus pos'}
             className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-800/80 text-slate-400 hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-500 transition-all disabled:opacity-30 disabled:cursor-not-allowed"
           >
             {isDeleting ? (
@@ -169,15 +170,15 @@ export const VaultCard: React.FC<VaultCardProps> = ({
       {/* Progress & Amounts */}
       <div className="space-y-2 bg-slate-50/80 dark:bg-zinc-900/60 p-3.5 rounded-2xl border border-slate-200/80 dark:border-zinc-800/80 shadow-2xs">
         <div className="flex items-baseline justify-between text-xs font-medium">
-          <div className="flex items-baseline gap-1 text-slate-500 dark:text-slate-400">
+          <div className="flex items-baseline gap-1 text-slate-500 dark:text-zinc-400">
             <span>Terkumpul:</span>
             <span className="font-extrabold text-slate-900 dark:text-white tabular-nums font-mono">
               {formatRupiah(allocated)}
             </span>
           </div>
-          <div className="flex items-baseline gap-1 text-slate-500 dark:text-slate-400">
+          <div className="flex items-baseline gap-1 text-slate-500 dark:text-zinc-400">
             <span>Target:</span>
-            <span className="font-bold text-slate-700 dark:text-slate-300 tabular-nums font-mono">
+            <span className="font-bold text-slate-700 dark:text-zinc-300 tabular-nums font-mono">
               {formatRupiah(target)}
             </span>
           </div>
@@ -189,26 +190,27 @@ export const VaultCard: React.FC<VaultCardProps> = ({
           aria-valuenow={percentage}
           aria-valuemin={0}
           aria-valuemax={100}
-          className="h-2.5 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden"
+          className="h-2.5 w-full bg-slate-200 dark:bg-zinc-800 rounded-full overflow-hidden"
         >
           <motion.div
-            initial={{ width: 0 }}
-            animate={{ width: `${percentage}%` }}
-            transition={{ duration: 0.3, ease: 'easeOut' }}
+            initial={{ scaleX: 0 }}
+            animate={{ scaleX: 1 }}
+            transition={{ duration: 0.24, ease: TAUT_EASE }}
+            style={{ width: `${percentage}%`, transformOrigin: 'left' }}
             className={`h-full rounded-full ${
               isComplete
-                ? 'bg-[#10B981]'
-                : 'bg-gradient-to-r from-[#0F766E] to-[#10B981]'
+                ? 'bg-emerald-500'
+                : 'bg-gradient-to-r from-teal-600 to-emerald-500'
             }`}
           />
         </div>
 
-        <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pt-0.5 font-bold">
+        <div className="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400 pt-0.5 font-bold">
           <span className="text-emerald-600 dark:text-emerald-400 tabular-nums font-mono font-black">
             {percentage}%
           </span>
           {vault.target_date && (
-            <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-medium">
+            <div className="flex items-center gap-1.5 text-slate-600 dark:text-zinc-300 font-medium">
               <Calendar className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
               <span>{formatDate(vault.target_date)}</span>
             </div>

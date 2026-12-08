@@ -24,10 +24,10 @@ export const BottomDock: React.FC<BottomDockProps> = ({
         variant="light"
         onPress={() => onViewChange('overview')}
         aria-label="Ringkasan"
-        className={`flex flex-col items-center justify-center min-w-[44px] min-h-[44px] h-auto p-1 gap-1 bg-transparent rounded-xl transition-all ${
+        className={`flex flex-col items-center justify-center min-w-[44px] min-h-[44px] h-auto p-1 gap-1 bg-transparent rounded-xl active:scale-90 transition-all ${
           activeView === 'overview'
             ? 'text-[#10B981] font-extrabold scale-105'
-            : 'text-slate-500 dark:text-slate-400 hover:text-[#10B981]'
+            : 'text-slate-500 dark:text-zinc-400 hover:text-[#10B981]'
         }`}
       >
         <LayoutDashboard className="w-5 h-5" />
@@ -38,10 +38,10 @@ export const BottomDock: React.FC<BottomDockProps> = ({
         variant="light"
         onPress={() => onViewChange('ledger')}
         aria-label="Buku Besar"
-        className={`flex flex-col items-center justify-center min-w-[44px] min-h-[44px] h-auto p-1 gap-1 bg-transparent rounded-xl transition-all ${
+        className={`flex flex-col items-center justify-center min-w-[44px] min-h-[44px] h-auto p-1 gap-1 bg-transparent rounded-xl active:scale-90 transition-all ${
           activeView === 'ledger'
             ? 'text-[#10B981] font-extrabold scale-105'
-            : 'text-slate-500 dark:text-slate-400 hover:text-[#10B981]'
+            : 'text-slate-500 dark:text-zinc-400 hover:text-[#10B981]'
         }`}
       >
         <ReceiptText className="w-5 h-5" />
@@ -59,21 +59,21 @@ export const BottomDock: React.FC<BottomDockProps> = ({
               onViewChange('chat');
             }
           }}
-          aria-label="AI Copilot"
-          className="w-13 h-13 min-w-[50px] min-h-[50px] rounded-2xl bg-gradient-to-tr from-[#0F766E] to-[#10B981] hover:from-[#0F766E]/90 hover:to-[#10B981]/90 text-white shadow-xl shadow-emerald-900/30 active:scale-95 transition-all flex items-center justify-center border-2 border-white dark:border-[#141417]"
+          aria-label="Asisten AI (AI Copilot)"
+          className="w-13 h-13 min-w-[50px] min-h-[50px] rounded-2xl bg-gradient-to-tr from-teal-700 to-emerald-500 hover:from-teal-700/90 hover:to-emerald-500/90 text-white shadow-xl shadow-emerald-900/30 active:scale-95 transition-all flex items-center justify-center border-2 border-white dark:border-[#141417]"
         >
-          <Sparkles className="w-6 h-6 animate-pulse" />
+          <Sparkles className="w-6 h-6" />
         </Button>
       </div>
 
       <Button
         variant="light"
         onPress={() => onViewChange('vaults')}
-        aria-label="Vaults"
-        className={`flex flex-col items-center justify-center min-w-[44px] min-h-[44px] h-auto p-1 gap-1 bg-transparent rounded-xl transition-all ${
+        aria-label="Tagihan & Tabungan (Vaults)"
+        className={`flex flex-col items-center justify-center min-w-[44px] min-h-[44px] h-auto p-1 gap-1 bg-transparent rounded-xl active:scale-90 transition-all ${
           activeView === 'vaults'
             ? 'text-[#10B981] font-extrabold scale-105'
-            : 'text-slate-500 dark:text-slate-400 hover:text-[#10B981]'
+            : 'text-slate-500 dark:text-zinc-400 hover:text-[#10B981]'
         }`}
       >
         <div className="relative">
@@ -82,17 +82,17 @@ export const BottomDock: React.FC<BottomDockProps> = ({
             <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-white dark:ring-[#141417]" />
           )}
         </div>
-        <span className="text-[10px]">Vaults</span>
+        <span className="text-[10px]">Pos</span>
       </Button>
 
       <Button
         variant="light"
         onPress={() => onViewChange('settings')}
         aria-label="Pengaturan"
-        className={`flex flex-col items-center justify-center min-w-[44px] min-h-[44px] h-auto p-1 gap-1 bg-transparent rounded-xl transition-all ${
+        className={`flex flex-col items-center justify-center min-w-[44px] min-h-[44px] h-auto p-1 gap-1 bg-transparent rounded-xl active:scale-90 transition-all ${
           activeView === 'settings'
             ? 'text-[#10B981] font-extrabold scale-105'
-            : 'text-slate-500 dark:text-slate-400 hover:text-[#10B981]'
+            : 'text-slate-500 dark:text-zinc-400 hover:text-[#10B981]'
         }`}
       >
         <Settings className="w-5 h-5" />

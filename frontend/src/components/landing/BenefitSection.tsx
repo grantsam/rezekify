@@ -73,7 +73,7 @@ export default function BenefitsSection() {
             <div className="space-y-4">
               <div>
                 <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-500/30 text-teal-700 dark:text-emerald-400 text-xs font-bold tracking-wide backdrop-blur-md shadow-sm">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
                   Manfaat untuk Kamu
                 </div>
               </div>
@@ -145,7 +145,7 @@ export default function BenefitsSection() {
                 <div className="space-y-6 relative z-10">
                   <div className="flex items-center justify-between border-b border-slate-900/10 dark:border-zinc-800/80 pb-4">
                     <div className="flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
                       <span className="text-xs font-bold text-slate-800 dark:text-zinc-200">
                         Fokus Manfaat {current.number}
                       </span>

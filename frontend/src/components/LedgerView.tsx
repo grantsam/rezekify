@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
 import { Button } from '@heroui/react';
 import { PlusCircle, Tag, Download } from 'lucide-react';
 import { Transaction, Account, Category, TransactionFilterParams, Vault } from '../types/api';
@@ -65,20 +64,15 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, ease: 'easeOut' }}
-      className="space-y-6 text-left select-none"
-    >
+    <div className="space-y-6 text-left select-none">
       {/* Header with Title and Pro Actions */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 p-5 rounded-[28px] shadow-xl shadow-black/5">
         <div>
           <h2 className="text-lg font-black text-slate-900 dark:text-white tracking-tight">
-            Buku Besar (Ledger)
+            Buku Besar
           </h2>
           <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium mt-0.5">
-            Pencatatan mutasi double-entry immutable dengan audit trail lengkap.
+            Semua transaksi masuk &amp; keluar, tercatat otomatis dan rapi.
           </p>
         </div>
 
@@ -134,6 +128,6 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         onEdit={onEditTransaction}
         isLoading={isLoading}
       />
-    </motion.div>
+    </div>
   );
 };

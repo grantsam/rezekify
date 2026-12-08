@@ -1,10 +1,12 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useLayoutEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Card, CardBody } from '@heroui/react';
-import { motion } from 'framer-motion';
-import { BarChart3, AlertCircle, CheckCircle2, AlertTriangle, TrendingUp, TrendingDown, Target, ArrowDownUp } from 'lucide-react';
-import { apiFetch } from '../services/apiClient';
+import { Button, Card, CardBody } from '@heroui/react';
+import { LayoutGroup, motion } from 'framer-motion';
+import { BarChart3, CheckCircle2, AlertTriangle, TrendingUp, TrendingDown, Target, ArrowDownUp } from 'lucide-react';
+import { apiFetch, getAuthToken } from '../services/apiClient';
+import { useAuth } from '../context/AuthContext';
 import { formatRupiah } from '../utils/formatters';
+import { PILL_SPRING } from '../utils/motion';
 import { SpendingBreakdownResponse, DailySpendingResponse, MonthlySpendingResponse, CashflowSummaryResponse } from '../types/api';
 
 interface Props {
@@ -60,22 +62,34 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
   const [hoveredDayIndex, setHoveredDayIndex] = useState<number | null>(null);
   const [hoveredCategoryIndex, setHoveredCategoryIndex] = useState<number | null>(null);
 
-  const fetchAnalytics = useCallback(async () => {
-    try {
-      setIsLoading(true);
-      setError(null);
-      const res = await apiFetch<SpendingBreakdownResponse>('/analytics/spending-breakdown?period=' + period);
-      setData(res);
-    } catch (err: any) {
-      setError(err?.message || 'Gagal memuat analitik.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [period]);
+  const { user, token, isAuthenticated } = useAuth();
+  const [retry, setRetry] = useState(0);
 
-  useEffect(() => {
-    fetchAnalytics();
-  }, [fetchAnalytics, refreshTrigger]);
+  useLayoutEffect(() => {
+    setData(null);
+    setError(null);
+    setHoveredDayIndex(null);
+    setHoveredCategoryIndex(null);
+  }, [user, token, isAuthenticated, period]);
+
+  useLayoutEffect(() => {
+    let active = true;
+    const isCurrent = () => active && Boolean(getAuthToken());
+    if (!user || !token || !isAuthenticated || !getAuthToken()) return;
+    setIsLoading(true);
+    setError(null);
+    void (async () => {
+      try {
+        const res = await apiFetch<SpendingBreakdownResponse>('/analytics/spending-breakdown?period=' + period);
+        if (isCurrent() && res?.period === period) setData(res);
+      } catch (err: unknown) {
+        if (isCurrent()) setError(err instanceof Error ? err.message : 'Gagal memuat analitik.');
+      } finally {
+        if (isCurrent()) setIsLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [user, token, isAuthenticated, period, refreshTrigger, retry]);
 
   const dailyData = data?.period === 'daily' ? (data as DailySpendingResponse) : null;
   const monthlyData = data?.period === 'monthly' ? (data as MonthlySpendingResponse) : null;
@@ -149,61 +163,77 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                 </div>
                 <h3 className="font-extrabold text-base sm:text-lg text-slate-900 dark:text-white">Analitik Pengeluaran Terarah</h3>
               </div>
-              <div
-                role="tablist"
-                aria-label="Pilih rentang waktu analitik"
-                className="relative flex items-center bg-slate-100 dark:bg-zinc-900/60 p-1 rounded-2xl text-xs border border-slate-200/80 dark:border-zinc-800/80 shrink-0 select-none overflow-hidden"
-              >
-                <motion.div
-                  className="absolute top-1 bottom-1 rounded-xl bg-teal-600 shadow-md shadow-teal-950/20 pointer-events-none"
-                  initial={false}
-                  animate={{
-                    left: period === 'daily' ? '4px' : period === 'monthly' ? 'calc(33.333% + 1px)' : 'calc(66.666% - 2px)',
-                    width: 'calc(33.333% - 3px)',
-                  }}
-                  transition={{ type: 'spring', stiffness: 500, damping: 38 }}
-                />
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={period === 'daily'}
-                  onClick={() => handlePeriodChange('daily')}
-                  className={`relative z-10 min-h-[36px] px-3.5 py-1.5 rounded-xl font-extrabold transition-colors duration-200 text-xs flex-1 text-center cursor-pointer ${
-                    period === 'daily'
-                      ? 'text-white'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-teal-500'
-                  }`}
+              <LayoutGroup id="expense-chart-period-tabs">
+                <div
+                  role="tablist"
+                  aria-label="Pilih rentang waktu analitik"
+                  className="relative flex items-center bg-slate-100 dark:bg-zinc-900/60 p-1 rounded-2xl text-xs border border-slate-200/80 dark:border-zinc-800/80 shrink-0 select-none overflow-hidden"
                 >
-                  Harian
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={period === 'monthly'}
-                  onClick={() => handlePeriodChange('monthly')}
-                  className={`relative z-10 min-h-[36px] px-3.5 py-1.5 rounded-xl font-extrabold transition-colors duration-200 text-xs flex-1 text-center cursor-pointer ${
-                    period === 'monthly'
-                      ? 'text-white'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-teal-500'
-                  }`}
-                >
-                  Bulanan
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={period === 'cashflow'}
-                  onClick={() => handlePeriodChange('cashflow')}
-                  className={`relative z-10 min-h-[36px] px-3.5 py-1.5 text-xs font-extrabold rounded-xl transition-colors duration-200 flex-1 text-center flex items-center justify-center gap-1 cursor-pointer ${
-                    period === 'cashflow'
-                      ? 'text-white'
-                      : 'text-slate-500 dark:text-zinc-400 hover:text-teal-500'
-                  }`}
-                >
-                  <ArrowDownUp className="w-3 h-3 shrink-0" />
-                  <span>Arus Kas</span>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={period === 'daily'}
+                    onClick={() => handlePeriodChange('daily')}
+                    className={`relative min-h-[38px] px-3.5 py-1.5 rounded-xl font-extrabold transition-colors duration-200 text-xs flex-1 text-center cursor-pointer ${
+                      period === 'daily'
+                        ? 'text-white'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-teal-500'
+                    }`}
+                  >
+                    {period === 'daily' && (
+                      <motion.div
+                        layoutId="expense-chart-period-pill"
+                        transition={PILL_SPRING}
+                        className="absolute inset-0 rounded-xl bg-teal-600 shadow-md shadow-teal-950/20 pointer-events-none"
+                      />
+                    )}
+                    <span className="relative z-10">Harian</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={period === 'monthly'}
+                    onClick={() => handlePeriodChange('monthly')}
+                    className={`relative min-h-[38px] px-3.5 py-1.5 rounded-xl font-extrabold transition-colors duration-200 text-xs flex-1 text-center cursor-pointer ${
+                      period === 'monthly'
+                        ? 'text-white'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-teal-500'
+                    }`}
+                  >
+                    {period === 'monthly' && (
+                      <motion.div
+                        layoutId="expense-chart-period-pill"
+                        transition={PILL_SPRING}
+                        className="absolute inset-0 rounded-xl bg-teal-600 shadow-md shadow-teal-950/20 pointer-events-none"
+                      />
+                    )}
+                    <span className="relative z-10">Bulanan</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={period === 'cashflow'}
+                    onClick={() => handlePeriodChange('cashflow')}
+                    className={`relative min-h-[38px] px-3.5 py-1.5 text-xs font-extrabold rounded-xl transition-colors duration-200 flex-1 text-center flex items-center justify-center cursor-pointer ${
+                      period === 'cashflow'
+                        ? 'text-white'
+                        : 'text-slate-500 dark:text-zinc-400 hover:text-teal-500'
+                    }`}
+                  >
+                    {period === 'cashflow' && (
+                      <motion.div
+                        layoutId="expense-chart-period-pill"
+                        transition={PILL_SPRING}
+                        className="absolute inset-0 rounded-xl bg-teal-600 shadow-md shadow-teal-950/20 pointer-events-none"
+                      />
+                    )}
+                    <span className="relative z-10 inline-flex items-center justify-center gap-1">
+                      <ArrowDownUp className="w-3 h-3 shrink-0" />
+                      <span>Arus Kas</span>
+                    </span>
+                  </button>
+                </div>
+              </LayoutGroup>
             </div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-h-[28px]">
               <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium truncate">
@@ -225,9 +255,21 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
             </div>
           </div>
 
-          {isLoading ? (
+          {error && (
+            <div role="alert" className="p-4 mb-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-sm">
+              <p className="font-bold">Gagal Memuat Analitik</p>
+              <p>{error}</p>
+              {data && <p>Menampilkan data terakhir yang berhasil dimuat.</p>}
+              <Button size="sm" variant="light" onPress={() => setRetry((value) => value + 1)} isDisabled={isLoading} className="min-h-[38px] text-rose-700 dark:text-rose-300">
+                Coba lagi
+              </Button>
+            </div>
+          )}
+          {!data && !error ? (
             <div
               data-testid="expense-charts-skeleton"
+              role="status"
+              aria-label="Memuat analitik pengeluaran"
               aria-busy="true"
               className="h-56 flex flex-col justify-between animate-pulse"
             >
@@ -249,19 +291,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                 ))}
               </div>
             </div>
-          ) : error ? (
-            <div className="h-56 flex flex-col items-center justify-center text-center p-4 border border-dashed border-slate-300 dark:border-zinc-800/80 rounded-2xl">
-              <AlertCircle className="w-6 h-6 text-emerald-500 mb-2" />
-              <p className="font-extrabold text-xs text-slate-800 dark:text-slate-200">
-                {error.toLowerCase().includes('authenticated') ? 'Perlu Autentikasi' : 'Gagal Memuat Analitik'}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-xs mt-1 font-medium">
-                {error.toLowerCase().includes('authenticated')
-                  ? 'Silakan masuk atau daftarkan akun Anda untuk memuat grafik analitik pengeluaran harian dan bulanan.'
-                  : error}
-              </p>
-            </div>
-          ) : !hasExpenses ? (
+          ) : !data ? null : !hasExpenses ? (
             <div className="h-56 flex flex-col items-center justify-center text-center p-4 border border-dashed border-slate-300 dark:border-zinc-800/80 rounded-2xl">
               <BarChart3 className="w-8 h-8 text-slate-400 dark:text-slate-600 mb-2 opacity-60" />
               <p className="font-extrabold text-xs text-slate-800 dark:text-slate-200">Belum Ada Pengeluaran Tercatat</p>
@@ -387,7 +417,13 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                     return (
                       <g data-testid="living-chart-beacon" pointerEvents="none">
                         <line x1={pt.x} y1="20" x2={pt.x} y2="140" stroke="currentColor" strokeDasharray="3 3" className="text-emerald-500/40" strokeWidth="1" />
-                        <circle cx={pt.x} cy={pt.y} r={14} className="animate-ping fill-emerald-400/30" />
+                        <circle
+                          cx={pt.x}
+                          cy={pt.y}
+                          r={14}
+                          className="animate-ping motion-reduce:animate-none fill-emerald-400/30"
+                          style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
+                        />
                         <circle cx={pt.x} cy={pt.y} r={9} fill={isOver ? '#F43F5E' : '#10B981'} fillOpacity={0.25} />
                         <circle cx={pt.x} cy={pt.y} r={5} fill={isOver ? '#F43F5E' : '#10B981'} stroke="#FFFFFF" strokeWidth={2} />
                       </g>
@@ -405,7 +441,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
 
                   return (
                     <div
-                      className="absolute z-20 pointer-events-none -translate-x-1/2 bg-slate-900/95 dark:bg-[#141417]/95 border border-slate-700 dark:border-zinc-800/80 rounded-xl px-3 py-2 shadow-2xl backdrop-blur-xl text-center min-w-[140px] transition-all duration-150"
+                      className="absolute z-20 pointer-events-none -translate-x-1/2 bg-slate-900/95 dark:bg-[#141417]/95 border border-slate-700 dark:border-zinc-800/80 rounded-xl px-3 py-2 shadow-2xl backdrop-blur-xl text-center min-w-[140px] transition-all duration-150 motion-reduce:transition-none"
                       style={{
                         left: `${leftPct}%`,
                         top: pt.y > 60 ? `${(pt.y / 160) * 100 - 45}%` : `${(pt.y / 160) * 100 + 15}%`,
@@ -493,7 +529,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                           strokeDasharray={`${arcLength} ${CIRCUMFERENCE}`}
                           strokeDashoffset={-offset}
                           transform="rotate(-90 80 80)"
-                          className="transition-all duration-300 ease-out cursor-pointer"
+                          className="transition-all duration-200 ease-out cursor-pointer"
                           onMouseEnter={() => setHoveredCategoryIndex(idx)}
                           onMouseLeave={() => setHoveredCategoryIndex(null)}
                         />
@@ -609,7 +645,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                         >
                           <div
                             data-testid={`budget-progress-fill-${item.category_id || item.category_name}`}
-                            className={`h-full rounded-full transition-all duration-300 ${budgetFillColor}`}
+                            className={`h-full rounded-full transition-all duration-200 ${budgetFillColor}`}
                             style={{
                               width: `${Math.min(100, item.budget_spent_pct || 0)}%`,
                             }}
@@ -625,7 +661,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                           className="w-full h-1.5 bg-slate-100 dark:bg-zinc-900 rounded-full overflow-hidden"
                         >
                           <div
-                            className="h-full rounded-full transition-all duration-300"
+                            className="h-full rounded-full transition-all duration-200"
                             style={{
                               width: `${item.percentage}%`,
                               backgroundColor: itemColor,
@@ -671,7 +707,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                         strokeDasharray={`${incomeArc} ${CIRCUMFERENCE}`}
                         strokeDashoffset={0}
                         transform="rotate(-90 80 80)"
-                        className="transition-all duration-300 ease-out"
+                        className="transition-all duration-200 ease-out"
                       />
 
                       {/* Expense Arc (Rose #F43F5E) */}
@@ -685,7 +721,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                         strokeDasharray={`${expenseArc} ${CIRCUMFERENCE}`}
                         strokeDashoffset={-incomeArc}
                         transform="rotate(-90 80 80)"
-                        className="transition-all duration-300 ease-out"
+                        className="transition-all duration-200 ease-out"
                       />
 
                       {/* Center Text */}
@@ -788,7 +824,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                     />
                     {/* Fill clamped between 0 and 100% */}
                     <div
-                      className={`h-full rounded-full transition-all duration-300 ${
+                      className={`h-full rounded-full transition-all duration-200 ${
                         cashflowData.savings_rate >= 20
                           ? 'bg-emerald-500'
                           : cashflowData.savings_rate > 0
@@ -808,7 +844,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
 
         {/* Legend / Status Footer Row */}
         {period === 'daily' && dailyData && hasExpenses ? (
-          <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 font-bold px-2 pt-3 min-h-[32px]">
+          <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 font-bold px-2 pt-3 min-h-[38px]">
             <span className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Sesuai Jatah
             </span>
@@ -817,12 +853,12 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
             </span>
           </div>
         ) : period === 'monthly' && monthlyData && hasExpenses ? (
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold px-2 pt-3 min-h-[32px]">
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold px-2 pt-3 min-h-[38px]">
             <span>{monthlyData.items.length} Kategori Pengeluaran Terdata</span>
             <span>Distribusi Siklus Berjalan</span>
           </div>
         ) : period === 'cashflow' && cashflowData ? (
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold px-2 pt-3 min-h-[32px]">
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold px-2 pt-3 min-h-[38px]">
             <span className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Pemasukan
             </span>

@@ -57,10 +57,42 @@ Thumbs.db
 .vscode/
 *.swp
 
-# Superpowers SDD workspace & Claude Code
+# Superpowers SDD workspace, AI assistants & local tool caches
 .superpowers/
 .claude/
+.codex/
 .codegraph/
+.impeccable/
+.playwright-mcp/
+.vitest/
+.zcode/
+test-results/
+playwright-report/
+coverage/
+
+# Backups & runtime exports
+backups/
+
+# Personal, academic & internal planning/audit documents (kept locally, not tracked)
+*.pdf
+*.docx
+S1SI-CD-*
+CV_*
+*CV*.html
+*CV*.md
+CLAUDE.md
+PROJECT_AUDIT_REPORT.md
+docs/CD*.md
+docs/cd3/
+docs/cd4/
+docs/HKI_DESKRIPSI_CIPTAAN.md
+docs/SYSTEM_AUDIT_*.md
+docs/audit/
+docs/plans/
+docs/specs/
+docs/superpowers/
+docs/lessons.md
+scripts/export_hki_dossier.py
 
 # Databases & caches
 *.db

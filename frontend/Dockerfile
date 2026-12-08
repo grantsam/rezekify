@@ -4,7 +4,7 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json* .npmrc* ./
-RUN npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+RUN npm ci --legacy-peer-deps
 
 COPY . ./
 
@@ -21,8 +21,9 @@ FROM nginx:1.27-alpine AS runner
 # Remove default configuration
 RUN rm -rf /etc/nginx/conf.d/default.conf
 
-# Copy custom Nginx configuration
+# Copy custom Nginx configuration and security headers snippet
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx-security-headers.conf /etc/nginx/snippets/security-headers.conf
 
 # Copy compiled assets from builder
 COPY --from=builder /app/dist /usr/share/nginx/html

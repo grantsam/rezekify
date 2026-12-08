@@ -35,11 +35,11 @@ describe('VaultsView Component', () => {
     onOpenCreateVault: vi.fn(),
   };
 
-  it('renders "+ Tambah Vault" button with modern emerald token styling', () => {
+  it('renders "+ Tambah Pos" button with modern emerald token styling', () => {
     const handleOpenCreateVault = vi.fn();
     render(<VaultsView {...defaultProps} onOpenCreateVault={handleOpenCreateVault} />);
 
-    const createBtn = screen.getByRole('button', { name: /\+ Tambah Vault/i });
+    const createBtn = screen.getByRole('button', { name: /\+ Tambah Pos/i });
     expect(createBtn).toBeInTheDocument();
     expect(createBtn).toHaveClass('bg-emerald-500');
     expect(createBtn).not.toHaveClass('bg-gradient-to-r');
@@ -76,7 +76,7 @@ describe('VaultsView Component', () => {
     expect(screen.queryByText('Listrik & WiFi')).not.toBeInTheDocument();
   });
 
-  it('renders empty state with styled "Buat Vault Pertama" button when vaults is empty', () => {
+  it('renders empty state with styled "Buat Pos Pertama" button when vaults is empty', () => {
     const handleOpenCreateVault = vi.fn();
     render(
       <VaultsView
@@ -86,8 +86,8 @@ describe('VaultsView Component', () => {
       />
     );
 
-    expect(screen.getByText('Belum ada komitmen atau vault aktif')).toBeInTheDocument();
-    const firstVaultBtn = screen.getByRole('button', { name: /Buat Vault Pertama/i });
+    expect(screen.getByText('Belum ada pos tagihan atau tabungan')).toBeInTheDocument();
+    const firstVaultBtn = screen.getByRole('button', { name: /Buat Pos Pertama/i });
     expect(firstVaultBtn).toBeInTheDocument();
     expect(firstVaultBtn).toHaveClass('bg-emerald-500');
     expect(firstVaultBtn).not.toHaveClass('bg-gradient-to-r');

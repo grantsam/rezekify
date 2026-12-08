@@ -50,7 +50,7 @@ describe('LumpSumAllocationModal Component', () => {
       />
     );
 
-    expect(screen.getByText(/Alokasi Lump-Sum Multi-Vault/i)).toBeInTheDocument();
+    expect(screen.getByText(/Bagi Dana ke Pos \(Lump-Sum\)/i)).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Masukkan total nominal/i)).toBeInTheDocument();
     expect(screen.getByText(/Listrik PLN/i)).toBeInTheDocument();
     expect(screen.getByText(/Dana Darurat/i)).toBeInTheDocument();
@@ -222,8 +222,9 @@ describe('LumpSumAllocationModal Component', () => {
     fireEvent.change(input, { target: { value: '500000' } });
 
     // Select GoPay as source account
-    const select = screen.getByLabelText(/Rekening Sumber/i);
-    fireEvent.change(select, { target: { value: 'acc-wallet' } });
+    const select = screen.getByRole('combobox', { name: /Rekening Sumber/i });
+    fireEvent.click(select);
+    fireEvent.click(screen.getByRole('option', { name: /GoPay/i }));
 
     const submitBtn = screen.getByRole('button', { name: /Kunci & Alokasikan Dana/i });
     expect(submitBtn).toBeDisabled();

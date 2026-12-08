@@ -23,6 +23,7 @@ import {
   getSettings,
   validateAIKey,
   updateAISettings,
+  switchActiveAIModel,
   unlinkTelegram,
   getTelegramPairingCode,
   updateUserProfile,
@@ -56,10 +57,123 @@ import {
   CashflowSummaryResponse,
 } from '../types/api';
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => { resolve = res; });
+  return { promise, resolve };
+}
+
+const response = (data: unknown, status = 200) => ({
+  ok: status >= 200 && status < 300, status, json: async () => data,
+}) as Response;
+
 describe('apiClient authentication headers and utilities', () => {
   beforeEach(() => {
     clearAuthToken();
     vi.restoreAllMocks();
+  });
+
+  it.each(['different-token', 'same-token'])('isolates pending refresh storage and promise ownership after relogin (%s)', async (nextToken) => {
+    setAuthToken('same-token');
+    const oldResponse = deferred<Response>();
+    const currentResponse = deferred<Response>();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockReturnValueOnce(oldResponse.promise).mockReturnValueOnce(currentResponse.promise);
+    const oldRefresh = refreshAuthToken();
+    clearAuthToken();
+    setAuthToken(nextToken);
+    const currentRefresh = refreshAuthToken();
+    try {
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      oldResponse.resolve(response({ access_token: 'obsolete-rotated-token' }));
+      expect(await oldRefresh).toBeNull();
+      expect(getAuthToken()).toBe(nextToken);
+      const joinedRefresh = refreshAuthToken();
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      currentResponse.resolve(response({ access_token: 'current-rotated-token' }));
+      expect(await currentRefresh).toBe('current-rotated-token');
+      expect(await joinedRefresh).toBe('current-rotated-token');
+      expect(getAuthToken()).toBe('current-rotated-token');
+    } finally {
+      oldResponse.resolve(response({ access_token: 'obsolete-rotated-token' }));
+      currentResponse.resolve(response({ access_token: 'current-rotated-token' }));
+      await Promise.allSettled([oldRefresh, currentRefresh]);
+    }
+  });
+
+  it.each(['/auth/logout', '/accounts'])('old %s 401 cannot clear, redirect or refresh the new session', async (endpoint) => {
+    setAuthToken('same-token');
+    const pending = deferred<Response>();
+    const originalLocation = window.location;
+    delete (window as any).location;
+    window.location = { pathname: '/dashboard', href: 'http://localhost/dashboard' } as any;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(pending.promise)
+      .mockResolvedValue(response({ detail: 'Old session expired' }, 401));
+    const oldRequest = apiFetch(endpoint).catch((error: Error) => error);
+    clearAuthToken();
+    setAuthToken('same-token');
+    try {
+      pending.resolve(response({ detail: 'Old session expired' }, 401));
+      expect(await oldRequest).toBeInstanceOf(Error);
+      expect(getAuthToken()).toBe('same-token');
+      expect(window.location.href).toBe('http://localhost/dashboard');
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      (window as any).location = originalLocation;
+    }
+  });
+
+  it.each(['different-token', 'same-token'])('never retries an old request with a new session credential (%s)', async (nextToken) => {
+    setAuthToken('same-token');
+    const refreshStarted = deferred<void>();
+    const pendingRefresh = deferred<Response>();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('/auth/refresh')) {
+        refreshStarted.resolve();
+        return pendingRefresh.promise;
+      }
+      return response({ detail: 'Expired' }, 401);
+    });
+    const oldRequest = apiFetch('/accounts').catch((error: Error) => error);
+    await refreshStarted.promise;
+    clearAuthToken();
+    setAuthToken(nextToken);
+    pendingRefresh.resolve(response({ access_token: 'obsolete-token' }));
+    expect(await oldRequest).toBeInstanceOf(Error);
+    expect(getAuthToken()).toBe(nextToken);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls.filter(([url]) => String(url).endsWith('/accounts'))).toHaveLength(1);
+  });
+
+  it('rejects an old successful response whose JSON finishes after a same-token relogin', async () => {
+    setAuthToken('same-token');
+    const jsonStarted = deferred<void>();
+    const json = deferred<unknown>();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true, status: 200,
+      json: () => { jsonStarted.resolve(); return json.promise; },
+    } as Response);
+    const oldRequest = apiFetch('/accounts').catch((error: Error) => error);
+    await jsonStarted.promise;
+    clearAuthToken();
+    setAuthToken('same-token');
+    json.resolve([{ id: 'old-private-account' }]);
+    expect(await oldRequest).toBeInstanceOf(Error);
+    expect(getAuthToken()).toBe('same-token');
+  });
+
+  it('does not refresh an old CSV request under the new session', async () => {
+    setAuthToken('same-token');
+    const pending = deferred<Response>();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(pending.promise)
+      .mockResolvedValue(response({ detail: 'Expired' }, 401));
+    const download = downloadTransactionsCSV().catch((error: Error) => error);
+    clearAuthToken();
+    setAuthToken('same-token');
+    pending.resolve(response({ detail: 'Expired' }, 401));
+    expect(await download).toBeInstanceOf(Error);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(getAuthToken()).toBe('same-token');
   });
 
   it('injects Bearer token when token is set', () => {
@@ -928,6 +1042,45 @@ describe('Settings and BYOK API Client functions', () => {
           base_url: 'https://api.openai.com/v1',
           model: 'gpt-4o-mini',
           api_key: 'custom-key-99',
+        }),
+      })
+    );
+  });
+
+  it('switchActiveAIModel sends PUT /settings/ai/active-model and returns updated AISettingsResponse', async () => {
+    setAuthToken('settings-token');
+    const mockUpdated = {
+      is_custom_ai_enabled: true,
+      provider: 'CUSTOM' as const,
+      protocol: 'ANTHROPIC' as const,
+      base_url: 'https://api.anthropic.com',
+      model: 'claude-3-5-sonnet-latest',
+      has_api_key: true,
+      key_hint: '...2222',
+      active_profile_id: 'prof-anthropic',
+      profiles: [],
+      available_models: [],
+    };
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => mockUpdated,
+    });
+
+    const payload = {
+      provider: 'CUSTOM' as const,
+      profile_id: 'prof-anthropic',
+      model: 'claude-3-5-sonnet-latest',
+    };
+    const res = await switchActiveAIModel(payload);
+    expect(res).toEqual(mockUpdated);
+    expect(global.fetch).toHaveBeenCalledWith(
+      'http://localhost:8000/api/v1/settings/ai/active-model',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify(payload),
+        headers: expect.objectContaining({
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer settings-token',
         }),
       })
     );

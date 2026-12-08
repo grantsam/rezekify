@@ -3,7 +3,7 @@ import { Loader2, PiggyBank, Receipt, Lock, Pencil } from 'lucide-react';
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Button } from '@heroui/react';
 import { Vault, VaultType } from '../types/api';
 import { apiFetch, apiClient } from '../services/apiClient';
-import { MODAL_MOTION_PROPS } from '../utils/motion';
+import { MODAL_MOTION_PROPS, useHasBeenOpened, useLatchedValue } from '../utils/motion';
 
 export interface VaultModalProps {
   isOpen: boolean;
@@ -33,7 +33,9 @@ export const VaultModal: React.FC<VaultModalProps> = ({
   initialVault,
   mode,
 }) => {
-  const activeVault = vault ?? initialVault;
+  const rawVault = vault ?? initialVault;
+  const hasOpened = useHasBeenOpened(isOpen);
+  const activeVault = useLatchedValue(rawVault, isOpen);
   const isEdit = mode === 'edit' || Boolean(activeVault);
 
   const [name, setName] = useState('');
@@ -46,6 +48,7 @@ export const VaultModal: React.FC<VaultModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isOpen) return;
     if (isEdit && activeVault) {
       setName(activeVault.name || '');
       setVaultType(activeVault.vault_type || 'FIXED_BILL');
@@ -78,20 +81,10 @@ export const VaultModal: React.FC<VaultModalProps> = ({
     observer.observe(node, { attributes: true, attributeFilter: ['aria-labelledby'] });
   }, [titleId]);
 
-  if (!isOpen || (isEdit && !activeVault)) return null;
-
-  const resetForm = () => {
-    setName('');
-    setVaultType('FIXED_BILL');
-    setTargetAmount('');
-    setAllocatedAmount('');
-    setTargetDate('');
-    setIsLocked(false);
-    setErrorMsg(null);
-  };
+  if (!hasOpened || (isEdit && ((isOpen && !rawVault) || !activeVault))) return null;
 
   const handleClose = () => {
-    resetForm();
+    setErrorMsg(null);
     onClose();
   };
 

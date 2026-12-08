@@ -860,6 +860,8 @@ class AgentToolDispatcher:
 
             self.db.commit()
             self.db.refresh(vault)
+            self.db.refresh(acc)
+            self.db.refresh(tx)
             RunwayService.clear_cache(user_id=user_id)
             return {
                 "status": "success",
@@ -872,6 +874,15 @@ class AgentToolDispatcher:
                     "is_locked": vault.is_locked,
                 },
                 "transaction_id": str(tx.id),
+                "transaction": {
+                    "id": str(tx.id),
+                    "amount": pay_amount,
+                    "account_name": acc.name,
+                    "category_name": cat.name,
+                    "description": tx.description,
+                    "type": "EXPENSE",
+                    "account_balance_after": acc.current_balance,
+                },
             }
 
         elif action == "toggle_lock":

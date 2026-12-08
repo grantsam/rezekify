@@ -1,56 +1,61 @@
 import React from 'react';
 import Navbar from '../components/landing/Navbar';
 import HeroSection from '../components/landing/HeroSection';
+import AboutSection from '../components/landing/AboutSection';
+import FeaturesSection from '../components/landing/FeatureSection';
+import FooterSection from '../components/landing/FooterSection';
 import ScrollReveal from '../components/common/ScrollReveal';
 
-const AboutSection = React.lazy(() => import('../components/landing/AboutSection'));
-const FeaturesSection = React.lazy(() => import('../components/landing/FeatureSection'));
+// Heavy sections that import framer-motion are code-split
 const BenefitsSection = React.lazy(() => import('../components/landing/BenefitSection'));
 const HowItWorksSection = React.lazy(() => import('../components/landing/WorkflowSection'));
 const FaqSection = React.lazy(() => import('../components/landing/FaqSection'));
 const CtaSection = React.lazy(() => import('../components/landing/CtaSection'));
-const FooterSection = React.lazy(() => import('../components/landing/FooterSection'));
 
 export default function LandingPage() {
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#0c0c0e] text-slate-900 dark:text-white transition-colors duration-300 overflow-hidden">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#0c0c0e] text-slate-900 dark:text-white transition-colors duration-300 overflow-x-clip">
       <Navbar />
 
       <main>
         <HeroSection />
 
-        <React.Suspense fallback={null}>
-          <ScrollReveal direction="up" delay={0.1}>
-            <AboutSection />
-          </ScrollReveal>
+        <ScrollReveal direction="up" delay={0.1}>
+          <AboutSection />
+        </ScrollReveal>
 
-          <ScrollReveal direction="up" delay={0.1}>
-            <FeaturesSection />
-          </ScrollReveal>
+        <ScrollReveal direction="up" delay={0.1}>
+          <FeaturesSection />
+        </ScrollReveal>
 
-          <ScrollReveal direction="up" delay={0.1}>
+        <ScrollReveal direction="up" delay={0.1}>
+          <React.Suspense fallback={<div className="min-h-[240px]" aria-hidden="true" />}>
             <BenefitsSection />
-          </ScrollReveal>
+          </React.Suspense>
+        </ScrollReveal>
 
-          <ScrollReveal direction="up" delay={0.1}>
+        <ScrollReveal direction="up" delay={0.1}>
+          <React.Suspense fallback={<div className="min-h-[240px]" aria-hidden="true" />}>
             <HowItWorksSection />
-          </ScrollReveal>
+          </React.Suspense>
+        </ScrollReveal>
 
-          <ScrollReveal direction="up" delay={0.1}>
+        <ScrollReveal direction="up" delay={0.1}>
+          <React.Suspense fallback={<div className="min-h-[240px]" aria-hidden="true" />}>
             <FaqSection />
-          </ScrollReveal>
+          </React.Suspense>
+        </ScrollReveal>
 
-          <ScrollReveal direction="none" delay={0.1}>
+        <ScrollReveal direction="none" delay={0.1}>
+          <React.Suspense fallback={<div className="min-h-[240px]" aria-hidden="true" />}>
             <CtaSection />
-          </ScrollReveal>
-        </React.Suspense>
+          </React.Suspense>
+        </ScrollReveal>
       </main>
 
-      <React.Suspense fallback={null}>
-        <ScrollReveal direction="up" delay={0.1}>
-          <FooterSection />
-        </ScrollReveal>
-      </React.Suspense>
+      <ScrollReveal direction="up" delay={0.1}>
+        <FooterSection />
+      </ScrollReveal>
     </div>
   );
 }

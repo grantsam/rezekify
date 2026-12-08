@@ -90,7 +90,7 @@ export default function HowItWorksSection() {
           
           <div>
             <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#10B981]/15 dark:bg-[#10B981]/20 border border-[#10B981]/30 text-[#0F766E] dark:text-[#10B981] text-xs font-bold tracking-wide backdrop-blur-md shadow-sm">
-              <span className="w-2 h-2 rounded-full bg-[#10B981] animate-ping" />
+              <span className="w-2 h-2 rounded-full bg-[#10B981]" />
               Cara Penggunaan Rezekify
             </div>
           </div>
@@ -188,7 +188,7 @@ export default function HowItWorksSection() {
                   <p className="text-xs text-slate-500 dark:text-zinc-400">Akses fleksibel dari Web & Mobile</p>
                 </div>
 
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-teal-600 to-emerald-500 text-white flex items-center justify-center text-xl shadow-lg shrink-0 animate-pulse">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-teal-600 to-emerald-500 text-white flex items-center justify-center text-xl shadow-lg shrink-0">
                   <Laptop className="w-4 h-4 text-emerald-400" />
                 </div>
               </div>

@@ -110,13 +110,13 @@ export default function FeaturesSection() {
           <div className="lg:col-span-5 flex justify-center">
             <div className="relative w-full max-w-[310px] sm:max-w-[330px] transition-transform duration-500 hover:scale-[1.02]">
               
-              <div className="absolute inset-0 bg-gradient-to-tr from-[#0F766E]/40 to-[#10B981]/30 rounded-[48px] blur-2xl -z-10 animate-pulse duration-[5000ms]" />
+              <div className="absolute inset-0 bg-gradient-to-tr from-[#0F766E]/40 to-[#10B981]/30 rounded-[48px] blur-2xl -z-10" />
 
               <div className="relative rounded-[40px] p-4 bg-white/70 dark:bg-[#141417] backdrop-blur-2xl border-4 border-white/80 dark:border-zinc-800/80 shadow-2xl shadow-black/15 space-y-4">
 
                 <div className="flex items-center justify-between px-3 pt-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#10B981] animate-ping" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
                     <span className="text-[11px] font-bold text-slate-800 dark:text-white">Rezekify App</span>
                   </div>
                   <div className="w-12 h-3 rounded-full bg-slate-300/60 dark:bg-slate-700/60" />
@@ -153,11 +153,11 @@ export default function FeaturesSection() {
                     <span className="text-[#10B981]">+18% Stabil</span>
                   </div>
                   <div className="flex items-end gap-1.5 h-16 pt-2">
-                    <div className="w-full bg-[#10B981]/20 rounded-t-sm h-[40%] hover:h-[70%] transition-all" />
-                    <div className="w-full bg-[#10B981]/40 rounded-t-sm h-[65%] hover:h-[80%] transition-all" />
-                    <div className="w-full bg-[#10B981] rounded-t-sm h-[90%] hover:h-[100%] transition-all" />
-                    <div className="w-full bg-[#10B981]/30 rounded-t-sm h-[50%] hover:h-[60%] transition-all" />
-                    <div className="w-full bg-[#0F766E] rounded-t-sm h-[75%] hover:h-[85%] transition-all" />
+                    <div className="w-full bg-[#10B981]/20 rounded-t-sm h-[40%] origin-bottom transition-transform duration-200 hover:scale-y-110" />
+                    <div className="w-full bg-[#10B981]/40 rounded-t-sm h-[65%] origin-bottom transition-transform duration-200 hover:scale-y-110" />
+                    <div className="w-full bg-[#10B981] rounded-t-sm h-[90%] origin-bottom transition-transform duration-200 hover:scale-y-110" />
+                    <div className="w-full bg-[#10B981]/30 rounded-t-sm h-[50%] origin-bottom transition-transform duration-200 hover:scale-y-110" />
+                    <div className="w-full bg-[#0F766E] rounded-t-sm h-[75%] origin-bottom transition-transform duration-200 hover:scale-y-110" />
                   </div>
                 </div>
 
@@ -169,7 +169,7 @@ export default function FeaturesSection() {
 
             <div>
               <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#10B981]/15 dark:bg-[#10B981]/20 border border-[#10B981]/30 text-[#0F766E] dark:text-[#10B981] text-xs font-bold tracking-wide backdrop-blur-md shadow-sm">
-                <span className="w-2 h-2 rounded-full bg-[#10B981] animate-ping" />
+                <span className="w-2 h-2 rounded-full bg-[#10B981]" />
                 Fitur Unggulan
               </div>
             </div>

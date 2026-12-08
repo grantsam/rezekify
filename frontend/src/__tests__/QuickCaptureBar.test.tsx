@@ -15,7 +15,25 @@ describe('QuickCaptureBar Component', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Pilih struk belanja/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Rekam pesan suara/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pilih struk belanja/i })).toHaveClass('min-w-[38px]', 'min-h-[38px]');
+    expect(screen.getByRole('button', { name: /Rekam pesan suara/i })).toHaveClass('min-w-[38px]', 'min-h-[38px]');
     expect(screen.getByText('↵ Enter')).toBeInTheDocument();
+  });
+
+  it('keeps receipt and microphone controls above the project hit-area minimum', () => {
+    render(<QuickCaptureBar onSubmit={vi.fn()} onVoiceSubmit={vi.fn()} />);
+
+    expect(screen.getByRole('button', { name: /Pilih struk belanja/i })).toHaveClass('min-w-[38px]', 'min-h-[38px]');
+    expect(screen.getByRole('button', { name: /Rekam pesan suara/i })).toHaveClass('min-w-[38px]', 'min-h-[38px]');
+  });
+
+  it('submits from the labelled command bar button', async () => {
+    const handleSubmit = vi.fn();
+    render(<QuickCaptureBar onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} />);
+
+    fireEvent.change(screen.getByPlaceholderText(/Ketik mutasi/i), { target: { value: 'Beli kopi 25rb' } });
+    fireEvent.click(screen.getByRole('button', { name: /Kirim mutasi/i }));
+    await waitFor(() => expect(handleSubmit).toHaveBeenCalledWith({ text: 'Beli kopi 25rb', file: null }));
   });
 
   it('renders suggestion chips and clicking a chip sets input value', () => {
@@ -218,5 +236,48 @@ describe('QuickCaptureBar Component', () => {
     fireEvent.change(input, { target: { value: 'Manual typing text' } });
     expect(input.value).toBe('Manual typing text');
     expect(handleDraftConsumed).not.toHaveBeenCalled();
+  });
+
+  it('renders Sparkles button and triggers onOpenChat with current text input', () => {
+    const handleOpenChat = vi.fn();
+    render(<QuickCaptureBar onSubmit={vi.fn()} onVoiceSubmit={vi.fn()} onOpenChat={handleOpenChat} />);
+
+    const chatBtn = screen.getByRole('button', { name: /Buka Percakapan AI Copilot/i });
+    expect(chatBtn).toBeInTheDocument();
+
+    const input = screen.getByPlaceholderText(/Ketik mutasi/i);
+    fireEvent.change(input, { target: { value: 'analisis cashflow minggu ini' } });
+    fireEvent.click(chatBtn);
+
+    expect(handleOpenChat).toHaveBeenCalledWith('analisis cashflow minggu ini');
+  });
+
+  it('renders Tanya Copilot suggestion chip when onOpenChat is provided and triggers callback', () => {
+    const handleOpenChat = vi.fn();
+    render(<QuickCaptureBar onSubmit={vi.fn()} onVoiceSubmit={vi.fn()} onOpenChat={handleOpenChat} />);
+
+    const copilotChip = screen.getByRole('button', { name: /Buka percakapan dengan AI Copilot/i });
+    expect(copilotChip).toBeInTheDocument();
+    expect(screen.getByText('Tanya Copilot...')).toBeInTheDocument();
+
+    fireEvent.click(copilotChip);
+    expect(handleOpenChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders inline chat link in toast notification when onOpenChat is provided', () => {
+    const handleOpenChat = vi.fn();
+    render(
+      <QuickCaptureBar
+        onSubmit={vi.fn()}
+        onVoiceSubmit={vi.fn()}
+        toastMessage={{ text: 'Struk berhasil dicatat!', isError: false }}
+        onOpenChat={handleOpenChat}
+      />
+    );
+
+    const chatLink = screen.getByRole('button', { name: /Buka Chat →/i });
+    expect(chatLink).toBeInTheDocument();
+    fireEvent.click(chatLink);
+    expect(handleOpenChat).toHaveBeenCalledTimes(1);
   });
 });

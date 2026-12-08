@@ -19,7 +19,7 @@ export default function CtaSection() {
               
               <div>
                 <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#10B981]/15 dark:bg-[#10B981]/20 border border-[#10B981]/30 text-[#0F766E] dark:text-[#10B981] text-xs font-bold tracking-wide backdrop-blur-md shadow-sm">
-                  <span className="w-2 h-2 rounded-full bg-[#10B981] animate-ping" />
+                  <span className="w-2 h-2 rounded-full bg-[#10B981]" />
                   Mulai Bersama Rezekify
                 </div>
               </div>
