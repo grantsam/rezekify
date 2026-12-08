@@ -1,0 +1,227 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+export const config = {
+  api: {
+    bodyParser: false,
+  },
+};
+
+export const MAX_PROXY_BODY_BYTES = 4_500_000;
+const ALLOWED_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']);
+const FORWARDED_REQUEST_HEADERS = [
+  'authorization',
+  'cookie',
+  'content-type',
+  'accept',
+  'accept-language',
+  'user-agent',
+  'origin',
+  'referer',
+  'x-telegram-bot-api-secret-token',
+] as const;
+const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+  'content-encoding',
+  'content-length',
+  'set-cookie',
+]);
+
+class PayloadTooLargeError extends Error {
+  constructor() {
+    super('Payload exceeds gateway limit');
+  }
+}
+
+function sendJson(res: ServerResponse, statusCode: number, payload: Record<string, string>): void {
+  const body = Buffer.from(JSON.stringify(payload), 'utf-8');
+  res.statusCode = statusCode;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(body);
+}
+
+function normalizeBackendOrigin(rawOrigin: string | undefined): string | null {
+  const trimmed = rawOrigin?.trim().replace(/\/+$/, '');
+  if (!trimmed) {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function resolveTargetPath(rawUrl: string | undefined): string | null {
+  if (!rawUrl) {
+    return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl, 'http://gateway.local');
+  } catch {
+    return null;
+  }
+
+  const { pathname, search } = parsed;
+  if (!pathname.startsWith('/api/') && pathname !== '/api') {
+    return null;
+  }
+  if (pathname.split('/').some((segment) => segment === '..' || segment === '.')) {
+    return null;
+  }
+
+  if (pathname === '/api/healthz') {
+    return `/healthz${search}`;
+  }
+  return `${pathname}${search}`;
+}
+
+function pickHeader(req: IncomingMessage, name: string): string | undefined {
+  const value = req.headers[name];
+  if (Array.isArray(value)) {
+    return value.join(', ');
+  }
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+async function readBoundedBody(req: IncomingMessage): Promise<Buffer> {
+  const rawLength = pickHeader(req, 'content-length');
+  if (rawLength !== undefined) {
+    const parsedLength = Number(rawLength);
+    if (Number.isFinite(parsedLength) && parsedLength > MAX_PROXY_BODY_BYTES) {
+      throw new PayloadTooLargeError();
+    }
+  }
+
+  const chunks: Buffer[] = [];
+  let total = 0;
+
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > MAX_PROXY_BODY_BYTES) {
+      throw new PayloadTooLargeError();
+    }
+    chunks.push(buf);
+  }
+
+  return Buffer.concat(chunks);
+}
+
+function buildUpstreamHeaders(req: IncomingMessage, gatewaySecret: string): Headers {
+  const headers = new Headers();
+  for (const name of FORWARDED_REQUEST_HEADERS) {
+    const value = pickHeader(req, name);
+    if (value !== undefined) {
+      headers.set(name, value);
+    }
+  }
+
+  const forwardedFor = pickHeader(req, 'x-forwarded-for') ?? req.socket?.remoteAddress;
+  if (forwardedFor) {
+    headers.set('x-forwarded-for', forwardedFor);
+  }
+  headers.set('x-forwarded-proto', pickHeader(req, 'x-forwarded-proto') ?? 'https');
+  headers.set('x-gateway-secret', gatewaySecret);
+  // Avoid double-decompression mismatches when relaying upstream buffers to the client.
+  headers.set('accept-encoding', 'identity');
+  return headers;
+}
+
+function applyUpstreamHeaders(res: ServerResponse, upstream: Response): void {
+  upstream.headers.forEach((value, key) => {
+    if (!HOP_BY_HOP_RESPONSE_HEADERS.has(key.toLowerCase())) {
+      res.setHeader(key, value);
+    }
+  });
+
+  const headersWithSetCookie = upstream.headers as Headers & { getSetCookie?: () => string[] };
+  const setCookies =
+    typeof headersWithSetCookie.getSetCookie === 'function'
+      ? headersWithSetCookie.getSetCookie()
+      : [];
+  if (setCookies.length > 0) {
+    res.setHeader('set-cookie', setCookies);
+  } else {
+    const singleCookie = upstream.headers.get('set-cookie');
+    if (singleCookie) {
+      res.setHeader('set-cookie', singleCookie);
+    }
+  }
+}
+
+export async function proxyRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const backendOrigin = normalizeBackendOrigin(process.env.BACKEND_ORIGIN);
+  const gatewaySecret = process.env.GATEWAY_SECRET?.trim() ?? '';
+  if (!backendOrigin || !gatewaySecret) {
+    sendJson(res, 503, { detail: 'Gateway not configured' });
+    return;
+  }
+
+  const method = (req.method ?? 'GET').toUpperCase();
+  if (!ALLOWED_METHODS.has(method)) {
+    sendJson(res, 405, { detail: 'Method not allowed' });
+    return;
+  }
+
+  const targetPath = resolveTargetPath(req.url);
+  if (!targetPath) {
+    sendJson(res, 400, { detail: 'Invalid gateway path' });
+    return;
+  }
+
+  let bodyBuffer: Buffer | undefined;
+  if (method !== 'GET' && method !== 'HEAD') {
+    try {
+      const read = await readBoundedBody(req);
+      if (read.length > 0) {
+        bodyBuffer = read;
+      }
+    } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        sendJson(res, 413, {
+          detail: 'Payload melebihi batas gateway 4.5 MB. Kompres gambar atau kurangi ukuran file.',
+        });
+        return;
+      }
+      sendJson(res, 400, { detail: 'Failed to read request body' });
+      return;
+    }
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30_000);
+
+  try {
+    const upstream = await fetch(`${backendOrigin}${targetPath}`, {
+      method,
+      headers: buildUpstreamHeaders(req, gatewaySecret),
+      body: bodyBuffer ? new Uint8Array(bodyBuffer) : undefined,
+      redirect: 'manual',
+      signal: controller.signal,
+    });
+
+    res.statusCode = upstream.status;
+    applyUpstreamHeaders(res, upstream);
+    const responseBytes = Buffer.from(await upstream.arrayBuffer());
+    res.end(responseBytes);
+  } catch {
+    sendJson(res, 502, { detail: 'Upstream gateway unavailable' });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export default proxyRequest;

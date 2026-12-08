@@ -1,0 +1,84 @@
+name: CD Deploy Frontend (Vercel)
+
+on:
+  workflow_run:
+    workflows: ["CI Pipeline"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-frontend-vercel
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-frontend:
+    name: Deploy Frontend & 1-Door Proxy to Vercel
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Validate Vercel Deployment Secrets
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          BACKEND_ORIGIN: ${{ secrets.BACKEND_ORIGIN }}
+          GATEWAY_SECRET: ${{ secrets.GATEWAY_SECRET }}
+        run: |
+          missing=""
+          for key in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID BACKEND_ORIGIN GATEWAY_SECRET; do
+            eval "val=\${$key:-}"
+            if [ -z "$val" ]; then
+              missing="$missing $key"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "ERROR: Missing required GitHub Secrets:$missing"
+            echo "Configure them in Repository Settings -> Secrets and variables -> Actions (see docs/DEPLOYMENT.md)."
+            exit 1
+          fi
+
+      - name: Sync Vercel Env, Build & Deploy Production
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          BACKEND_ORIGIN: ${{ secrets.BACKEND_ORIGIN }}
+          GATEWAY_SECRET: ${{ secrets.GATEWAY_SECRET }}
+          VITE_API_URL: /api/v1
+        run: |
+          npx vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN" >/dev/null
+          npx vercel@latest env rm BACKEND_ORIGIN production --yes --token="$VERCEL_TOKEN" >/dev/null 2>&1 || true
+          printf '%s' "$BACKEND_ORIGIN" | npx vercel@latest env add BACKEND_ORIGIN production --token="$VERCEL_TOKEN" >/dev/null
+          npx vercel@latest env rm GATEWAY_SECRET production --yes --token="$VERCEL_TOKEN" >/dev/null 2>&1 || true
+          printf '%s' "$GATEWAY_SECRET" | npx vercel@latest env add GATEWAY_SECRET production --token="$VERCEL_TOKEN" >/dev/null
+
+          npx vercel@latest build --prod --token="$VERCEL_TOKEN"
+          DEPLOY_URL=$(npx vercel@latest deploy --prebuilt --prod --token="$VERCEL_TOKEN" | tail -n 1 | tr -d '[:space:]')
+          echo "Deployed Vercel URL: $DEPLOY_URL"
+
+          for attempt in $(seq 1 6); do
+            if curl -fsS "${DEPLOY_URL}/healthz" >/dev/null; then
+              echo "End-to-end 1-door /healthz check passed via Vercel!"
+              exit 0
+            fi
+            sleep 5
+          done
+
+          echo "WARNING: ${DEPLOY_URL}/healthz did not return 200 yet. Ensure CD Deploy Backend (EC2) is running and FRONTEND_ORIGIN matches your Vercel domain."
+          exit 1

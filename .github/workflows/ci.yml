@@ -106,12 +106,19 @@ jobs:
           docker compose --env-file .env.docker.example config -q
           docker compose --env-file .env.docker.example -f docker-compose.yml -f docker-compose.local.yml config -q
           docker compose --env-file .env.docker.example -f docker-compose.yml -f docker-compose.prod.yml config -q
+          docker compose --env-file .env.docker.example -f docker-compose.backend.yml config -q
 
       - name: Validate Caddy Production Config
         run: |
           docker run --rm \
             -v "${{ github.workspace }}/docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
             -e APP_DOMAIN=finance.example.com \
+            caddy:2.9-alpine \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          docker run --rm \
+            -v "${{ github.workspace }}/docker/caddy/Caddyfile.backend:/etc/caddy/Caddyfile:ro" \
+            -e APP_DOMAIN=api.example.com \
+            -e GATEWAY_SECRET=ci-dummy-gateway-secret \
             caddy:2.9-alpine \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 

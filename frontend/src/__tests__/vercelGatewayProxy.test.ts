@@ -1,0 +1,179 @@
+import { Readable } from 'node:stream';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MAX_PROXY_BODY_BYTES, proxyRequest } from '../../api/[...path]';
+
+interface MockResponseCapture {
+  res: ServerResponse;
+  getStatus: () => number;
+  getHeaders: () => Record<string, string | string[]>;
+  getBodyText: () => string;
+  getBodyBuffer: () => Buffer;
+}
+
+function createMockReq(options: {
+  method?: string;
+  url?: string;
+  headers?: Record<string, string>;
+  chunks?: Buffer[];
+}): IncomingMessage {
+  const stream = Readable.from(options.chunks ?? []) as unknown as IncomingMessage;
+  stream.method = options.method ?? 'GET';
+  stream.url = options.url ?? '/api/v1/dashboard/summary';
+  stream.headers = options.headers ?? {};
+  (stream as unknown as { socket: { remoteAddress: string } }).socket = {
+    remoteAddress: '203.0.113.50',
+  };
+  return stream;
+}
+
+function createMockRes(): MockResponseCapture {
+  const headers: Record<string, string | string[]> = {};
+  let body: Buffer = Buffer.alloc(0);
+  const res = {
+    statusCode: 200,
+    setHeader(name: string, value: string | string[]) {
+      headers[name.toLowerCase()] = value;
+      return this;
+    },
+    end(chunk?: unknown) {
+      if (chunk !== undefined) {
+        body = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+      }
+      return this;
+    },
+  } as unknown as ServerResponse;
+
+  return {
+    res,
+    getStatus: () => res.statusCode,
+    getHeaders: () => headers,
+    getBodyText: () => body.toString('utf-8'),
+    getBodyBuffer: () => body,
+  };
+}
+
+describe('Vercel 1-door Gateway Proxy (/api/[...path])', () => {
+  const originalEnv = { ...process.env };
+
+  beforeEach(() => {
+    process.env.BACKEND_ORIGIN = 'https://43-218-136-123.sslip.io/';
+    process.env.GATEWAY_SECRET = 'test-gateway-secret-123';
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+    vi.unstubAllGlobals();
+  });
+
+  it('forwards API query, auth headers, and injects X-Gateway-Secret', async () => {
+    const fetchMock = vi.fn(async () => {
+      const headers = new Headers({ 'content-type': 'application/json' });
+      headers.append('set-cookie', 'refresh_token=abc; Path=/api/v1/auth; HttpOnly; Secure');
+      headers.append('set-cookie', 'csrf_hint=xyz; Path=/; Secure');
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const req = createMockReq({
+      method: 'GET',
+      url: '/api/v1/dashboard/summary?range=30d',
+      headers: {
+        authorization: 'Bearer jwt-token',
+        cookie: 'refresh_token=old',
+        'x-telegram-bot-api-secret-token': 'tg-secret',
+      },
+    });
+    const resCapture = createMockRes();
+
+    await proxyRequest(req, resCapture.res);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [targetUrl, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(targetUrl).toBe('https://43-218-136-123.sslip.io/api/v1/dashboard/summary?range=30d');
+    const forwardedHeaders = init.headers as Headers;
+    expect(forwardedHeaders.get('x-gateway-secret')).toBe('test-gateway-secret-123');
+    expect(forwardedHeaders.get('authorization')).toBe('Bearer jwt-token');
+    expect(forwardedHeaders.get('cookie')).toBe('refresh_token=old');
+    expect(forwardedHeaders.get('x-telegram-bot-api-secret-token')).toBe('tg-secret');
+
+    expect(resCapture.getStatus()).toBe(200);
+    expect(resCapture.getBodyText()).toBe('{"ok":true}');
+    const setCookies = resCapture.getHeaders()['set-cookie'];
+    expect(Array.isArray(setCookies) ? setCookies.length : 0).toBe(2);
+  });
+
+  it('rewrites /api/healthz to backend /healthz', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"status":"healthy"}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const req = createMockReq({ method: 'GET', url: '/api/healthz' });
+    const resCapture = createMockRes();
+
+    await proxyRequest(req, resCapture.res);
+
+    const [targetUrl] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(targetUrl).toBe('https://43-218-136-123.sslip.io/healthz');
+    expect(resCapture.getStatus()).toBe(200);
+  });
+
+  it('forwards raw multipart/binary POST payloads intact', async () => {
+    const rawPayload = Buffer.from('binary-\x00-\xff-receipt-bytes', 'latin1');
+    let capturedBody: Uint8Array | undefined;
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      capturedBody = init?.body as Uint8Array;
+      return new Response('{"status":"ok"}', { status: 201 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const req = createMockReq({
+      method: 'POST',
+      url: '/api/v1/dashboard/ai-receipt',
+      headers: { 'content-type': 'multipart/form-data; boundary=----abc' },
+      chunks: [rawPayload],
+    });
+    const resCapture = createMockRes();
+
+    await proxyRequest(req, resCapture.res);
+
+    expect(resCapture.getStatus()).toBe(201);
+    expect(Buffer.from(capturedBody ?? [])).toEqual(rawPayload);
+  });
+
+  it('rejects payloads exceeding 4.5 MB with 413 without hitting upstream', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const oversizedChunk = Buffer.alloc(MAX_PROXY_BODY_BYTES + 1, 0x41);
+    const req = createMockReq({
+      method: 'POST',
+      url: '/api/v1/dashboard/ai-receipt',
+      chunks: [oversizedChunk],
+    });
+    const resCapture = createMockRes();
+
+    await proxyRequest(req, resCapture.res);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(resCapture.getStatus()).toBe(413);
+    expect(resCapture.getBodyText()).toContain('4.5 MB');
+  });
+
+  it('rejects path traversal and missing gateway config cleanly', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const badPathReq = createMockReq({ method: 'GET', url: '/api/../etc/passwd' });
+    const badPathRes = createMockRes();
+    await proxyRequest(badPathReq, badPathRes.res);
+    expect(badPathRes.getStatus()).toBe(400);
+
+    delete process.env.GATEWAY_SECRET;
+    const unconfiguredReq = createMockReq({ method: 'GET', url: '/api/v1/settings' });
+    const unconfiguredRes = createMockRes();
+    await proxyRequest(unconfiguredReq, unconfiguredRes.res);
+    expect(unconfiguredRes.getStatus()).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

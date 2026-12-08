@@ -132,3 +132,37 @@ def test_allowed_origins_environment_formats(monkeypatch):
     assert json_settings.ALLOWED_ORIGINS == ["https://a.example.com", "http://localhost"]
 
 
+def test_gateway_secret_middleware_enforces_header_when_configured(monkeypatch):
+    from fastapi.testclient import TestClient
+    from rezekify.api.main import app
+    from rezekify.core.config import settings
+
+    client = TestClient(app)
+
+    monkeypatch.setattr(settings, "GATEWAY_SECRET", "")
+    res_open = client.post("/api/v1/auth/logout", headers={"host": "localhost"})
+    assert res_open.status_code != 403
+
+    monkeypatch.setattr(settings, "GATEWAY_SECRET", "super-secret-gateway-token")
+    res_missing = client.post("/api/v1/auth/logout", headers={"host": "localhost"})
+    assert res_missing.status_code == 403
+    assert res_missing.json() == {"detail": "Forbidden"}
+
+    res_wrong = client.post(
+        "/api/v1/auth/logout",
+        headers={"host": "localhost", "X-Gateway-Secret": "wrong-token"},
+    )
+    assert res_wrong.status_code == 403
+
+    res_valid = client.post(
+        "/api/v1/auth/logout",
+        headers={"host": "localhost", "X-Gateway-Secret": "super-secret-gateway-token"},
+    )
+    assert res_valid.status_code != 403
+
+    # Internal container healthcheck path remains reachable without X-Gateway-Secret
+    res_health = client.get("/healthz", headers={"host": "localhost"})
+    assert res_health.status_code in [200, 503]
+
+
+

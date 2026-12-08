@@ -84,6 +84,7 @@ class Settings(BaseSettings):
 
     # Security & Encryption
     ENCRYPTION_KEY: Optional[str] = None
+    GATEWAY_SECRET: str = ""
 
     # SMTP Email Configuration
     SMTP_HOST: str = "smtp.gmail.com"

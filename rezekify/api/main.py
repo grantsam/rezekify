@@ -1,8 +1,9 @@
 """Main FastAPI Application Entrypoint."""
 
 import asyncio
+import hmac
 from contextlib import asynccontextmanager
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
@@ -62,6 +63,17 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def enforce_gateway_secret(request: Request, call_next):
+    """Defense-in-depth check ensuring decoupled traffic originates from the frontend gateway."""
+    expected = settings.GATEWAY_SECRET.strip()
+    if expected and request.url.path != "/healthz":
+        provided = request.headers.get("X-Gateway-Secret", "")
+        if not hmac.compare_digest(provided, expected):
+            return JSONResponse(status_code=403, content={"detail": "Forbidden"})
+    return await call_next(request)
 
 app.include_router(auth_router, prefix="/api/v1/auth", tags=["Auth"])
 app.include_router(dashboard_router, prefix="/api/v1/dashboard", tags=["Dashboard"])

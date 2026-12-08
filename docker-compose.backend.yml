@@ -1,0 +1,148 @@
+services:
+  # ----------------------------------------------------------------------------
+  # 1. PostgreSQL Relational Database Engine
+  # ----------------------------------------------------------------------------
+  db:
+    image: postgres:16-alpine
+    container_name: rezekify_db
+    restart: unless-stopped
+    command: >
+      postgres
+        -c shared_buffers=256MB
+        -c effective_cache_size=768MB
+        -c work_mem=4MB
+        -c maintenance_work_mem=64MB
+        -c max_connections=30
+        -c wal_buffers=8MB
+        -c random_page_cost=1.1
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be provided}
+      POSTGRES_DB: ${POSTGRES_DB:-rezekify}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - rezekify_postgres_data:/var/lib/postgresql/data
+    networks:
+      - rezekify_net
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-rezekify}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ----------------------------------------------------------------------------
+  # 2. Rezekify FastAPI Core & Agentic Orchestrator
+  # ----------------------------------------------------------------------------
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: rezekify_backend
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+        reservations:
+          memory: 384M
+    environment:
+      ENVIRONMENT: production
+      DEBUG: "false"
+      PROJECT_NAME: rezekify
+      TZ: Asia/Jakarta
+      APP_TIMEZONE: Asia/Jakarta
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be provided}@db:5432/${POSTGRES_DB:-rezekify}
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be provided in production}
+      GATEWAY_SECRET: ${GATEWAY_SECRET:?GATEWAY_SECRET must be set for 1-door gateway protection}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost,https://localhost}
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      SHOW_DOCS: ${SHOW_DOCS:-false}
+      GEMINI_API_KEYS: ${GEMINI_API_KEYS:-}
+      GROQ_API_KEYS: ${GROQ_API_KEYS:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-Rezekify_bot}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-Rezekify Security}
+      SMTP_TLS: ${SMTP_TLS:-true}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - rezekify_net
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # ----------------------------------------------------------------------------
+  # 3. Caddy Auto-HTTPS Edge Proxy (1-Door X-Gateway-Secret Gatekeeper)
+  # ----------------------------------------------------------------------------
+  caddy:
+    image: caddy:2.9-alpine
+    container_name: rezekify_caddy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+        reservations:
+          memory: 32M
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?APP_DOMAIN must be set (e.g. 43-218-136-123.sslip.io)}
+      GATEWAY_SECRET: ${GATEWAY_SECRET:?GATEWAY_SECRET must be set for 1-door gateway protection}
+    volumes:
+      - ./docker/caddy/Caddyfile.backend:/etc/caddy/Caddyfile:ro
+      - rezekify_caddy_data:/data
+      - rezekify_caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - rezekify_net
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:2019/config/ || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  rezekify_postgres_data:
+    name: rezekify_postgres_data
+  rezekify_caddy_data:
+    name: rezekify_caddy_data
+  rezekify_caddy_config:
+    name: rezekify_caddy_config
+
+networks:
+  rezekify_net:
+    name: rezekify_net
+    driver: bridge

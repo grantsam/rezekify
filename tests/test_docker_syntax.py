@@ -292,28 +292,68 @@ def test_production_caddy_overlay_and_caddyfile():
 
 
 def test_ci_and_cd_workflows_cover_docker_and_vps_deploy():
-    """Verifies CI includes docker-ci validation and deploy.yml supports manual VPS CD."""
+    """Verifies CI validates decoupled backend stack and CD workflows cover EC2 + Vercel."""
     ci_content = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
     assert "docker-ci:" in ci_content
     assert "docker-compose.prod.yml" in ci_content
+    assert "docker-compose.backend.yml" in ci_content
+    assert "Caddyfile.backend" in ci_content
     assert "caddy validate" in ci_content
     assert "Dockerfile.backend" in ci_content
     assert "frontend/Dockerfile" in ci_content
     assert "bash -n" in ci_content
 
-    deploy_path = Path(".github/workflows/deploy.yml")
-    assert deploy_path.exists(), ".github/workflows/deploy.yml must exist"
-    deploy_content = deploy_path.read_text(encoding="utf-8")
-    assert "workflow_dispatch:" in deploy_content
+    backend_compose_path = Path("docker-compose.backend.yml")
+    assert backend_compose_path.exists(), "docker-compose.backend.yml must exist"
+    backend_compose = backend_compose_path.read_text(encoding="utf-8")
+    assert re.search(r"^\s+db:", backend_compose, re.MULTILINE)
+    assert re.search(r"^\s+backend:", backend_compose, re.MULTILINE)
+    assert re.search(r"^\s+caddy:", backend_compose, re.MULTILINE)
+    assert not re.search(r"^\s+frontend:", backend_compose, re.MULTILINE)
+    assert "GATEWAY_SECRET:?" in backend_compose
+
+    caddy_backend_path = Path("docker/caddy/Caddyfile.backend")
+    assert caddy_backend_path.exists(), "docker/caddy/Caddyfile.backend must exist"
+    caddy_backend_bytes = caddy_backend_path.read_bytes()
+    assert b"\r\n" not in caddy_backend_bytes, "Caddyfile.backend must use UNIX LF line endings"
+    caddy_backend = caddy_backend_bytes.decode("utf-8")
+    assert "X-Gateway-Secret" in caddy_backend
+    assert 'respond "Forbidden" 403' in caddy_backend
+
+    assert Path("frontend/vercel.json").exists(), "frontend/vercel.json must exist"
+    assert Path("frontend/api/[...path].ts").exists(), "frontend/api/[...path].ts must exist"
+
+    deploy_backend_path = Path(".github/workflows/deploy-backend.yml")
+    assert deploy_backend_path.exists(), ".github/workflows/deploy-backend.yml must exist"
+    deploy_backend = deploy_backend_path.read_text(encoding="utf-8")
     for token in (
+        "workflow_run:",
+        "workflow_dispatch:",
         "VPS_HOST",
         "VPS_USER",
         "VPS_SSH_KEY",
+        "GATEWAY_SECRET",
+        "FRONTEND_ORIGIN",
+        "docker-compose.backend.yml",
         "backup.sh",
-        "docker-compose.prod.yml",
         "/healthz",
     ):
-        assert token in deploy_content, f"Missing {token} in deploy.yml"
+        assert token in deploy_backend, f"Missing {token} in deploy-backend.yml"
+
+    deploy_frontend_path = Path(".github/workflows/deploy-frontend.yml")
+    assert deploy_frontend_path.exists(), ".github/workflows/deploy-frontend.yml must exist"
+    deploy_frontend = deploy_frontend_path.read_text(encoding="utf-8")
+    for token in (
+        "workflow_run:",
+        "workflow_dispatch:",
+        "VERCEL_TOKEN",
+        "VERCEL_ORG_ID",
+        "VERCEL_PROJECT_ID",
+        "BACKEND_ORIGIN",
+        "GATEWAY_SECRET",
+        "/healthz",
+    ):
+        assert token in deploy_frontend, f"Missing {token} in deploy-frontend.yml"
 
 
 

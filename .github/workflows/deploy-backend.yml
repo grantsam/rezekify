@@ -1,0 +1,198 @@
+name: CD Deploy Backend (EC2)
+
+on:
+  workflow_run:
+    workflows: ["CI Pipeline"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      skip_backup:
+        description: Skip pre-deploy PostgreSQL backup
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-backend-ec2
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-backend:
+    name: Deploy Backend & DB to EC2
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Validate EC2 Deployment Secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          APP_DOMAIN: ${{ secrets.APP_DOMAIN }}
+          GATEWAY_SECRET: ${{ secrets.GATEWAY_SECRET }}
+          FRONTEND_ORIGIN: ${{ secrets.FRONTEND_ORIGIN }}
+        run: |
+          missing=""
+          for key in VPS_HOST VPS_USER VPS_SSH_KEY APP_DOMAIN GATEWAY_SECRET FRONTEND_ORIGIN; do
+            eval "val=\${$key:-}"
+            if [ -z "$val" ]; then
+              missing="$missing $key"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "ERROR: Missing required GitHub Secrets:$missing"
+            echo "Configure them in Repository Settings -> Secrets and variables -> Actions (see docs/DEPLOYMENT.md)."
+            exit 1
+          fi
+
+      - name: Deploy Backend Stack & Enforce 1-Door Gateway on EC2
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_APP_DIR: ${{ secrets.VPS_APP_DIR }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          APP_DOMAIN: ${{ secrets.APP_DOMAIN }}
+          GATEWAY_SECRET: ${{ secrets.GATEWAY_SECRET }}
+          FRONTEND_ORIGIN: ${{ secrets.FRONTEND_ORIGIN }}
+          SKIP_BACKUP: ${{ inputs.skip_backup }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          trap 'rm -f ~/.ssh/deploy_key' EXIT
+
+          ssh -i ~/.ssh/deploy_key \
+            -o StrictHostKeyChecking=accept-new \
+            -p "${VPS_PORT:-22}" \
+            "${VPS_USER}@${VPS_HOST}" \
+            "APP_DOMAIN='${APP_DOMAIN}' GATEWAY_SECRET='${GATEWAY_SECRET}' FRONTEND_ORIGIN='${FRONTEND_ORIGIN}' SKIP_BACKUP='${SKIP_BACKUP:-false}' VPS_APP_DIR='${VPS_APP_DIR:-}' bash -s" <<'EOF'
+          set -euo pipefail
+          APP_DIR="${VPS_APP_DIR:-$HOME/rezekify}"
+
+          if [ ! -d "$APP_DIR/.git" ]; then
+            git clone https://github.com/grantsam/rezekify.git "$APP_DIR"
+          fi
+          cd "$APP_DIR"
+          git fetch origin main
+          git checkout main
+          git pull --ff-only origin main
+
+          APP_DOMAIN="$APP_DOMAIN" GATEWAY_SECRET="$GATEWAY_SECRET" FRONTEND_ORIGIN="$FRONTEND_ORIGIN" python3 - <<'PYEOF'
+          from pathlib import Path
+          import base64, os, secrets
+
+          env_path = Path(".env")
+          app_domain = os.environ["APP_DOMAIN"].strip()
+          gateway_secret = os.environ["GATEWAY_SECRET"].strip()
+          frontend_origin = os.environ["FRONTEND_ORIGIN"].strip().rstrip("/")
+          allowed_hosts = f"{app_domain},localhost,127.0.0.1"
+
+          managed = {
+              "ENVIRONMENT": "production",
+              "SHOW_DOCS": "false",
+              "APP_DOMAIN": app_domain,
+              "GATEWAY_SECRET": gateway_secret,
+              "COOKIE_SECURE": "true",
+              "ALLOWED_HOSTS": allowed_hosts,
+              "ALLOWED_ORIGINS": frontend_origin,
+              "WEB_CONCURRENCY": "2",
+          }
+
+          if not env_path.exists():
+              fernet_key = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
+              lines = [
+                  f"ENVIRONMENT={managed['ENVIRONMENT']}",
+                  f"SHOW_DOCS={managed['SHOW_DOCS']}",
+                  f"APP_DOMAIN={managed['APP_DOMAIN']}",
+                  "POSTGRES_USER=rezekify_admin",
+                  f"POSTGRES_PASSWORD={secrets.token_hex(32)}",
+                  "POSTGRES_DB=rezekify",
+                  f"SECRET_KEY={secrets.token_hex(32)}",
+                  f"ENCRYPTION_KEY={fernet_key}",
+                  f"GATEWAY_SECRET={managed['GATEWAY_SECRET']}",
+                  "ACCESS_TOKEN_EXPIRE_MINUTES=30",
+                  "REFRESH_TOKEN_EXPIRE_DAYS=7",
+                  f"COOKIE_SECURE={managed['COOKIE_SECURE']}",
+                  f"ALLOWED_HOSTS={managed['ALLOWED_HOSTS']}",
+                  f"ALLOWED_ORIGINS={managed['ALLOWED_ORIGINS']}",
+                  f"WEB_CONCURRENCY={managed['WEB_CONCURRENCY']}",
+                  "GEMINI_API_KEYS=",
+                  "GROQ_API_KEYS=",
+                  "TELEGRAM_BOT_TOKEN=",
+                  f"TELEGRAM_WEBHOOK_SECRET={secrets.token_hex(32)}",
+                  "TELEGRAM_BOT_USERNAME=Rezekify_bot",
+                  "SMTP_HOST=smtp.gmail.com",
+                  "SMTP_PORT=587",
+                  "SMTP_USER=",
+                  "SMTP_PASSWORD=",
+                  "SMTP_TLS=true",
+              ]
+              fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+              with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+                  f.write("\n".join(lines) + "\n")
+          else:
+              existing_lines = env_path.read_text(encoding="utf-8").splitlines()
+              seen = set()
+              updated = []
+              for line in existing_lines:
+                  if "=" in line and not line.lstrip().startswith("#"):
+                      key = line.split("=", 1)[0].strip()
+                      if key in managed:
+                          updated.append(f"{key}={managed[key]}")
+                          seen.add(key)
+                          continue
+                  updated.append(line)
+              for key, val in managed.items():
+                  if key not in seen:
+                      updated.append(f"{key}={val}")
+              env_path.write_text("\n".join(updated) + "\n", encoding="utf-8")
+              os.chmod(env_path, 0o600)
+          PYEOF
+
+          if [ "$SKIP_BACKUP" != "true" ] && docker ps --format '{{.Names}}' | grep -qx 'rezekify_db'; then
+            chmod +x ./docker/postgres/backup.sh
+            ./docker/postgres/backup.sh
+          fi
+
+          chmod +x ./docker/postgres/backup.sh
+          CRON_LINE="0 2 * * * cd $APP_DIR && ./docker/postgres/backup.sh >> $APP_DIR/backups/cron.log 2>&1"
+          (crontab -l 2>/dev/null | grep -Fv 'docker/postgres/backup.sh' || true; echo "$CRON_LINE") | crontab -
+
+          docker compose -f docker-compose.backend.yml build backend
+          docker builder prune -af >/dev/null
+          docker compose -f docker-compose.backend.yml up -d --remove-orphans
+          docker compose -f docker-compose.backend.yml ps
+
+          for attempt in $(seq 1 12); do
+            if docker compose -f docker-compose.backend.yml exec -T backend curl -fsS http://127.0.0.1:8000/healthz >/dev/null; then
+              echo "Internal backend /healthz passed on attempt $attempt."
+              break
+            fi
+            if [ "$attempt" -eq 12 ]; then
+              echo "ERROR: Internal backend /healthz failed within 60s."
+              docker compose -f docker-compose.backend.yml logs --tail=50
+              exit 1
+            fi
+            sleep 5
+          done
+
+          # Verify Caddy 1-door enforcement & TLS readiness
+          for attempt in $(seq 1 12); do
+            unauth_code=$(curl -sS -o /dev/null -w '%{http_code}' "https://${APP_DOMAIN}/healthz" || echo "000")
+            auth_code=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-Gateway-Secret: ${GATEWAY_SECRET}" "https://${APP_DOMAIN}/healthz" || echo "000")
+            if [ "$unauth_code" = "403" ] && [ "$auth_code" = "200" ]; then
+              echo "Verified 1-door enforcement: direct access=$unauth_code, gateway access=$auth_code"
+              exit 0
+            fi
+            sleep 5
+          done
+
+          echo "ERROR: 1-door HTTPS verification failed (unauth=$unauth_code, auth=$auth_code)."
+          docker compose -f docker-compose.backend.yml logs --tail=50 caddy backend
+          exit 1
+          EOF

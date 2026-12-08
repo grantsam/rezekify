@@ -1,245 +1,115 @@
-# Rezekify VPS Deployment Guide
+# Rezekify Deployment Guide (Decoupled Vercel + AWS EC2 1-Door Architecture)
 
-This guide covers deploying Rezekify on a Linux VPS with Docker Compose, automatic HTTPS via Caddy, PostgreSQL backups, and GitHub Actions CI/CD.
+Rezekify uses a **decoupled 1-door production architecture** deployed exclusively through **GitHub Actions CI/CD**:
+
+- **Frontend & Single Entry Gateway (Vercel):** React 18 SPA + Node.js API proxy ([`frontend/api/[...path].ts`](../frontend/api/[...path].ts)) + [`frontend/vercel.json`](../frontend/vercel.json).
+- **Backend & Persistence Tier (AWS EC2 / Ubuntu VPS):** [`docker-compose.backend.yml`](../docker-compose.backend.yml) running Caddy Auto-HTTPS ([`docker/caddy/Caddyfile.backend`](../docker/caddy/Caddyfile.backend)), FastAPI (`backend:8000`), and PostgreSQL 16 (`db:5432`).
+
+```text
+Browser / Telegram
+  │
+  ▼ HTTPS (Single Public Entry Door)
+[ Vercel ]  React SPA + /api/[...path] proxy
+            - Injects X-Gateway-Secret
+            - Relays HttpOnly first-party cookies & headers
+  │
+  ▼ HTTPS (Origin: https://43-218-136-123.sslip.io)
+[ EC2 ]     Caddy (:80/:443) -> requires matching X-Gateway-Secret (else 403 Forbidden)
+              │
+              ▼ internal rezekify_net
+            FastAPI (:8000, also enforces X-Gateway-Secret) -> PostgreSQL 16 (:5432)
+```
+
+> **Note:** On Vercel Hobby (free tier), proxy request bodies are capped at **4.5 MB** (`413 Payload Too Large`). Frontend client-side WebP compression (`max 1600px`) keeps receipt photos well below this threshold; upgrading to Vercel Pro (`VERCEL_SUPPORT_LARGE_REQUEST_BODY=1` + 4 GB function memory) raises the limit to **20 MiB**.
 
 ---
 
 ## 1. Prerequisites
 
-- **OS:** Ubuntu 22.04 / 24.04 LTS or Debian 12 VPS
-- **Minimum Spec:** 2 GB RAM, 2 vCPU, 20 GB SSD
-- **Software:** Git, `openssl`, Docker Engine, and Docker Compose v2 (`docker compose version`)
-- **Firewall (UFW / Cloud Security Group):** Allow inbound TCP ports `22` (SSH), `80` (HTTP ACME challenge & redirect), and `443` (HTTPS). Keep ports `5432` and `8000` closed to the public internet.
+### A. AWS EC2 / Ubuntu Server
+- Ubuntu 22.04 / 24.04 LTS, 2 GB RAM, recommended 20 GB+ SSD/EBS, swap enabled.
+- Docker Engine + Docker Compose v2 (`docker compose version`), `git`, `python3`, `curl`.
+- Security Group / Firewall inbound TCP ports: `22` (SSH), `80` (ACME HTTP), `443` (HTTPS). Keep `5432` and `8000` closed to the public internet.
 
-```bash
-# Example UFW rules on Ubuntu/Debian
-sudo ufw allow OpenSSH
-sudo ufw allow 80/tcp
-sudo ufw allow 443/tcp
-sudo ufw enable
-```
+### B. Vercel Project
+1. Create or import a Vercel project with **Root Directory set to `frontend`**.
+2. Disable automatic Vercel Git deploys if you want **all production releases gated strictly by GitHub Actions CI/CD** (*Project Settings -> Git -> Ignored Build Step* or deploy purely via CLI token from `.github/workflows/deploy-frontend.yml`).
+3. Create a **Vercel API Token** (*Account Settings -> Tokens*) and record your **Org ID** and **Project ID** (found in Vercel Dashboard or by running `npx vercel link` inside `frontend/`).
 
 ---
 
-## 2. Production Architecture & Topology
+## 2. Configure GitHub Repository Secrets
 
-```text
-Internet
-  │
-  ▼ HTTPS (:443) / HTTP (:80)
-[ caddy ]         caddy:2.9-alpine (Auto-HTTPS TLS, HSTS, removes Server header)
-  │
-  ▼ HTTP (:80) over rezekify_net
-[ frontend ]      nginx:1.27-alpine (React SPA + /api & /healthz reverse proxy)
-  │
-  ▼ HTTP (:8000) over rezekify_net
-[ backend ]       FastAPI + Uvicorn (UID 10001 non-root, Alembic migrate on boot)
-  │
-  ▼ TCP (:5432) over rezekify_net
-[ db ]            postgres:16-alpine (persistent rezekify_postgres_data volume)
-```
+Open **GitHub -> Settings -> Secrets and variables -> Actions -> Repository secrets** and set:
 
-In production (`docker-compose.yml` + `docker-compose.prod.yml`), only `caddy` binds host ports `80` and `443`. `frontend`, `backend`, and `db` stay isolated inside `rezekify_net`.
-
----
-
-## 3. Option A (Recommended): Auto-HTTPS with Caddy
-
-### Step 1: Clone Repository & Initialize `.env`
-
-```bash
-git clone https://github.com/grantsam/rezekify.git
-cd rezekify
-cp .env.docker.example .env
-```
-
-### Step 2: Generate Cryptographic Secrets
-
-Generate unique values before starting the stack:
-
-```bash
-# Database password, JWT signing key, and Telegram webhook secret
-openssl rand -hex 32   # use for POSTGRES_PASSWORD
-openssl rand -hex 32   # use for SECRET_KEY
-openssl rand -hex 32   # use for TELEGRAM_WEBHOOK_SECRET
-
-# Fernet ENCRYPTION_KEY (required to encrypt BYOK AI API keys at rest)
-python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-# Or via Docker if Python + cryptography are not installed on the host:
-docker run --rm python:3.12-alpine sh -c "pip install -q cryptography && python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'"
-```
-
-### Step 3: Choose `APP_DOMAIN` & Configure `.env`
-
-You can use either:
-- **Custom domain:** Point an `A` record to your VPS public IP (e.g., `finance.example.com`).
-- **Zero-cost instant TLS domain (`sslip.io`):** Replace dots in your VPS IP with dashes + `.sslip.io` (for example, IP `203.0.113.10` becomes `203-0-113-10.sslip.io`). Caddy automatically provisions a Let's Encrypt certificate for either option.
-
-Edit `.env` on the VPS with production values:
-
-```dotenv
-ENVIRONMENT=production
-SHOW_DOCS=false
-APP_DOMAIN=203-0-113-10.sslip.io
-
-POSTGRES_USER=rezekify_admin
-POSTGRES_PASSWORD=<generated-hex-32>
-POSTGRES_DB=rezekify
-
-SECRET_KEY=<generated-hex-32>
-ENCRYPTION_KEY=<generated-fernet-key>
-ACCESS_TOKEN_EXPIRE_MINUTES=30
-REFRESH_TOKEN_EXPIRE_DAYS=7
-COOKIE_SECURE=true
-
-ALLOWED_HOSTS=203-0-113-10.sslip.io,localhost,127.0.0.1
-ALLOWED_ORIGINS=https://203-0-113-10.sslip.io
-WEB_CONCURRENCY=2
-
-# Optional AI rotary pool & Telegram gateway
-GEMINI_API_KEYS=
-GROQ_API_KEYS=
-TELEGRAM_BOT_TOKEN=
-TELEGRAM_WEBHOOK_SECRET=<generated-hex-32>
-TELEGRAM_BOT_USERNAME=
-```
-
-Ensure `.env` permissions are restricted to the deploy user:
-
-```bash
-chmod 600 .env
-```
-
-### Step 4: Build & Launch Production Stack
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-```
-
-### Step 5: Verify Stack Health
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
-curl -fsS "https://${APP_DOMAIN}/healthz"
-```
+| Secret | Used By | Example / How to Generate |
+| :--- | :--- | :--- |
+| `VPS_HOST` | `deploy-backend` | EC2 public IP (e.g. `43.218.136.123`) |
+| `VPS_USER` | `deploy-backend` | SSH user (`ubuntu` or `deploy`) |
+| `VPS_SSH_KEY` | `deploy-backend` | Private SSH key matching `~/.ssh/authorized_keys` on EC2 |
+| `VPS_PORT` | `deploy-backend` | Optional SSH port (defaults to `22`) |
+| `VPS_APP_DIR` | `deploy-backend` | Target folder on EC2 (e.g. `/home/ubuntu/rezekify`) |
+| `APP_DOMAIN` | `deploy-backend` | EC2 HTTPS domain (e.g. `43-218-136-123.sslip.io` or `api.yourdomain.com`) |
+| `FRONTEND_ORIGIN` | `deploy-backend` | Exact Vercel URL without trailing slash (e.g. `https://rezekify.vercel.app`) |
+| `GATEWAY_SECRET` | **Both BE & FE** | Shared random secret: `openssl rand -hex 32` |
+| `BACKEND_ORIGIN` | `deploy-frontend` | Exact EC2 HTTPS origin without trailing slash (e.g. `https://43-218-136-123.sslip.io`) |
+| `VERCEL_TOKEN` | `deploy-frontend` | Vercel personal/team API token |
+| `VERCEL_ORG_ID` | `deploy-frontend` | Vercel Team / Personal Org ID (`team_...` or `user_...`) |
+| `VERCEL_PROJECT_ID` | `deploy-frontend` | Vercel Project ID (`prj_...`) |
 
 ---
 
-## 4. Option B: Staging / IP-Only HTTP Fallback
+## 3. Automated CI/CD Pipelines
 
-Use this only for temporary LAN/staging tests without DNS or TLS certificates:
-
-1. In `.env`, set:
-   ```dotenv
-   ENVIRONMENT=production
-   COOKIE_SECURE=false
-   ALLOWED_HOSTS=<VPS_IP>,localhost,127.0.0.1
-   ALLOWED_ORIGINS=http://<VPS_IP>
-   ```
-2. Start the base Compose stack without Caddy:
-   ```bash
-   docker compose up -d --build
-   curl -fsS "http://<VPS_IP>/healthz"
-   ```
-
-> **Note:** Telegram Bot Webhooks require valid HTTPS (Option A). Do not leave public user traffic on unencrypted HTTP.
+1. **[`CI Pipeline`](../.github/workflows/ci.yml)** runs on every push and PR to `main`:
+   - `backend-ci`: `uv sync --locked --extra dev --python 3.12`, `ruff check .`, `mypy rezekify`, `python -m rezekify.db.init_db`, `pytest -v`.
+   - `frontend-ci`: `npm ci --legacy-peer-deps`, `npx tsc --noEmit`, `npm run test`, `npm run build`.
+   - `docker-ci`: `bash -n`, `docker compose config -q` (including `docker-compose.backend.yml`), `caddy validate` for `Caddyfile` and `Caddyfile.backend`, and image builds.
+2. **After `CI Pipeline` finishes `success` on `main`**, both CD workflows run automatically (and can also be re-run manually via `workflow_dispatch`):
+   - **[`CD Deploy Backend (EC2)`](../.github/workflows/deploy-backend.yml):** Clones/pulls `main` on EC2, auto-provisions/updates `.env` (`0600`), runs pre-deploy `./docker/postgres/backup.sh`, ensures daily `02:00` backup cron, builds & starts `docker-compose.backend.yml`, verifies direct public `/healthz` returns **`403`** and `X-Gateway-Secret` `/healthz` returns **`200`**.
+   - **[`CD Deploy Frontend (Vercel)`](../.github/workflows/deploy-frontend.yml):** Syncs `BACKEND_ORIGIN` and `GATEWAY_SECRET` into Vercel Production env vars, builds the SPA + `/api/[...path].ts` proxy with `VITE_API_URL=/api/v1`, deploys to Vercel production, and smoke-tests `${DEPLOY_URL}/healthz`.
 
 ---
 
-## 5. Telegram Webhook Setup (Optional, Option A Required)
+## 4. Telegram Webhook Setup (1-Door Mode)
 
-Once HTTPS is live on `APP_DOMAIN`, register the Telegram webhook with `secret_token`:
+Point Telegram webhooks through the Vercel gateway (so EC2 stays sealed behind `X-Gateway-Secret`):
 
 ```bash
-set -a; source .env; set +a
 curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
-  -d "url=https://${APP_DOMAIN}/api/v1/gateway/telegram/webhook" \
+  -d "url=${FRONTEND_ORIGIN}/api/v1/gateway/telegram/webhook" \
   -d "secret_token=${TELEGRAM_WEBHOOK_SECRET}"
 
-# Verify registration
 curl -fsS "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getWebhookInfo"
 ```
 
-Confirm `url` matches your HTTPS endpoint and `last_error_message` is absent.
+Note: Set optional `GEMINI_API_KEYS`, `GROQ_API_KEYS`, `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_BOT_USERNAME` directly in `.env` on EC2; `CD Deploy Backend (EC2)` preserves existing `.env` keys across redeployments.
 
 ---
 
-## 6. PostgreSQL Backup & Restore
+## 5. PostgreSQL Backup & Restore
 
-Rezekify includes [`docker/postgres/backup.sh`](../docker/postgres/backup.sh), which creates compressed custom-format dumps (`pg_dump -Fc`), verifies archive integrity with `pg_restore --list`, stores dumps in `./backups/`, and prunes backups older than 7 days.
-
-### Manual Backup
-
-```bash
-chmod +x ./docker/postgres/backup.sh
-./docker/postgres/backup.sh
-```
-
-### Automated Daily Cron Backup (02:00 Server Time)
-
-```bash
-crontab -e
-```
-
-Add:
-
-```cron
-0 2 * * * cd /home/<deploy-user>/rezekify && ./docker/postgres/backup.sh >> /var/log/rezekify-backup.log 2>&1
-```
-
-### Restore from Backup
-
-Stop writes or put the backend offline, then restore into the running `db` container:
-
-```bash
-set -a; source .env; set +a
-docker compose exec -T db pg_restore \
-  -U "${POSTGRES_USER:-rezekify_admin}" \
-  -d "${POSTGRES_DB:-rezekify}" \
-  --clean --if-exists < backups/rezekify_<timestamp>.dump
-```
-
----
-
-## 7. GitHub Actions CI/CD
-
-### CI Pipeline ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))
-
-Runs automatically on every push and pull request targeting `main`:
-
-1. **`backend-ci`:** `uv sync --locked --extra dev --python 3.12`, `ruff check .`, `mypy rezekify`, `python -m rezekify.db.init_db`, and `pytest -v`.
-2. **`frontend-ci`:** `npm ci --legacy-peer-deps`, `npx tsc --noEmit`, `npm run test`, and `npm run build`.
-3. **`docker-ci`:** Shell syntax checks (`bash -n`), `docker compose config -q` for base/local/prod overlays, `caddy validate` for `docker/caddy/Caddyfile`, and multi-stage image builds for `Dockerfile.backend` and `frontend/Dockerfile`.
-
-### CD Pipeline ([`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml))
-
-Manual one-click deployment (`workflow_dispatch`) to your VPS over SSH:
-
-1. Runs `./docker/postgres/backup.sh` before deploying (unless `skip_backup=true` is selected).
-2. Pulls `origin/main` via fast-forward (`git pull --ff-only origin main`).
-3. Rebuilds and restarts `docker-compose.yml` + `docker-compose.prod.yml`.
-4. Verifies `/healthz` inside both `backend` and `frontend` containers.
-
-Configure these **GitHub Repository Secrets** (*Settings -> Secrets and variables -> Actions*) before running `CD Deploy to VPS`:
-
-| Secret | Required | Description |
-| :--- | :--- | :--- |
-| `VPS_HOST` | Yes | VPS public IP or SSH hostname |
-| `VPS_USER` | Yes | SSH user with Docker access (e.g., `deploy` or `ubuntu`) |
-| `VPS_SSH_KEY` | Yes | Private SSH key matching `~/.ssh/authorized_keys` on the VPS |
-| `VPS_PORT` | No | SSH port (defaults to `22`) |
-| `VPS_APP_DIR` | No | Absolute path to cloned repo on VPS (defaults to `$HOME/rezekify`) |
-
----
-
-## 8. Post-Deploy Security & Operations Checklist
-
-- [ ] `docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50` shows zero fatal startup errors.
-- [ ] `curl -s -o /dev/null -w "%{http_code}\n" "https://${APP_DOMAIN}/docs"` returns `404` (`SHOW_DOCS=false`).
-- [ ] HTTPS works in browser and cookies have `Secure` and `HttpOnly` flags.
-- [ ] Zero hung database transactions (`idle in transaction`):
+- Automated daily backups run via cron at `02:00` (`./docker/postgres/backup.sh` -> compressed `pg_dump -Fc` verified via `pg_restore --list`, 7-day retention).
+- Restore from backup:
   ```bash
-  docker compose exec -T db psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" \
-    -c "SELECT pid, state, left(query, 60) FROM pg_stat_activity WHERE state = 'idle in transaction';"
+  set -a; source .env; set +a
+  docker compose -f docker-compose.backend.yml exec -T db pg_restore \
+    -U "${POSTGRES_USER:-rezekify_admin}" \
+    -d "${POSTGRES_DB:-rezekify}" \
+    --clean --if-exists < backups/<file>.dump
   ```
-- [ ] Scheduled `./docker/postgres/backup.sh` cron entry runs and produces verified `.dump` files.
+
+---
+
+## 6. Post-Deploy Security Checklist
+
+- [ ] Direct request to EC2 `curl -i https://<APP_DOMAIN>/healthz` (without `X-Gateway-Secret`) returns **`403 Forbidden`**.
+- [ ] Gateway request to Vercel `curl -fsS https://<your-app>.vercel.app/healthz` returns **`200`** (`{"status":"healthy","database":"connected","version":"1.0.0"}`).
+- [ ] Internal backend `/docs` & `/openapi.json` return `404` (`SHOW_DOCS=false`).
+- [ ] `pg_stat_activity` shows `0` `idle in transaction` connections.
+
+---
+
+## Appendix: Optional Single-VPS Monolithic Stack
+
+For local testing or self-hosting both frontend Nginx and backend on one VPS without Vercel, use `docker-compose.yml` + `docker-compose.prod.yml` with `docker/caddy/Caddyfile`.
