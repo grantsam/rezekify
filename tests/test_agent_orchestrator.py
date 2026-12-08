@@ -163,7 +163,8 @@ def test_agent_extract_entities_delegates_to_react_agent(db_session, sample_user
 
 
 def test_agent_query_runway_includes_upcoming_bills(db_session, sample_user):
-    from datetime import date, timedelta
+    from datetime import timedelta
+    from rezekify.core.timezone import app_today
     from rezekify.db.models import Vault, VaultType
 
     acc = Account(
@@ -179,7 +180,7 @@ def test_agent_query_runway_includes_upcoming_bills(db_session, sample_user):
         vault_type=VaultType.FIXED_BILL,
         target_amount=Decimal("800000.00"),
         allocated_amount=Decimal("200000.00"),
-        target_date=date.today() + timedelta(days=3),
+        target_date=app_today() + timedelta(days=3),
     )
     db_session.add_all([acc, bill])
     db_session.commit()

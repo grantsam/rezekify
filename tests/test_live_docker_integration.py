@@ -10,7 +10,7 @@ Validates the complete end-to-end user lifecycle across all new integration endp
 7. GET /api/v1/analytics/spending-breakdown (daily and monthly analytics)
 """
 
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 import io
 from unittest.mock import AsyncMock, patch
@@ -22,6 +22,7 @@ from sqlalchemy.pool import StaticPool
 
 from rezekify.api.deps import get_db
 from rezekify.api.main import app
+from rezekify.core.timezone import app_today
 from rezekify.db.models import Base
 
 
@@ -125,7 +126,7 @@ def test_full_stack_user_lifecycle_e2e(client: TestClient):
     assert len(accounts_res.json()) == 2
 
     # 5. Create Virtual Vault (Fixed Commitment H-7 bill)
-    due_date = (date.today() + timedelta(days=7)).isoformat()
+    due_date = (app_today() + timedelta(days=7)).isoformat()
     vault_payload = {
         "name": "Tagihan Listrik & WiFi",
         "vault_type": "FIXED_BILL",

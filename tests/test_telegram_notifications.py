@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from rezekify.api.main import dispatch_daily_bill_reminders
+from rezekify.core.timezone import app_today
 from rezekify.db.models import Base, User, Vault, VaultType
 from rezekify.gateway.telegram_bot import (
     TelegramGateway,
@@ -71,7 +72,7 @@ def test_telegram_bills_command_no_bills(linked_user):
 def test_telegram_bills_command_with_bills(linked_user):
     """Linked user with bills due within 7 days receives formatted breakdown."""
     db = TestingSessionLocal()
-    today = date.today()
+    today = app_today()
     vault = Vault(
         user_id=linked_user.id,
         name="Kost Bulanan",
