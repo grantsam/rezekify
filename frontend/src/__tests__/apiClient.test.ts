@@ -36,6 +36,8 @@ import {
   submitChatReceipt,
   submitChatVoice,
   distributeToVaults,
+  getAuthProviders,
+  getGoogleOAuthStartUrl,
   apiClient,
 } from '../services/apiClient';
 import {
@@ -1709,6 +1711,51 @@ describe('distributeToVaults API client method', () => {
     expect(result).toEqual(mockCashflow);
     expect(result.period).toBe('cashflow');
     expect(result.status).toBe('HEALTHY');
+  });
+});
+
+describe('Google OAuth API client helpers', () => {
+  it('getAuthProviders calls /auth/providers with credentials include and returns google_enabled flag', async () => {
+    const controller = new AbortController();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ google_enabled: true }),
+    } as Response);
+
+    const result = await getAuthProviders(controller.signal);
+
+    expect(result).toEqual({ google_enabled: true });
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'http://localhost:8000/api/v1/auth/providers',
+      {
+        method: 'GET',
+        credentials: 'include',
+        signal: controller.signal,
+      }
+    );
+  });
+
+  it('getAuthProviders returns google_enabled: false on non-OK response, network error, or invalid JSON', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+    } as Response);
+    expect(await getAuthProviders()).toEqual({ google_enabled: false });
+
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    expect(await getAuthProviders()).toEqual({ google_enabled: false });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: async () => {
+        throw new SyntaxError('Unexpected token');
+      },
+    } as unknown as Response);
+    expect(await getAuthProviders()).toEqual({ google_enabled: false });
+  });
+
+  it('getGoogleOAuthStartUrl returns backend Google OAuth start endpoint', () => {
+    expect(getGoogleOAuthStartUrl()).toBe('http://localhost:8000/api/v1/auth/google/start');
   });
 });
 

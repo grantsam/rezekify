@@ -58,6 +58,9 @@ jobs:
           APP_DOMAIN: ${{ secrets.APP_DOMAIN }}
           GATEWAY_SECRET: ${{ secrets.GATEWAY_SECRET }}
           FRONTEND_ORIGIN: ${{ secrets.FRONTEND_ORIGIN }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REDIRECT_URI: ${{ secrets.GOOGLE_REDIRECT_URI }}
           SKIP_BACKUP: ${{ inputs.skip_backup }}
         run: |
           mkdir -p ~/.ssh
@@ -66,13 +69,22 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           trap 'rm -f ~/.ssh/deploy_key' EXIT
 
+          APP_DOMAIN_B64="$(printf '%s' "${APP_DOMAIN}" | base64 -w0)"
+          GATEWAY_SECRET_B64="$(printf '%s' "${GATEWAY_SECRET}" | base64 -w0)"
+          FRONTEND_ORIGIN_B64="$(printf '%s' "${FRONTEND_ORIGIN}" | base64 -w0)"
+          GOOGLE_CLIENT_ID_B64="$(printf '%s' "${GOOGLE_CLIENT_ID:-}" | base64 -w0)"
+          GOOGLE_CLIENT_SECRET_B64="$(printf '%s' "${GOOGLE_CLIENT_SECRET:-}" | base64 -w0)"
+          GOOGLE_REDIRECT_URI_B64="$(printf '%s' "${GOOGLE_REDIRECT_URI:-}" | base64 -w0)"
+
           ssh -i ~/.ssh/deploy_key \
             -o StrictHostKeyChecking=accept-new \
             -p "${VPS_PORT:-22}" \
             "${VPS_USER}@${VPS_HOST}" \
-            "APP_DOMAIN='${APP_DOMAIN}' GATEWAY_SECRET='${GATEWAY_SECRET}' FRONTEND_ORIGIN='${FRONTEND_ORIGIN}' SKIP_BACKUP='${SKIP_BACKUP:-false}' VPS_APP_DIR='${VPS_APP_DIR:-}' bash -s" <<'EOF'
+            "APP_DOMAIN_B64='${APP_DOMAIN_B64}' GATEWAY_SECRET_B64='${GATEWAY_SECRET_B64}' FRONTEND_ORIGIN_B64='${FRONTEND_ORIGIN_B64}' GOOGLE_CLIENT_ID_B64='${GOOGLE_CLIENT_ID_B64}' GOOGLE_CLIENT_SECRET_B64='${GOOGLE_CLIENT_SECRET_B64}' GOOGLE_REDIRECT_URI_B64='${GOOGLE_REDIRECT_URI_B64}' SKIP_BACKUP='${SKIP_BACKUP:-false}' VPS_APP_DIR='${VPS_APP_DIR:-}' bash -s" <<'EOF'
           set -euo pipefail
           APP_DIR="${VPS_APP_DIR:-$HOME/rezekify}"
+          APP_DOMAIN="$(printf '%s' "$APP_DOMAIN_B64" | base64 -d)"
+          GATEWAY_SECRET="$(printf '%s' "$GATEWAY_SECRET_B64" | base64 -d)"
 
           if [ ! -d "$APP_DIR/.git" ]; then
             git clone https://github.com/grantsam/rezekify.git "$APP_DIR"
@@ -82,15 +94,22 @@ jobs:
           git checkout main
           git pull --ff-only origin main
 
-          APP_DOMAIN="$APP_DOMAIN" GATEWAY_SECRET="$GATEWAY_SECRET" FRONTEND_ORIGIN="$FRONTEND_ORIGIN" python3 - <<'PYEOF'
+          APP_DOMAIN_B64="$APP_DOMAIN_B64" GATEWAY_SECRET_B64="$GATEWAY_SECRET_B64" FRONTEND_ORIGIN_B64="$FRONTEND_ORIGIN_B64" GOOGLE_CLIENT_ID_B64="$GOOGLE_CLIENT_ID_B64" GOOGLE_CLIENT_SECRET_B64="$GOOGLE_CLIENT_SECRET_B64" GOOGLE_REDIRECT_URI_B64="$GOOGLE_REDIRECT_URI_B64" python3 - <<'PYEOF'
           from pathlib import Path
           import base64, os, secrets
 
+          def decode_b64_env(name: str) -> str:
+              raw = os.environ.get(name, "").strip()
+              return base64.b64decode(raw).decode("utf-8").strip() if raw else ""
+
           env_path = Path(".env")
-          app_domain = os.environ["APP_DOMAIN"].strip()
-          gateway_secret = os.environ["GATEWAY_SECRET"].strip()
-          frontend_origin = os.environ["FRONTEND_ORIGIN"].strip().rstrip("/")
+          app_domain = decode_b64_env("APP_DOMAIN_B64")
+          gateway_secret = decode_b64_env("GATEWAY_SECRET_B64")
+          frontend_origin = decode_b64_env("FRONTEND_ORIGIN_B64").rstrip("/")
           allowed_hosts = f"{app_domain},localhost,127.0.0.1"
+          google_client_id = decode_b64_env("GOOGLE_CLIENT_ID_B64")
+          google_client_secret = decode_b64_env("GOOGLE_CLIENT_SECRET_B64")
+          google_redirect_uri = decode_b64_env("GOOGLE_REDIRECT_URI_B64")
 
           managed = {
               "ENVIRONMENT": "production",
@@ -100,8 +119,15 @@ jobs:
               "COOKIE_SECURE": "true",
               "ALLOWED_HOSTS": allowed_hosts,
               "ALLOWED_ORIGINS": frontend_origin,
+              "FRONTEND_URL": frontend_origin,
               "WEB_CONCURRENCY": "2",
           }
+          if google_client_id:
+              managed["GOOGLE_CLIENT_ID"] = google_client_id
+          if google_client_secret:
+              managed["GOOGLE_CLIENT_SECRET"] = google_client_secret
+          if google_redirect_uri:
+              managed["GOOGLE_REDIRECT_URI"] = google_redirect_uri
 
           if not env_path.exists():
               fernet_key = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
@@ -120,7 +146,11 @@ jobs:
                   f"COOKIE_SECURE={managed['COOKIE_SECURE']}",
                   f"ALLOWED_HOSTS={managed['ALLOWED_HOSTS']}",
                   f"ALLOWED_ORIGINS={managed['ALLOWED_ORIGINS']}",
+                  f"FRONTEND_URL={managed['FRONTEND_URL']}",
                   f"WEB_CONCURRENCY={managed['WEB_CONCURRENCY']}",
+                  f"GOOGLE_CLIENT_ID={google_client_id}",
+                  f"GOOGLE_CLIENT_SECRET={google_client_secret}",
+                  f"GOOGLE_REDIRECT_URI={google_redirect_uri}",
                   "GEMINI_API_KEYS=",
                   "GROQ_API_KEYS=",
                   "TELEGRAM_BOT_TOKEN=",

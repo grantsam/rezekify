@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { LayoutGroup, motion, AnimatePresence } from 'framer-motion';
 import { Button } from '@heroui/react';
 import {
@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { getAuthProviders, getGoogleOAuthStartUrl } from '../services/apiClient';
 import { PILL_SPRING, TAUT_EASE } from '../utils/motion';
 import { normalizeApiError } from '../utils/errorMessages';
 // @ts-ignore
@@ -29,6 +30,43 @@ import rezekifyLogo from '../assets/icon_text_rezekify.png';
 import vigrisLabsLogo from '../assets/icon_text_vigrislabs.png';
 
 export type AuthMode = 'login' | 'register' | 'forgot_password' | 'reset_password';
+
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  cancelled: 'Proses masuk dengan Google dibatalkan. Anda dapat mencoba lagi kapan saja.',
+  invalid_state: 'Sesi masuk Google telah kedaluwarsa. Silakan coba masuk dengan Google lagi.',
+  unverified_email:
+    'Email akun Google Anda belum terverifikasi. Verifikasi email di Google terlebih dahulu lalu coba lagi.',
+  account_conflict:
+    'Email ini sudah tertaut dengan akun Google lain. Masuk menggunakan kata sandi atau hubungi dukungan.',
+  google_not_configured:
+    'Masuk dengan Google belum aktif saat ini. Silakan masuk menggunakan email dan kata sandi.',
+};
+
+const DEFAULT_OAUTH_ERROR_MESSAGE =
+  'Gagal masuk dengan Google. Silakan coba lagi atau gunakan email dan kata sandi.';
+
+function GoogleMark() {
+  return (
+    <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+      />
+    </svg>
+  );
+}
 
 export const AuthPage: React.FC = () => {
   const [mode, setMode] = useState<AuthMode>('login');
@@ -44,11 +82,35 @@ export const AuthPage: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [isOAuthLoading, setIsOAuthLoading] = useState(false);
 
-  const { isAuthenticated, login, register, forgotPassword, resetPassword } = useAuth();
+  const isMountedRef = useRef(true);
+  const oauthHandledRef = useRef(false);
+
+  const { isAuthenticated, login, register, forgotPassword, resetPassword, completeOAuthLogin } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const reason = searchParams.get('reason');
+  const oauth = searchParams.get('oauth');
+  const oauthError = searchParams.get('oauth_error');
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getAuthProviders(controller.signal).then((providers) => {
+      if (!controller.signal.aborted && providers.google_enabled) {
+        setGoogleEnabled(true);
+      }
+    });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     if (reason === 'session_expired') {
@@ -59,6 +121,41 @@ export const AuthPage: React.FC = () => {
       setErrorMessage(null);
     }
   }, [reason]);
+
+  useEffect(() => {
+    if (oauthError) {
+      setErrorMessage(OAUTH_ERROR_MESSAGES[oauthError] ?? DEFAULT_OAUTH_ERROR_MESSAGE);
+      setSuccessMessage(null);
+    }
+  }, [oauthError]);
+
+  useEffect(() => {
+    if (oauth !== 'google_success' || oauthHandledRef.current) return;
+    oauthHandledRef.current = true;
+    setIsOAuthLoading(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+
+    const finalizeGoogleLogin = async () => {
+      try {
+        if (!completeOAuthLogin) {
+          throw new Error('Fitur masuk dengan Google tidak tersedia.');
+        }
+        await completeOAuthLogin();
+        if (!isMountedRef.current) return;
+        navigate('/dashboard', { replace: true });
+      } catch (err: unknown) {
+        if (!isMountedRef.current) return;
+        setErrorMessage(
+          normalizeApiError(err, 'Gagal menyelesaikan masuk dengan Google. Silakan coba lagi.')
+        );
+        setIsOAuthLoading(false);
+        navigate('/login', { replace: true });
+      }
+    };
+
+    void finalizeGoogleLogin();
+  }, [oauth, completeOAuthLogin, navigate]);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -92,6 +189,13 @@ export const AuthPage: React.FC = () => {
     setErrorMessage(null);
     setSuccessMessage(null);
     setResendCooldown(0);
+  };
+
+  const handleGoogleLogin = () => {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setIsOAuthLoading(true);
+    window.location.assign(getGoogleOAuthStartUrl());
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -499,7 +603,7 @@ export const AuthPage: React.FC = () => {
                       <motion.div whileTap={{ scale: 0.98 }} className="w-full">
                         <Button
                           type="submit"
-                          isDisabled={isSubmitting}
+                          isDisabled={isSubmitting || isOAuthLoading}
                           className="w-full mt-4 bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white font-extrabold py-3.5 rounded-2xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-teal-950/30 disabled:opacity-50 active:scale-[0.99] min-h-[48px] text-sm"
                         >
                           {isSubmitting ? (
@@ -521,6 +625,32 @@ export const AuthPage: React.FC = () => {
                           )}
                         </Button>
                       </motion.div>
+
+                      {googleEnabled && (
+                        <>
+                          <div className="relative flex items-center py-2">
+                            <div className="flex-grow border-t border-slate-200 dark:border-zinc-800" />
+                            <span className="shrink-0 mx-3 text-xs font-semibold text-slate-500 dark:text-zinc-400">
+                              atau
+                            </span>
+                            <div className="flex-grow border-t border-slate-200 dark:border-zinc-800" />
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={handleGoogleLogin}
+                            disabled={isSubmitting || isOAuthLoading}
+                            className="w-full bg-white border border-slate-200 text-slate-800 hover:bg-slate-50 dark:bg-[#0c0c0e] dark:border-zinc-700 dark:text-zinc-100 dark:hover:bg-zinc-900 font-bold py-3 px-4 rounded-2xl min-h-[48px] flex items-center justify-center gap-3 text-sm transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            <GoogleMark />
+                            <span>
+                              {isOAuthLoading
+                                ? 'Menyelesaikan masuk dengan Google...'
+                                : 'Lanjutkan dengan Google'}
+                            </span>
+                          </button>
+                        </>
+                      )}
                     </>
                   )}
 

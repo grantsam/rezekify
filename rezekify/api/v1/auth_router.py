@@ -1,8 +1,11 @@
 """Authentication Router."""
 
+import hmac
+import secrets
 from typing import Optional
 from uuid import UUID
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import RedirectResponse
 from jose import JWTError, jwt
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy.orm import Session
@@ -13,6 +16,16 @@ from rezekify.core.rate_limit import RateLimiter
 from rezekify.core.security import create_access_token, create_refresh_token, verify_password
 from rezekify.db.models import User
 from rezekify.services.auth import AuthService
+from rezekify.services.google_oauth import (
+    OAUTH_TX_COOKIE_NAME,
+    OAUTH_TX_TTL_SECONDS,
+    GoogleOAuthError,
+    build_google_authorize_url,
+    build_pkce_pair,
+    create_oauth_tx_token,
+    exchange_code_for_identity,
+    verify_oauth_tx_token,
+)
 
 auth_router = APIRouter()
 auth_limiter = RateLimiter(max_requests=10, window_seconds=60)
@@ -89,6 +102,30 @@ class ResetPasswordRequest(BaseModel):
 
 class MessageResponse(BaseModel):
     message: str
+
+
+class AuthProvidersResponse(BaseModel):
+    google_enabled: bool
+
+
+def _clear_oauth_tx_cookie(response: Response) -> None:
+    response.delete_cookie(
+        key=OAUTH_TX_COOKIE_NAME,
+        path="/api/v1/auth/google",
+        httponly=True,
+        samesite="lax",
+        secure=settings.COOKIE_SECURE,
+    )
+
+
+def _oauth_error_redirect(code: str) -> RedirectResponse:
+    response = RedirectResponse(
+        url=f"{settings.resolved_frontend_url}/login?oauth_error={code}",
+        status_code=302,
+        headers={"Cache-Control": "no-store"},
+    )
+    _clear_oauth_tx_cookie(response)
+    return response
 
 
 @auth_router.post("/register", response_model=RegisterResponse, dependencies=[Depends(auth_limiter)])
@@ -207,4 +244,92 @@ def reset_password_endpoint(req: ResetPasswordRequest, db: Session = Depends(get
         return MessageResponse(message="Kata sandi Anda berhasil diperbarui. Silakan masuk menggunakan kata sandi baru.")
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+
+@auth_router.get("/providers", response_model=AuthProvidersResponse)
+def get_auth_providers():
+    """Returns enabled external authentication providers."""
+    return AuthProvidersResponse(google_enabled=settings.google_oauth_enabled)
+
+
+@auth_router.get("/google/start", dependencies=[Depends(auth_limiter)])
+def google_oauth_start():
+    """Initiates Google OAuth 2.0 Authorization Code + PKCE flow."""
+    if not settings.google_oauth_enabled:
+        return RedirectResponse(
+            url=f"{settings.resolved_frontend_url}/login?oauth_error=google_not_configured",
+            status_code=302,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    state = secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(32)
+    code_verifier, code_challenge = build_pkce_pair()
+    tx_token = create_oauth_tx_token(state=state, code_verifier=code_verifier, nonce=nonce)
+    authorize_url = build_google_authorize_url(state=state, nonce=nonce, code_challenge=code_challenge)
+
+    response = RedirectResponse(
+        url=authorize_url,
+        status_code=302,
+        headers={"Cache-Control": "no-store"},
+    )
+    response.set_cookie(
+        key=OAUTH_TX_COOKIE_NAME,
+        value=tx_token,
+        httponly=True,
+        samesite="lax",
+        secure=settings.COOKIE_SECURE,
+        path="/api/v1/auth/google",
+        max_age=OAUTH_TX_TTL_SECONDS,
+    )
+    return response
+
+
+@auth_router.get("/google/callback", dependencies=[Depends(auth_limiter)])
+async def google_oauth_callback(
+    request: Request,
+    db: Session = Depends(get_db),
+    code: Optional[str] = Query(default=None),
+    state: Optional[str] = Query(default=None),
+    error: Optional[str] = Query(default=None),
+):
+    """Completes Google OAuth 2.0 PKCE flow and issues HttpOnly refresh cookie."""
+    if not settings.google_oauth_enabled:
+        return _oauth_error_redirect("google_not_configured")
+
+    if error:
+        return _oauth_error_redirect("cancelled" if error == "access_denied" else "oauth_failed")
+
+    tx_cookie = request.cookies.get(OAUTH_TX_COOKIE_NAME)
+    if not code or not state or not tx_cookie:
+        return _oauth_error_redirect("invalid_state")
+
+    try:
+        tx = verify_oauth_tx_token(tx_cookie)
+        if not hmac.compare_digest(tx["state"].encode("utf-8"), state.encode("utf-8")):
+            return _oauth_error_redirect("invalid_state")
+
+        identity = await exchange_code_for_identity(
+            code=code,
+            code_verifier=tx["code_verifier"],
+            expected_nonce=tx["nonce"],
+        )
+        user = AuthService(db).authenticate_google_user(
+            google_sub=identity.sub,
+            email=identity.email,
+            full_name=identity.full_name,
+            email_verified=identity.email_verified,
+        )
+    except GoogleOAuthError as exc:
+        return _oauth_error_redirect(exc.code)
+
+    refresh_token = create_refresh_token({"sub": str(user.id), "email": user.email})
+    response = RedirectResponse(
+        url=f"{settings.resolved_frontend_url}/login?oauth=google_success",
+        status_code=302,
+        headers={"Cache-Control": "no-store"},
+    )
+    set_refresh_cookie(response, refresh_token)
+    _clear_oauth_tx_cookie(response)
+    return response
 

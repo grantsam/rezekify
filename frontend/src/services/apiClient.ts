@@ -72,6 +72,31 @@ function rethrowNormalizedError(err: unknown): never {
 
 export const API_BASE_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:8000/api/v1';
 
+export interface AuthProvidersResponse {
+  google_enabled: boolean;
+}
+
+export async function getAuthProviders(signal?: AbortSignal): Promise<AuthProvidersResponse> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/auth/providers`, {
+      method: 'GET',
+      credentials: 'include',
+      signal,
+    });
+    if (!res.ok) {
+      return { google_enabled: false };
+    }
+    const data = await res.json();
+    return { google_enabled: Boolean(data?.google_enabled) };
+  } catch {
+    return { google_enabled: false };
+  }
+}
+
+export function getGoogleOAuthStartUrl(): string {
+  return `${API_BASE_URL}/auth/google/start`;
+}
+
 export function setAuthToken(token: string): void {
   ++authVersion;
   refreshPromise = null;
@@ -561,6 +586,8 @@ export const apiClient = {
   getAuthHeader,
   refreshAuthToken,
   executeTokenRefresh,
+  getAuthProviders,
+  getGoogleOAuthStartUrl,
 };
 
 export default apiClient;

@@ -6,6 +6,7 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import BackgroundTasks
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from rezekify.core.security import (
@@ -17,6 +18,7 @@ from rezekify.core.security import (
     verify_password,
 )
 from rezekify.db.models import User
+from rezekify.services.google_oauth import GoogleOAuthError
 
 
 class AuthService:
@@ -175,3 +177,60 @@ class AuthService:
         user.password_reset_expires_at = None
         user.password_reset_attempts = 0
         self.db.commit()
+
+    def _find_user_by_google_sub(self, google_sub: str) -> Optional[User]:
+        return self.db.query(User).filter_by(google_sub=google_sub).first()
+
+    def _resolve_existing_email_user(self, existing: User, google_sub: str) -> User:
+        if existing.google_sub and existing.google_sub != google_sub:
+            raise GoogleOAuthError("account_conflict")
+        if not existing.google_sub:
+            existing.google_sub = google_sub
+            self.db.commit()
+            self.db.refresh(existing)
+        return existing
+
+    def authenticate_google_user(
+        self,
+        *,
+        google_sub: str,
+        email: str,
+        full_name: str,
+        email_verified: bool,
+    ) -> User:
+        """Resolves, auto-links, or creates a user from a verified Google OIDC identity."""
+        if not email_verified:
+            raise GoogleOAuthError("unverified_email")
+
+        existing_by_sub = self._find_user_by_google_sub(google_sub)
+        if existing_by_sub:
+            return existing_by_sub
+
+        cleaned_email = email.lower().strip()
+        stripped_name = full_name.strip()[:100]
+        cleaned_name = stripped_name if len(stripped_name) >= 2 else "Pengguna Google"
+
+        existing_by_email = self.db.query(User).filter_by(email=cleaned_email).first()
+        if existing_by_email:
+            return self._resolve_existing_email_user(existing_by_email, google_sub)
+
+        user = User(
+            email=cleaned_email,
+            password_hash=None,
+            full_name=cleaned_name,
+            google_sub=google_sub,
+        )
+        self.db.add(user)
+        try:
+            self.db.commit()
+            self.db.refresh(user)
+            return user
+        except IntegrityError:
+            self.db.rollback()
+            raced_by_sub = self._find_user_by_google_sub(google_sub)
+            if raced_by_sub:
+                return raced_by_sub
+            raced_by_email = self.db.query(User).filter_by(email=cleaned_email).first()
+            if raced_by_email:
+                return self._resolve_existing_email_user(raced_by_email, google_sub)
+            raise

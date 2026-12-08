@@ -298,3 +298,58 @@ def test_migration_009_system_and_empty_rows(tmp_path: Path):
     engine.dispose()
 
 
+def test_migration_010_google_oauth_and_downgrade_with_null_password(tmp_path: Path):
+    """010 makes password_hash nullable, adds unique google_sub, and cleanly downgrades NULL password_hash rows."""
+    db_path = tmp_path / "test_010.db"
+    db_url = f"sqlite:///{db_path.as_posix()}"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", db_url)
+
+    command.upgrade(cfg, "009")
+
+    engine = sa.create_engine(db_url)
+    with engine.begin() as conn:
+        conn.execute(sa.text(
+            "INSERT INTO users (id, email, password_hash, full_name, monthly_cycle_day, currency) "
+            "VALUES ('u-pass', 'pass@test.id', 'hashed', 'Pass User', 1, 'IDR')"
+        ))
+
+    command.upgrade(cfg, "head")
+
+    inspector = sa.inspect(engine)
+    cols = {c["name"]: c for c in inspector.get_columns("users")}
+    assert "google_sub" in cols
+    assert cols["google_sub"]["nullable"] is True
+    assert cols["password_hash"]["nullable"] is True
+
+    indexes = {idx["name"]: idx for idx in inspector.get_indexes("users")}
+    assert "ix_users_google_sub" in indexes
+    assert indexes["ix_users_google_sub"]["unique"] in (1, True)
+    assert indexes["ix_users_google_sub"]["column_names"] == ["google_sub"]
+
+    with engine.begin() as conn:
+        conn.execute(sa.text(
+            "INSERT INTO users (id, email, password_hash, full_name, google_sub, monthly_cycle_day, currency) "
+            "VALUES ('u-google', 'google@test.id', NULL, 'Google User', 'google-sub-123', 1, 'IDR')"
+        ))
+
+    command.downgrade(cfg, "009")
+
+    inspector_after = sa.inspect(engine)
+    cols_after = {c["name"]: c for c in inspector_after.get_columns("users")}
+    assert "google_sub" not in cols_after
+    assert cols_after["password_hash"]["nullable"] is False
+    indexes_after = {idx["name"] for idx in inspector_after.get_indexes("users")}
+    assert "ix_users_google_sub" not in indexes_after
+
+    with engine.connect() as conn:
+        row = conn.execute(sa.text(
+            "SELECT password_hash FROM users WHERE id = 'u-google'"
+        )).fetchone()
+        assert row is not None
+        assert row[0] == "!google-oauth-only"
+
+    engine.dispose()
+
+
+

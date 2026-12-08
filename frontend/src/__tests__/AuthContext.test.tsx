@@ -508,4 +508,86 @@ describe('AuthContext and useAuth hook', () => {
     });
     expect(result.current.isLoading).toBe(false);
   });
+
+  it('completeOAuthLogin refreshes token, fetches /auth/me, and authenticates user', async () => {
+    vi.spyOn(apiClient, 'refreshAuthToken').mockImplementation(async () => {
+      localStorage.setItem('rezekify_auth_token', 'oauth-access-token');
+      return 'oauth-access-token';
+    });
+    const apiFetchSpy = vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint) => {
+      if (endpoint === '/auth/me') {
+        return profile as any;
+      }
+      throw new Error(`Unexpected endpoint: ${endpoint}`);
+    });
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await result.current.completeOAuthLogin?.();
+    });
+
+    expect(apiClient.refreshAuthToken).toHaveBeenCalledTimes(1);
+    expect(apiFetchSpy).toHaveBeenCalledWith('/auth/me');
+    expect(result.current.isAuthenticated).toBe(true);
+    expect(result.current.token).toBe('oauth-access-token');
+    expect(result.current.user).toEqual(profile);
+  });
+
+  it('completeOAuthLogin clears token and rejects with Indonesian message when refresh returns null', async () => {
+    apiClient.setAuthToken('stale-token');
+    vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint) => {
+      if (endpoint === '/auth/me') {
+        return profile as any;
+      }
+      throw new Error(`Unexpected endpoint: ${endpoint}`);
+    });
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
+
+    vi.spyOn(apiClient, 'refreshAuthToken').mockResolvedValueOnce(null);
+
+    await act(async () => {
+      await expect(result.current.completeOAuthLogin!()).rejects.toThrow(
+        'Sesi masuk Google tidak ditemukan. Silakan coba masuk kembali.'
+      );
+    });
+
+    expect(result.current.isAuthenticated).toBe(false);
+    expect(result.current.user).toBeNull();
+    expect(result.current.token).toBeNull();
+    expect(apiClient.getAuthToken()).toBeNull();
+  });
+
+  it('ignores stale completeOAuthLogin completion when logout fires while pending', async () => {
+    const pendingRefresh = deferred<string | null>();
+    vi.spyOn(apiClient, 'refreshAuthToken').mockReturnValue(pendingRefresh.promise);
+    const apiFetchSpy = vi.spyOn(apiClient, 'apiFetch').mockResolvedValue({} as any);
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    let pendingOAuth!: Promise<void>;
+    act(() => {
+      pendingOAuth = result.current.completeOAuthLogin!();
+    });
+
+    await act(async () => {
+      await result.current.logout();
+    });
+
+    await act(async () => {
+      localStorage.setItem('rezekify_auth_token', 'obsolete-oauth-token');
+      pendingRefresh.resolve('obsolete-oauth-token');
+      await pendingOAuth;
+    });
+
+    expect(apiFetchSpy).toHaveBeenCalledTimes(1);
+    expect(apiFetchSpy).toHaveBeenCalledWith('/auth/logout', { method: 'POST' });
+    expect(result.current.isAuthenticated).toBe(false);
+    expect(result.current.user).toBeNull();
+    expect(result.current.token).toBeNull();
+  });
 });

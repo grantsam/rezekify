@@ -213,4 +213,62 @@ describe('Vercel 1-door Gateway Proxy (/api/proxy)', () => {
       detail: 'Layanan server sedang tidak dapat dijangkau. Coba beberapa saat lagi.',
     });
   });
+
+  it('uses redirect: manual and relays 302 Location and Set-Cookie headers for Google OAuth start and callback', async () => {
+    const startHeaders = new Headers({
+      location: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=test&state=abc',
+    });
+    startHeaders.append('set-cookie', 'google_oauth_state=signed; Path=/api/v1/auth/google; HttpOnly; Secure');
+
+    const callbackHeaders = new Headers({
+      location: '/login?oauth=google_success',
+    });
+    callbackHeaders.append('set-cookie', 'refresh_token=rt-google; Path=/api/v1/auth; HttpOnly; Secure');
+    callbackHeaders.append('set-cookie', 'google_oauth_state=; Path=/api/v1/auth/google; Max-Age=0');
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: startHeaders }))
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: callbackHeaders }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const startReq = createMockReq({
+      method: 'GET',
+      url: '/api/v1/auth/google/start',
+    });
+    const startRes = createMockRes();
+    await proxyRequest(startReq, startRes.res);
+
+    const [startUrl, startInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(startUrl).toBe('https://43-218-136-123.sslip.io/api/v1/auth/google/start');
+    expect(startInit.redirect).toBe('manual');
+    expect(startRes.getStatus()).toBe(302);
+    expect(startRes.getHeaders()['location']).toBe(
+      'https://accounts.google.com/o/oauth2/v2/auth?client_id=test&state=abc'
+    );
+    expect(startRes.getHeaders()['set-cookie']).toEqual([
+      'google_oauth_state=signed; Path=/api/v1/auth/google; HttpOnly; Secure',
+    ]);
+
+    const callbackReq = createMockReq({
+      method: 'GET',
+      url: '/api/v1/auth/google/callback?code=auth-code&state=abc',
+      headers: { cookie: 'google_oauth_state=signed' },
+    });
+    const callbackRes = createMockRes();
+    await proxyRequest(callbackReq, callbackRes.res);
+
+    const [callbackUrl, callbackInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(callbackUrl).toBe(
+      'https://43-218-136-123.sslip.io/api/v1/auth/google/callback?code=auth-code&state=abc'
+    );
+    expect(callbackInit.redirect).toBe('manual');
+    expect((callbackInit.headers as Headers).get('cookie')).toBe('google_oauth_state=signed');
+    expect(callbackRes.getStatus()).toBe(302);
+    expect(callbackRes.getHeaders()['location']).toBe('/login?oauth=google_success');
+    expect(callbackRes.getHeaders()['set-cookie']).toEqual([
+      'refresh_token=rt-google; Path=/api/v1/auth; HttpOnly; Secure',
+      'google_oauth_state=; Path=/api/v1/auth/google; Max-Age=0',
+    ]);
+  });
 });

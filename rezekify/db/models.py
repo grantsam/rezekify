@@ -85,7 +85,8 @@ class User(Base):
     __tablename__ = "users"
     id = Column(GUID, primary_key=True, default=uuid.uuid4)
     email = Column(String(255), unique=True, nullable=False, index=True)
-    password_hash = Column(String(255), nullable=False)
+    password_hash = Column(String(255), nullable=True)
+    google_sub = Column(String(255), unique=True, nullable=True, index=True)
     full_name = Column(String(100), nullable=False)
     telegram_chat_id = Column(BigInteger, unique=True, nullable=True, index=True)
     telegram_pairing_code = Column(String(32), unique=True, nullable=True, index=True)

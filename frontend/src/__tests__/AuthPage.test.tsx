@@ -1,8 +1,14 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AuthPage } from '../pages/AuthPage';
 import * as AuthContextModule from '../context/AuthContext';
+import * as apiClient from '../services/apiClient';
+
+function LocationProbe() {
+  const location = useLocation();
+  return <span data-testid="location-probe">{location.pathname + location.search}</span>;
+}
 
 describe('AuthPage Component', () => {
   const mockLogin = vi.fn();
@@ -10,11 +16,20 @@ describe('AuthPage Component', () => {
   const mockLogout = vi.fn();
   const mockForgotPassword = vi.fn();
   const mockResetPassword = vi.fn();
+  const mockCompleteOAuthLogin = vi.fn();
 
   const renderAuthPage = (initialEntries: string[] = ['/login']) =>
     render(
       <MemoryRouter initialEntries={initialEntries}>
         <AuthPage />
+      </MemoryRouter>
+    );
+
+  const renderAuthPageWithProbe = (initialEntries: string[] = ['/login']) =>
+    render(
+      <MemoryRouter initialEntries={initialEntries}>
+        <AuthPage />
+        <LocationProbe />
       </MemoryRouter>
     );
 
@@ -25,7 +40,9 @@ describe('AuthPage Component', () => {
     mockLogout.mockReset();
     mockForgotPassword.mockReset().mockResolvedValue('Kode verifikasi telah dikirim ke email Anda.');
     mockResetPassword.mockReset().mockResolvedValue('Kata sandi Anda berhasil diperbarui.');
+    mockCompleteOAuthLogin.mockReset().mockResolvedValue(undefined);
 
+    vi.spyOn(apiClient, 'getAuthProviders').mockResolvedValue({ google_enabled: false });
     vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       user: null,
       token: null,
@@ -36,6 +53,7 @@ describe('AuthPage Component', () => {
       logout: mockLogout,
       forgotPassword: mockForgotPassword,
       resetPassword: mockResetPassword,
+      completeOAuthLogin: mockCompleteOAuthLogin,
     });
   });
 
@@ -439,5 +457,122 @@ describe('AuthPage Component', () => {
         'Koneksi internet terputus. Periksa jaringan Anda lalu coba lagi.'
       );
     });
+  });
+
+  it('hides Google OAuth button when google_enabled is false', async () => {
+    vi.spyOn(apiClient, 'getAuthProviders').mockResolvedValueOnce({ google_enabled: false });
+    renderAuthPage();
+
+    await waitFor(() => {
+      expect(apiClient.getAuthProviders).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByRole('button', { name: /Lanjutkan dengan Google/i })).not.toBeInTheDocument();
+  });
+
+  it('shows Google OAuth button on login and register tabs when google_enabled is true and hides on forgot/reset password', async () => {
+    vi.spyOn(apiClient, 'getAuthProviders').mockResolvedValueOnce({ google_enabled: true });
+    renderAuthPage();
+
+    expect(
+      await screen.findByRole('button', { name: /Lanjutkan dengan Google/i })
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Daftar Akun/i }));
+    expect(screen.getByRole('button', { name: /Lanjutkan dengan Google/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Masuk' }));
+    fireEvent.click(screen.getByRole('button', { name: /Lupa kata sandi\?/i }));
+    expect(screen.queryByRole('button', { name: /Lanjutkan dengan Google/i })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText(/nama@email.com/i), {
+      target: { value: 'user@rezekify.id' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Kirim Kode Verifikasi/i }));
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText(/123456/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('button', { name: /Lanjutkan dengan Google/i })).not.toBeInTheDocument();
+  });
+
+  it('navigates to getGoogleOAuthStartUrl() when clicking Google OAuth button', async () => {
+    vi.spyOn(apiClient, 'getAuthProviders').mockResolvedValueOnce({ google_enabled: true });
+    const assignMock = vi.fn();
+    const originalLocation = window.location;
+    delete (window as any).location;
+    (window as any).location = { ...originalLocation, assign: assignMock };
+
+    try {
+      renderAuthPage();
+      const googleButton = await screen.findByRole('button', { name: /Lanjutkan dengan Google/i });
+      fireEvent.click(googleButton);
+
+      expect(assignMock).toHaveBeenCalledTimes(1);
+      expect(assignMock).toHaveBeenCalledWith(apiClient.getGoogleOAuthStartUrl());
+      expect(screen.getByRole('button', { name: /Menyelesaikan masuk dengan Google/i })).toBeDisabled();
+    } finally {
+      (window as any).location = originalLocation;
+    }
+  });
+
+  it('completes OAuth login on /login?oauth=google_success and navigates to /dashboard', async () => {
+    renderAuthPageWithProbe(['/login?oauth=google_success']);
+
+    await waitFor(() => {
+      expect(mockCompleteOAuthLogin).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('location-probe')).toHaveTextContent('/dashboard');
+    });
+  });
+
+  it('displays error alert and clears oauth query param when completeOAuthLogin fails', async () => {
+    mockCompleteOAuthLogin.mockRejectedValueOnce(
+      new Error('Sesi masuk Google tidak ditemukan. Silakan coba masuk kembali.')
+    );
+
+    renderAuthPageWithProbe(['/login?oauth=google_success']);
+
+    await waitFor(() => {
+      expect(mockCompleteOAuthLogin).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Sesi masuk Google tidak ditemukan. Silakan coba masuk kembali.'
+    );
+    expect(screen.getByTestId('location-probe')).toHaveTextContent(/^\/login$/);
+  });
+
+  it.each([
+    [
+      'cancelled',
+      'Proses masuk dengan Google dibatalkan. Anda dapat mencoba lagi kapan saja.',
+    ],
+    [
+      'invalid_state',
+      'Sesi masuk Google telah kedaluwarsa. Silakan coba masuk dengan Google lagi.',
+    ],
+    [
+      'unverified_email',
+      'Email akun Google Anda belum terverifikasi. Verifikasi email di Google terlebih dahulu lalu coba lagi.',
+    ],
+    [
+      'account_conflict',
+      'Email ini sudah tertaut dengan akun Google lain. Masuk menggunakan kata sandi atau hubungi dukungan.',
+    ],
+    [
+      'google_not_configured',
+      'Masuk dengan Google belum aktif saat ini. Silakan masuk menggunakan email dan kata sandi.',
+    ],
+    [
+      'oauth_failed',
+      'Gagal masuk dengan Google. Silakan coba lagi atau gunakan email dan kata sandi.',
+    ],
+    [
+      'unknown_code',
+      'Gagal masuk dengan Google. Silakan coba lagi atau gunakan email dan kata sandi.',
+    ],
+  ])('displays exact UX copy for oauth_error=%s', (errorCode, expectedMessage) => {
+    renderAuthPage([`/login?oauth_error=${errorCode}`]);
+
+    expect(screen.getByRole('alert')).toHaveTextContent(expectedMessage);
   });
 });

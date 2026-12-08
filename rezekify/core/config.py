@@ -86,6 +86,24 @@ class Settings(BaseSettings):
     ENCRYPTION_KEY: Optional[str] = None
     GATEWAY_SECRET: str = ""
 
+    # Google OAuth 2.0 (Authorization Code + PKCE)
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_REDIRECT_URI: str = ""
+    FRONTEND_URL: str = "http://localhost:3000"
+
+    @property
+    def google_oauth_enabled(self) -> bool:
+        return bool(self.GOOGLE_CLIENT_ID.strip() and self.GOOGLE_CLIENT_SECRET.strip())
+
+    @property
+    def resolved_frontend_url(self) -> str:
+        return self.FRONTEND_URL.strip().rstrip("/") or "http://localhost:3000"
+
+    @property
+    def resolved_google_redirect_uri(self) -> str:
+        return self.GOOGLE_REDIRECT_URI.strip() or f"{self.resolved_frontend_url}/api/v1/auth/google/callback"
+
     # SMTP Email Configuration
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 587

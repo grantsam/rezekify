@@ -83,6 +83,10 @@ services:
       SMTP_FROM_NAME: ${SMTP_FROM_NAME:-Rezekify Security}
       SMTP_TLS: ${SMTP_TLS:-true}
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
     depends_on:
       db:
         condition: service_healthy
