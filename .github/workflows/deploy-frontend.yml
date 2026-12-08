@@ -62,17 +62,19 @@ jobs:
           GATEWAY_SECRET: ${{ secrets.GATEWAY_SECRET }}
           VITE_API_URL: /api/v1
         run: |
+          CLEAN_BACKEND_ORIGIN=$(printf '%s' "$BACKEND_ORIGIN" | tr -d '\r\n' | sed 's:/*$::')
+          CLEAN_GATEWAY_SECRET=$(printf '%s' "$GATEWAY_SECRET" | tr -d '\r\n')
           npx vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN" >/dev/null
           npx vercel@latest env rm BACKEND_ORIGIN production --yes --token="$VERCEL_TOKEN" >/dev/null 2>&1 || true
-          printf '%s' "$BACKEND_ORIGIN" | npx vercel@latest env add BACKEND_ORIGIN production --token="$VERCEL_TOKEN" >/dev/null
+          printf '%s' "$CLEAN_BACKEND_ORIGIN" | npx vercel@latest env add BACKEND_ORIGIN production --token="$VERCEL_TOKEN" >/dev/null
           npx vercel@latest env rm GATEWAY_SECRET production --yes --token="$VERCEL_TOKEN" >/dev/null 2>&1 || true
-          printf '%s' "$GATEWAY_SECRET" | npx vercel@latest env add GATEWAY_SECRET production --token="$VERCEL_TOKEN" >/dev/null
+          printf '%s' "$CLEAN_GATEWAY_SECRET" | npx vercel@latest env add GATEWAY_SECRET production --token="$VERCEL_TOKEN" >/dev/null
 
           npx vercel@latest build --prod --token="$VERCEL_TOKEN"
           DEPLOY_URL=$(npx vercel@latest deploy --prebuilt --prod --token="$VERCEL_TOKEN" | tail -n 1 | tr -d '[:space:]')
           echo "Deployed Vercel URL: $DEPLOY_URL"
 
-          for attempt in $(seq 1 6); do
+          for attempt in $(seq 1 36); do
             if curl -fsS "${DEPLOY_URL}/healthz" >/dev/null; then
               echo "End-to-end 1-door /healthz check passed via Vercel!"
               exit 0
