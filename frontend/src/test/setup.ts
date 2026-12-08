@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom';
+import { createElement, type ComponentProps } from 'react';
 import { vi } from 'vitest';
 
 vi.mock('framer-motion', async (importOriginal) => {
@@ -6,6 +7,13 @@ vi.mock('framer-motion', async (importOriginal) => {
   return {
     ...actual,
     AnimatePresence: ({ children }: { children: any }) => children,
+    // HeroUI passes async feature loaders (`() => import('@heroui/dom-animation')`) whose
+    // uncancelled promises can resolve after Vitest tears down jsdom (`window is not defined`).
+    LazyMotion: ({ features, ...props }: ComponentProps<typeof actual.LazyMotion>) =>
+      createElement(actual.LazyMotion, {
+        ...props,
+        features: typeof features === 'function' ? actual.domMax : features,
+      }),
   };
 });
 
