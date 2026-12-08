@@ -75,15 +75,15 @@ function resolveTargetPath(rawUrl: string | undefined): string | null {
   }
 
   const { pathname, search } = parsed;
-  if (!pathname.startsWith('/api/') && pathname !== '/api') {
-    return null;
-  }
   if (pathname.split('/').some((segment) => segment === '..' || segment === '.')) {
     return null;
   }
 
-  if (pathname === '/api/healthz') {
+  if (pathname === '/healthz' || pathname === '/api/healthz') {
     return `/healthz${search}`;
+  }
+  if (!pathname.startsWith('/api/') || pathname === '/api/proxy') {
+    return null;
   }
   return `${pathname}${search}`;
 }

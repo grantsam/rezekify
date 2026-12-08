@@ -320,8 +320,12 @@ def test_ci_and_cd_workflows_cover_docker_and_vps_deploy():
     assert "X-Gateway-Secret" in caddy_backend
     assert 'respond "Forbidden" 403' in caddy_backend
 
-    assert Path("frontend/vercel.json").exists(), "frontend/vercel.json must exist"
-    assert Path("frontend/api/[...path].ts").exists(), "frontend/api/[...path].ts must exist"
+    vercel_json_path = Path("frontend/vercel.json")
+    assert vercel_json_path.exists(), "frontend/vercel.json must exist"
+    vercel_json = vercel_json_path.read_text(encoding="utf-8")
+    assert '"/api/(.*)"' in vercel_json
+    assert '"/api/proxy"' in vercel_json
+    assert Path("frontend/api/proxy.ts").exists(), "frontend/api/proxy.ts must exist"
 
     deploy_backend_path = Path(".github/workflows/deploy-backend.yml")
     assert deploy_backend_path.exists(), ".github/workflows/deploy-backend.yml must exist"

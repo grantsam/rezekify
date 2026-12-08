@@ -6,7 +6,11 @@
   "rewrites": [
     {
       "source": "/healthz",
-      "destination": "/api/healthz"
+      "destination": "/api/proxy"
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/proxy"
     },
     {
       "source": "/((?!api/).*)",

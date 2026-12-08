@@ -2,14 +2,14 @@
 
 Rezekify uses a **decoupled 1-door production architecture** deployed exclusively through **GitHub Actions CI/CD**:
 
-- **Frontend & Single Entry Gateway (Vercel):** React 18 SPA + Node.js API proxy ([`frontend/api/[...path].ts`](../frontend/api/[...path].ts)) + [`frontend/vercel.json`](../frontend/vercel.json).
+- **Frontend & Single Entry Gateway (Vercel):** React 18 SPA + Node.js API proxy ([`frontend/api/proxy.ts`](../frontend/api/proxy.ts)) + [`frontend/vercel.json`](../frontend/vercel.json).
 - **Backend & Persistence Tier (AWS EC2 / Ubuntu VPS):** [`docker-compose.backend.yml`](../docker-compose.backend.yml) running Caddy Auto-HTTPS ([`docker/caddy/Caddyfile.backend`](../docker/caddy/Caddyfile.backend)), FastAPI (`backend:8000`), and PostgreSQL 16 (`db:5432`).
 
 ```text
 Browser / Telegram
   │
   ▼ HTTPS (Single Public Entry Door)
-[ Vercel ]  React SPA + /api/[...path] proxy
+[ Vercel ]  React SPA + /api/proxy (rewritten from /api/* and /healthz)
             - Injects X-Gateway-Secret
             - Relays HttpOnly first-party cookies & headers
   │
@@ -67,7 +67,7 @@ Open **GitHub -> Settings -> Secrets and variables -> Actions -> Repository secr
    - `docker-ci`: `bash -n`, `docker compose config -q` (including `docker-compose.backend.yml`), `caddy validate` for `Caddyfile` and `Caddyfile.backend`, and image builds.
 2. **After `CI Pipeline` finishes `success` on `main`**, both CD workflows run automatically (and can also be re-run manually via `workflow_dispatch`):
    - **[`CD Deploy Backend (EC2)`](../.github/workflows/deploy-backend.yml):** Clones/pulls `main` on EC2, auto-provisions/updates `.env` (`0600`), runs pre-deploy `./docker/postgres/backup.sh`, ensures daily `02:00` backup cron, builds & starts `docker-compose.backend.yml`, verifies direct public `/healthz` returns **`403`** and `X-Gateway-Secret` `/healthz` returns **`200`**.
-   - **[`CD Deploy Frontend (Vercel)`](../.github/workflows/deploy-frontend.yml):** Syncs `BACKEND_ORIGIN` and `GATEWAY_SECRET` into Vercel Production env vars, builds the SPA + `/api/[...path].ts` proxy with `VITE_API_URL=/api/v1`, deploys to Vercel production, and smoke-tests `${DEPLOY_URL}/healthz`.
+   - **[`CD Deploy Frontend (Vercel)`](../.github/workflows/deploy-frontend.yml):** Syncs `BACKEND_ORIGIN` and `GATEWAY_SECRET` into Vercel Production env vars, builds the SPA + `/api/proxy.ts` proxy with `VITE_API_URL=/api/v1`, deploys to Vercel production, and smoke-tests `${FRONTEND_ORIGIN}/healthz`, `/api/v1/settings`, and `/`.
 
 ---
 

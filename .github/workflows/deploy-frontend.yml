@@ -35,10 +35,11 @@ jobs:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           BACKEND_ORIGIN: ${{ secrets.BACKEND_ORIGIN }}
+          FRONTEND_ORIGIN: ${{ secrets.FRONTEND_ORIGIN }}
           GATEWAY_SECRET: ${{ secrets.GATEWAY_SECRET }}
         run: |
           missing=""
-          for key in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID BACKEND_ORIGIN GATEWAY_SECRET; do
+          for key in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID BACKEND_ORIGIN FRONTEND_ORIGIN GATEWAY_SECRET; do
             eval "val=\${$key:-}"
             if [ -z "$val" ]; then
               missing="$missing $key"
@@ -56,10 +57,12 @@ jobs:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           BACKEND_ORIGIN: ${{ secrets.BACKEND_ORIGIN }}
+          FRONTEND_ORIGIN: ${{ secrets.FRONTEND_ORIGIN }}
           GATEWAY_SECRET: ${{ secrets.GATEWAY_SECRET }}
           VITE_API_URL: /api/v1
         run: |
           CLEAN_BACKEND_ORIGIN=$(printf '%s' "$BACKEND_ORIGIN" | tr -d '\r\n' | sed 's:/*$::')
+          CLEAN_FRONTEND_ORIGIN=$(printf '%s' "$FRONTEND_ORIGIN" | tr -d '\r\n' | sed 's:/*$::')
           CLEAN_GATEWAY_SECRET=$(printf '%s' "$GATEWAY_SECRET" | tr -d '\r\n')
           npx vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN" >/dev/null
           npx vercel@latest env rm BACKEND_ORIGIN production --yes --token="$VERCEL_TOKEN" >/dev/null 2>&1 || true
@@ -70,14 +73,20 @@ jobs:
           npx vercel@latest build --prod --token="$VERCEL_TOKEN"
           DEPLOY_URL=$(npx vercel@latest deploy --prebuilt --prod --token="$VERCEL_TOKEN" | tail -n 1 | tr -d '[:space:]')
           echo "Deployed Vercel URL: $DEPLOY_URL"
+          echo "Verifying public production origin: $CLEAN_FRONTEND_ORIGIN"
 
           for attempt in $(seq 1 36); do
-            if curl -fsS "${DEPLOY_URL}/healthz" >/dev/null; then
-              echo "End-to-end 1-door /healthz check passed via Vercel!"
+            health_body=$(curl -sS -w '\n%{http_code}' "${CLEAN_FRONTEND_ORIGIN}/healthz" || echo -e "\n000")
+            health_code=$(printf '%s\n' "$health_body" | tail -n 1)
+            settings_code=$(curl -sS -o /dev/null -w '%{http_code}' "${CLEAN_FRONTEND_ORIGIN}/api/v1/settings" || echo "000")
+            root_code=$(curl -sS -o /dev/null -w '%{http_code}' "${CLEAN_FRONTEND_ORIGIN}/" || echo "000")
+
+            if [ "$health_code" = "200" ] && printf '%s' "$health_body" | grep -q '"healthy"' && [ "$settings_code" = "401" ] && [ "$root_code" = "200" ]; then
+              echo "End-to-end 1-door check passed: root=$root_code healthz=$health_code api/v1/settings=$settings_code"
               exit 0
             fi
             sleep 5
           done
 
-          echo "WARNING: ${DEPLOY_URL}/healthz did not return 200 yet. Ensure CD Deploy Backend (EC2) is running and FRONTEND_ORIGIN matches your Vercel domain."
+          echo "ERROR: 1-door smoke check failed on ${CLEAN_FRONTEND_ORIGIN} (root=$root_code, healthz=$health_code, settings=$settings_code)."
           exit 1

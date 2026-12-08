@@ -1,7 +1,7 @@
 import { Readable } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MAX_PROXY_BODY_BYTES, proxyRequest } from '../../api/[...path]';
+import { MAX_PROXY_BODY_BYTES, proxyRequest } from '../../api/proxy';
 
 interface MockResponseCapture {
   res: ServerResponse;
@@ -53,7 +53,7 @@ function createMockRes(): MockResponseCapture {
   };
 }
 
-describe('Vercel 1-door Gateway Proxy (/api/[...path])', () => {
+describe('Vercel 1-door Gateway Proxy (/api/proxy)', () => {
   const originalEnv = { ...process.env };
 
   beforeEach(() => {
@@ -104,18 +104,21 @@ describe('Vercel 1-door Gateway Proxy (/api/[...path])', () => {
     expect(Array.isArray(setCookies) ? setCookies.length : 0).toBe(2);
   });
 
-  it('rewrites /api/healthz to backend /healthz', async () => {
+  it('rewrites /api/healthz and /healthz to backend /healthz', async () => {
     const fetchMock = vi.fn(async () => new Response('{"status":"healthy"}', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
-    const req = createMockReq({ method: 'GET', url: '/api/healthz' });
-    const resCapture = createMockRes();
+    for (const urlPath of ['/api/healthz', '/healthz']) {
+      const req = createMockReq({ method: 'GET', url: urlPath });
+      const resCapture = createMockRes();
 
-    await proxyRequest(req, resCapture.res);
+      await proxyRequest(req, resCapture.res);
+      expect(resCapture.getStatus()).toBe(200);
+    }
 
-    const [targetUrl] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(targetUrl).toBe('https://43-218-136-123.sslip.io/healthz');
-    expect(resCapture.getStatus()).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('https://43-218-136-123.sslip.io/healthz');
+    expect((fetchMock.mock.calls[1] as unknown as [string])[0]).toBe('https://43-218-136-123.sslip.io/healthz');
   });
 
   it('forwards raw multipart/binary POST payloads intact', async () => {
@@ -168,6 +171,11 @@ describe('Vercel 1-door Gateway Proxy (/api/[...path])', () => {
     const badPathRes = createMockRes();
     await proxyRequest(badPathReq, badPathRes.res);
     expect(badPathRes.getStatus()).toBe(400);
+
+    const directProxyReq = createMockReq({ method: 'GET', url: '/api/proxy' });
+    const directProxyRes = createMockRes();
+    await proxyRequest(directProxyReq, directProxyRes.res);
+    expect(directProxyRes.getStatus()).toBe(400);
 
     delete process.env.GATEWAY_SECRET;
     const unconfiguredReq = createMockReq({ method: 'GET', url: '/api/v1/settings' });
