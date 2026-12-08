@@ -160,7 +160,7 @@ describe('Vercel 1-door Gateway Proxy (/api/proxy)', () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(resCapture.getStatus()).toBe(413);
-    expect(resCapture.getBodyText()).toContain('4.5 MB');
+    expect(resCapture.getBodyText()).toContain('4,5 MB');
   });
 
   it('rejects path traversal and missing gateway config cleanly', async () => {
@@ -171,17 +171,46 @@ describe('Vercel 1-door Gateway Proxy (/api/proxy)', () => {
     const badPathRes = createMockRes();
     await proxyRequest(badPathReq, badPathRes.res);
     expect(badPathRes.getStatus()).toBe(400);
+    expect(JSON.parse(badPathRes.getBodyText())).toEqual({
+      detail: 'Alamat permintaan tidak valid.',
+    });
 
     const directProxyReq = createMockReq({ method: 'GET', url: '/api/proxy' });
     const directProxyRes = createMockRes();
     await proxyRequest(directProxyReq, directProxyRes.res);
     expect(directProxyRes.getStatus()).toBe(400);
+    expect(JSON.parse(directProxyRes.getBodyText())).toEqual({
+      detail: 'Alamat permintaan tidak valid.',
+    });
+
+    const badMethodReq = createMockReq({ method: 'TRACE', url: '/api/v1/settings' });
+    const badMethodRes = createMockRes();
+    await proxyRequest(badMethodReq, badMethodRes.res);
+    expect(badMethodRes.getStatus()).toBe(405);
+    expect(JSON.parse(badMethodRes.getBodyText())).toEqual({
+      detail: 'Metode permintaan tidak didukung.',
+    });
 
     delete process.env.GATEWAY_SECRET;
     const unconfiguredReq = createMockReq({ method: 'GET', url: '/api/v1/settings' });
     const unconfiguredRes = createMockRes();
     await proxyRequest(unconfiguredReq, unconfiguredRes.res);
     expect(unconfiguredRes.getStatus()).toBe(503);
+    expect(JSON.parse(unconfiguredRes.getBodyText())).toEqual({
+      detail: 'Layanan gateway belum siap. Coba beberapa saat lagi.',
+    });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('returns localized 502 error when upstream fetch fails', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
+    const req = createMockReq({ method: 'GET', url: '/api/v1/settings' });
+    const resCapture = createMockRes();
+
+    await proxyRequest(req, resCapture.res);
+    expect(resCapture.getStatus()).toBe(502);
+    expect(JSON.parse(resCapture.getBodyText())).toEqual({
+      detail: 'Layanan server sedang tidak dapat dijangkau. Coba beberapa saat lagi.',
+    });
   });
 });

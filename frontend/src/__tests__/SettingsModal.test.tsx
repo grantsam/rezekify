@@ -71,7 +71,7 @@ describe('SettingsModal Component', () => {
     });
   });
 
-  it('unlinks telegram when connected', async () => {
+  it('unlinks telegram when connected after inline confirmation', async () => {
     vi.spyOn(apiClient, 'getSettings').mockResolvedValue({
       ...mockSettings,
       telegram: { is_connected: true, telegram_chat_id: 12345, bot_username: 'RezekifyBot' },
@@ -89,9 +89,49 @@ describe('SettingsModal Component', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Putuskan Hubungan/i }));
+    expect(
+      screen.getByText('Putuskan tautan Telegram? Pencatatan via bot akan berhenti sampai ditautkan ulang.')
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Batal' }));
+    expect(unlinkSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Putuskan Hubungan/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Putuskan Telegram' }));
 
     await waitFor(() => {
-      expect(unlinkSpy).toHaveBeenCalled();
+      expect(unlinkSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('shows error feedback when copying pairing code to clipboard fails', async () => {
+    vi.spyOn(apiClient, 'getTelegramPairingCode').mockResolvedValue({
+      pairing_code: 'DK-9911',
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: vi.fn().mockRejectedValue(new Error('Clipboard blocked')) },
+      writable: true,
+      configurable: true,
+    });
+
+    render(<SettingsModal isOpen={true} onClose={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Dapatkan Kode Pairing/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Dapatkan Kode Pairing/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('DK-9911')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Salin kode pairing/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Gagal menyalin otomatis. Salin kode secara manual.'
+      );
     });
   });
 

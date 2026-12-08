@@ -137,7 +137,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
     await test.step('Step A: Auth registration, logout, and re-login persistence', async () => {
       await page.goto('/register');
 
-      const loginTabBtn = page.getByRole('button', { name: 'Masuk (Login)' });
+      const loginTabBtn = page.getByRole('button', { name: 'Masuk', exact: true });
       const registerTabBtn = page.getByRole('button', { name: 'Daftar Akun' });
       await expect(loginTabBtn).toBeVisible();
       await expect(loginTabBtn).toHaveClass(/text-white/);
@@ -181,7 +181,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
 
       // 2. EWALLET account
       await createAccountViaUi(page, {
-        triggerLocator: capsuleStrip.getByRole('button', { name: /Tambah Akun/i }),
+        triggerLocator: capsuleStrip.getByRole('button', { name: /Tambah Rekening/i }),
         name: 'Dompet EWallet',
         typeLabel: 'E-Wallet',
         initialBalance: '500000',
@@ -189,7 +189,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
 
       // 3. LIABILITY account
       await createAccountViaUi(page, {
-        triggerLocator: capsuleStrip.getByRole('button', { name: /Tambah Akun/i }),
+        triggerLocator: capsuleStrip.getByRole('button', { name: /Tambah Rekening/i }),
         name: 'Kartu Kredit',
         typeLabel: 'PayLater / Kredit',
         initialBalance: '300000',
@@ -275,7 +275,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
             res.request().method() === 'DELETE' &&
             res.status() === 200
         ),
-        catDialog.getByRole('button', { name: 'Ya, Hapus' }).click(),
+        catDialog.getByRole('button', { name: 'Hapus Kategori' }).click(),
       ]);
       await expect(
         catDialog.locator('[data-testid="category-item-name"]:has-text("Hiburan Updated")')
@@ -288,7 +288,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
     // Step D: Vaults Full Lifecycle
     // =========================================================================
     await test.step('Step D: Vaults create, lock/unlock, edit, deposit, pay bill, delete, and reload persistence', async () => {
-      await page.locator('aside button:has-text("Komitmen & Vaults")').click();
+      await page.locator('aside button:has-text("Tagihan & Tabungan")').click();
 
       // 1. Create SAVINGS vault (unlocked)
       await page.getByRole('button', { name: '+ Tambah Pos' }).click();
@@ -476,7 +476,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
             res.request().method() === 'DELETE' &&
             res.status() === 200
         ),
-        deleteConfirmDialog.getByRole('button', { name: 'Ya, Hapus' }).click(),
+        deleteConfirmDialog.getByRole('button', { name: 'Hapus Pos Dana' }).click(),
       ]);
       await expect(deleteConfirmDialog).toBeHidden();
       await expect(
@@ -485,8 +485,8 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
 
       // Reload & verify vault persistence
       await page.reload();
-      await expect(page.locator('aside button:has-text("Komitmen & Vaults")')).toBeVisible();
-      await page.locator('aside button:has-text("Komitmen & Vaults")').click();
+      await expect(page.locator('aside button:has-text("Tagihan & Tabungan")')).toBeVisible();
+      await page.locator('aside button:has-text("Tagihan & Tabungan")').click();
 
       const persistedCard = page
         .locator('[data-testid^="vault-card-"]')
@@ -623,7 +623,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
       await expect(updatedKopiRow).toBeVisible();
       await expect(updatedKopiRow.getByText('- Rp 125.000')).toBeVisible();
 
-      // Filter account -> Dompet EWallet -> reset Semua Akun
+      // Filter account -> Dompet EWallet -> reset Semua Rekening
       const filterAccountSelect = page.locator('[data-testid="filter-account-select"]');
       await Promise.all([
         page.waitForResponse(
@@ -645,7 +645,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
             !res.url().includes('account_id=') &&
             res.status() === 200
         ),
-        selectHeroOption(page, filterAccountSelect, /Semua Akun/i),
+        selectHeroOption(page, filterAccountSelect, /Semua Rekening/i),
       ]);
 
       // Filter category -> Kuliner & Jajan -> reset Semua Kategori
@@ -710,7 +710,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
             res.request().method() === 'DELETE' &&
             res.status() === 200
         ),
-        deleteTxDialog.getByRole('button', { name: 'Ya, Hapus' }).click(),
+        deleteTxDialog.getByRole('button', { name: 'Hapus Transaksi' }).click(),
       ]);
       await expect(deleteTxDialog).toBeHidden();
       await expect(
@@ -959,7 +959,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
         'Ringkasan',
         'Buku Besar',
         'Asisten AI (AI Copilot)',
-        'Tagihan & Tabungan (Vaults)',
+        'Tagihan & Tabungan',
         'Pengaturan',
       ];
       for (const label of dockLabels) {
@@ -983,10 +983,10 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
       await assertNoHorizontalOverflow();
 
       await bottomDock.locator('button[aria-label="Buku Besar"]').click();
-      await expect(page.getByText('Riwayat Transaksi Ledger')).toBeVisible();
+      await expect(page.getByText('Riwayat Transaksi')).toBeVisible();
       await assertNoHorizontalOverflow();
 
-      await bottomDock.locator('button[aria-label="Tagihan & Tabungan (Vaults)"]').click();
+      await bottomDock.locator('button[aria-label="Tagihan & Tabungan"]').click();
       await expect(page.getByRole('heading', { name: 'Tagihan & Tabungan' })).toBeVisible();
       await assertNoHorizontalOverflow();
 

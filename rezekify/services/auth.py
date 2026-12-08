@@ -30,7 +30,7 @@ class AuthService:
         cleaned_email = email.lower().strip()
         existing = self.db.query(User).filter_by(email=cleaned_email).first()
         if existing:
-            raise ValueError("Email sudah terdaftar.")
+            raise ValueError("Email ini sudah terdaftar. Silakan masuk atau gunakan Lupa Kata Sandi.")
 
         user = User(
             email=cleaned_email,
@@ -46,7 +46,7 @@ class AuthService:
         """Authenticates user credentials and returns a JWT access token."""
         user = self.db.query(User).filter_by(email=email.lower().strip()).first()
         if not user or not verify_password(password, user.password_hash):
-            raise ValueError("Email atau kata sandi tidak valid.")
+            raise ValueError("Email atau kata sandi salah. Periksa kembali lalu coba masuk lagi.")
         return create_access_token({"sub": str(user.id), "email": user.email})
 
     def generate_telegram_pairing_code(self, user_id: UUID) -> str:
@@ -142,14 +142,14 @@ class AuthService:
         now = datetime.now(timezone.utc)
 
         if not user or not user.password_reset_otp_hash or not user.password_reset_expires_at:
-            raise ValueError("Kode verifikasi tidak valid atau telah kadaluwarsa.")
+            raise ValueError("Kode verifikasi tidak valid atau telah kedaluwarsa.")
 
         expires_at = user.password_reset_expires_at
         if expires_at.tzinfo is None:
             expires_at = expires_at.replace(tzinfo=timezone.utc)
 
         if expires_at < now:
-            raise ValueError("Kode verifikasi telah kadaluwarsa. Silakan minta kode baru.")
+            raise ValueError("Kode verifikasi telah kedaluwarsa. Silakan minta kode baru.")
 
         if user.password_reset_attempts >= 5:
             user.password_reset_otp_hash = None

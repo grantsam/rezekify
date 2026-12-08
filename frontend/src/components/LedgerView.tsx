@@ -3,6 +3,8 @@ import { Button } from '@heroui/react';
 import { PlusCircle, Tag, Download } from 'lucide-react';
 import { Transaction, Account, Category, TransactionFilterParams, Vault } from '../types/api';
 import { downloadTransactionsCSV } from '../services/apiClient';
+import { useToast } from '../context/ToastContext';
+import { normalizeApiError } from '../utils/errorMessages';
 import { TransactionsTable } from './TransactionsTable';
 
 export interface LedgerViewProps {
@@ -46,6 +48,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
   onOpenCategoryModal,
   isLoading = false,
 }) => {
+  const { showToast } = useToast();
   const [isExporting, setIsExporting] = useState<boolean>(false);
 
   const handleExport = async () => {
@@ -56,8 +59,12 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     try {
       setIsExporting(true);
       await downloadTransactionsCSV(activeFilters);
+      showToast({ type: 'success', message: 'Data transaksi berhasil diunduh (CSV).' });
     } catch (err) {
-      console.error('Failed to export transactions CSV:', err);
+      showToast({
+        type: 'error',
+        message: normalizeApiError(err, 'Gagal mengunduh CSV. Coba beberapa saat lagi.'),
+      });
     } finally {
       setIsExporting(false);
     }
@@ -86,7 +93,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             startContent={!isExporting ? <Download className="w-3.5 h-3.5 text-zinc-400" /> : undefined}
             className="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/80 min-h-[38px] rounded-xl text-xs font-semibold"
           >
-            Unduh CSV
+            {isExporting ? 'Mengunduh CSV...' : 'Unduh CSV'}
           </Button>
 
           <Button

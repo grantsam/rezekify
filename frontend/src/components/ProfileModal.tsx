@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Button } from '@heroui/react';
 import { User as UserIcon, Mail, Send, ShieldCheck, AlertCircle } from 'lucide-react';
 import { User } from '../types/api';
+import { useToast } from '../context/ToastContext';
 import { MODAL_MOTION_PROPS } from '../utils/motion';
 
 interface ProfileModalProps {
@@ -17,6 +18,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   user,
   onUpdateProfile,
 }) => {
+  const { showToast } = useToast();
   const [fullName, setFullName] = useState(user?.full_name || '');
   const [telegramId, setTelegramId] = useState<string>(
     user?.telegram_chat_id != null ? String(user.telegram_chat_id) : ''
@@ -44,6 +46,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         full_name: fullName,
         telegram_chat_id: isNaN(parsedTelegramId as number) ? null : parsedTelegramId,
       });
+      showToast({ type: 'success', message: 'Profil berhasil diperbarui.' });
       onClose();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Gagal menyimpan perubahan profil. Coba lagi.');

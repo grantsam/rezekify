@@ -145,31 +145,35 @@ export function useDashboardData(options: UseDashboardDataOptions = {}) {
     };
   }, [autoFetch, pollIntervalMs, loadData]);
 
-  const handleToggleVaultLock = useCallback(async (id: string) => {
-    if (!isActive()) return;
+  const handleToggleVaultLock = useCallback(async (id: string): Promise<Vault | null> => {
+    if (!isActive()) return null;
     const version = ++mutationVersion.current;
     try {
       setVaultError(null);
-      await toggleVaultLock(id);
+      const updated = await toggleVaultLock(id);
       if (isActive()) await refreshAll();
+      return updated;
     } catch (err: unknown) {
       if (isActive() && mutationVersion.current === version) {
-        setVaultError(err instanceof Error ? err.message : 'Gagal mengubah status kunci vault.');
+        setVaultError(err instanceof Error ? err.message : 'Gagal mengubah status kunci pos dana.');
       }
+      return null;
     }
   }, [isActive, refreshAll]);
 
-  const handleDeleteVault = useCallback(async (id: string) => {
-    if (!isActive()) return;
+  const handleDeleteVault = useCallback(async (id: string): Promise<boolean> => {
+    if (!isActive()) return false;
     const version = ++mutationVersion.current;
     try {
       setVaultError(null);
       await deleteVault(id);
       if (isActive()) await refreshAll();
+      return true;
     } catch (err: unknown) {
       if (isActive() && mutationVersion.current === version) {
-        setVaultError(err instanceof Error ? err.message : 'Gagal menghapus vault.');
+        setVaultError(err instanceof Error ? err.message : 'Gagal menghapus pos dana.');
       }
+      return false;
     }
   }, [isActive, refreshAll]);
 

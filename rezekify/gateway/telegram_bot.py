@@ -65,7 +65,7 @@ def format_upcoming_bills_message(bills: list) -> str:
             f"   ⏳ Jatuh tempo: {due_str} ({date_formatted})\n"
             f"   💰 Terkumpul: Rp {bill.allocated_amount:,.0f} dari target Rp {bill.target_amount:,.0f}\n"
         )
-    lines.append("💡 Segera cukupi alokasi dana di brankas komitmen agar runway harian tetap aman!")
+    lines.append("💡 Segera cukupi alokasi dana di pos dana agar Batas Aman Harian tetap terjaga!")
     return "\n".join(lines)
 
 
@@ -113,7 +113,7 @@ def _append_telemetry_lines(
         return
     daily = telemetry.get("daily_safe_runway")
     if daily is not None:
-        lines.append(f"📊 Jatah Aman Hari Ini: <code>{_format_rp(daily)}</code>/hari")
+        lines.append(f"📊 Batas Aman Harian: <code>{_format_rp(daily)}</code>/hari")
     days = telemetry.get("days_remaining")
     if days is not None:
         lines.append(f"⏳ Sisa Siklus: <b>{int(days)} hari</b>")
@@ -133,7 +133,7 @@ def format_transaction_confirmation_html(
     acc = html.escape(str(tx.get("account_name") or "-"), quote=False)
     bal_after = tx.get("account_balance_after")
     bal_part = f" (Sisa: <code>{_format_rp(bal_after)}</code>)" if bal_after is not None else ""
-    lines.append(f"🏦 Akun: <b>{acc}</b>{bal_part}")
+    lines.append(f"🏦 Rekening: <b>{acc}</b>{bal_part}")
     cat = str(tx.get("category_name") or "").strip()
     if cat:
         lines.append(f"🏷️ Kategori: {html.escape(cat, quote=False)}")
@@ -155,7 +155,7 @@ def format_upcoming_bills_html(bills: list) -> str:
             f"   💰 Terkumpul: <code>Rp {bill.allocated_amount:,.0f}</code> "
             f"dari target <code>Rp {bill.target_amount:,.0f}</code>\n"
         )
-    lines.append("💡 Segera cukupi alokasi dana di brankas komitmen agar runway harian tetap aman!")
+    lines.append("💡 Segera cukupi alokasi dana di pos dana agar Batas Aman Harian tetap terjaga!")
     return "\n".join(lines)
 
 
@@ -258,7 +258,7 @@ class TelegramGateway:
         if len(parts) >= 2:
             return self._handle_pairing_code(chat_id, parts[1].strip())
         if cmd == "/link":
-            return "Format salah. Gunakan: <code>/link KODE-PAIRING</code> (dapatkan kode di Web Dashboard)."
+            return "Format perintah belum sesuai. Kirim: <code>/link KODE-PAIRING</code> (ambil kode di Pengaturan -> Telegram pada Dashboard Web)."
         user = self.db.query(User).filter_by(telegram_chat_id=chat_id).first()
         if user:
             safe_name = html.escape(user.full_name, quote=False)
@@ -344,7 +344,7 @@ class TelegramGateway:
         if not args:
             return self._render_model_list(settings_rec, profiles, options)
         if len(args) != 1 or not args[0].isascii() or not args[0].isdigit():
-            return "❌ Format salah. Gunakan <code>/model</code> atau <code>/model &lt;nomor&gt;</code>."
+            return "❌ Format perintah belum sesuai. Kirim <code>/model</code> atau <code>/model &lt;nomor&gt;</code>."
         idx = int(args[0])
         if idx < 0 or idx >= len(options):
             return f"❌ Pilihan model <code>{idx}</code> tidak ditemukan (tersedia 0–{len(options) - 1})."
@@ -375,7 +375,7 @@ class TelegramGateway:
         if not user:
             return (
                 "Akun Telegram Anda belum terhubung ke rezekify. "
-                "Silakan login ke Web Dashboard dan hubungkan akun dengan kode <code>/link KODE</code>."
+                "Silakan masuk ke Dashboard Web lalu hubungkan akun dengan kode <code>/link KODE</code>."
             )
 
         if cmd in ("/runway", "/saldo", "/status"):
@@ -398,7 +398,7 @@ class TelegramGateway:
         """Handles incoming receipt photo messages for OCR extraction."""
         user = self.db.query(User).filter_by(telegram_chat_id=chat_id).first()
         if not user:
-            return "Akun belum terhubung. Gunakan <code>/link KODE</code> terlebih dahulu."
+            return "Akun belum terhubung. Ambil kode di Dashboard Web lalu kirim <code>/link KODE</code>."
         return self._dispatch_orchestrator(
             user.id, caption or "struk belanja", image_bytes=image_bytes
         )
@@ -411,7 +411,7 @@ class TelegramGateway:
         if not user:
             return (
                 "Akun Telegram Anda belum terhubung ke rezekify. "
-                "Silakan login ke Web Dashboard dan hubungkan akun dengan kode <code>/link KODE</code>."
+                "Silakan masuk ke Dashboard Web lalu hubungkan akun dengan kode <code>/link KODE</code>."
             )
 
         if not audio_bytes:
@@ -459,7 +459,7 @@ class TelegramGateway:
         chat = message.get("chat", {})
         chat_id = chat.get("id")
         if not chat_id:
-            return "Invalid update payload: missing chat.id"
+            return "Data pesan Telegram tidak lengkap."
 
         text = message.get("text")
         if text:
@@ -510,7 +510,7 @@ class TelegramGateway:
                 chat_id=chat_id, audio_bytes=audio_bytes, caption=caption
             )
 
-        return "Unsupported message format."
+        return "Jenis pesan ini belum didukung. Kirim teks transaksi, foto struk, atau pesan suara."
 
 
 async def dispatch_daily_bill_reminders(

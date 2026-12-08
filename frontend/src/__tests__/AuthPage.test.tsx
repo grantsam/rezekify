@@ -11,9 +11,9 @@ describe('AuthPage Component', () => {
   const mockForgotPassword = vi.fn();
   const mockResetPassword = vi.fn();
 
-  const renderAuthPage = () =>
+  const renderAuthPage = (initialEntries: string[] = ['/login']) =>
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={initialEntries}>
         <AuthPage />
       </MemoryRouter>
     );
@@ -43,11 +43,13 @@ describe('AuthPage Component', () => {
     renderAuthPage();
 
     expect(screen.getByRole('heading', { name: /Rezekify/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Masuk \(Login\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Masuk' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Daftar Akun/i })).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/nama@email.com/i)).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/••••••••/i)).toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/Nama Lengkap Anda/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Minimal 8 karakter.')).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/••••••••/i)).toHaveAttribute('minlength', '6');
     expect(screen.getByRole('button', { name: /Masuk ke Rezekify/i })).toBeInTheDocument();
   });
 
@@ -59,13 +61,17 @@ describe('AuthPage Component', () => {
     fireEvent.click(registerTab);
 
     expect(screen.getByPlaceholderText(/Nama Lengkap Anda/i)).toBeInTheDocument();
+    expect(screen.getByText('Minimal 8 karakter.')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/••••••••/i)).toHaveAttribute('minlength', '8');
     expect(screen.getByRole('button', { name: /Buat Akun Sekarang/i })).toBeInTheDocument();
 
     // Switch back to login tab
-    const loginTab = screen.getByRole('button', { name: /Masuk \(Login\)/i });
+    const loginTab = screen.getByRole('button', { name: 'Masuk' });
     fireEvent.click(loginTab);
 
     expect(screen.queryByPlaceholderText(/Nama Lengkap Anda/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Minimal 8 karakter.')).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/••••••••/i)).toHaveAttribute('minlength', '6');
     expect(screen.getByRole('button', { name: /Masuk ke Rezekify/i })).toBeInTheDocument();
   });
 
@@ -124,7 +130,7 @@ describe('AuthPage Component', () => {
     fireEvent.click(screen.getByRole('button', { name: /Masuk ke Rezekify/i }));
 
     await waitFor(() => {
-      expect(screen.getByText('Kombinasi email atau password salah.')).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('Kombinasi email atau password salah.');
     });
   });
 
@@ -203,6 +209,7 @@ describe('AuthPage Component', () => {
     expect(screen.getByText(/user@rezekify.id/i)).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/123456/i)).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Kata sandi baru/i)).toBeInTheDocument();
+    expect(screen.getByText('Minimal 8 karakter.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Perbarui Kata Sandi/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Kirim ulang kode/i })).toBeInTheDocument();
   });
@@ -235,7 +242,7 @@ describe('AuthPage Component', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Masuk ke Rezekify/i })).toBeInTheDocument();
     });
-    expect(screen.getByText(/Kata sandi Anda berhasil diperbarui/i)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/Kata sandi Anda berhasil diperbarui/i);
   });
 
   it('displays error banner when forgotPassword fails', async () => {
@@ -400,8 +407,37 @@ describe('AuthPage Component', () => {
     expect(container.querySelector('form')).toBeInTheDocument();
 
     // Switch to forgot password
-    fireEvent.click(screen.getByRole('button', { name: /Masuk \(Login\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Masuk' }));
     fireEvent.click(screen.getByRole('button', { name: /Lupa kata sandi\?/i }));
     expect(container.querySelector('form')).toBeInTheDocument();
+  });
+
+  it('shows session_expired and logged_out banners from URL search params', () => {
+    renderAuthPage(['/login?reason=session_expired']);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Sesi Anda telah berakhir. Silakan masuk kembali untuk melanjutkan.'
+    );
+
+    renderAuthPage(['/login?reason=logged_out']);
+    expect(screen.getByRole('status')).toHaveTextContent('Anda telah keluar dari akun.');
+  });
+
+  it('normalizes empty or network errors on submit with Indonesian fallback', async () => {
+    mockLogin.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    renderAuthPage();
+
+    fireEvent.change(screen.getByPlaceholderText(/nama@email.com/i), {
+      target: { value: 'user@rezekify.id' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/••••••••/i), {
+      target: { value: 'Secret123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Masuk ke Rezekify/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Koneksi internet terputus. Periksa jaringan Anda lalu coba lagi.'
+      );
+    });
   });
 });

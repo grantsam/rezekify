@@ -316,7 +316,7 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
                   onPress={handleConfirmDeleteVault}
                   className="bg-rose-600 hover:bg-rose-500 font-extrabold text-white rounded-xl text-xs shadow-md"
                 >
-                  Ya, Hapus
+                  Hapus Pos Dana
                 </Button>
               </ModalFooter>
             </>

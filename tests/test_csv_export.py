@@ -173,11 +173,11 @@ def test_export_csv_success_and_headers(test_users):
         "Tanggal",
         "Tipe",
         "Kategori",
-        "Akun Sumber",
-        "Akun Tujuan",
+        "Rekening Sumber",
+        "Rekening Tujuan",
         "Deskripsi",
         "Nominal (IDR)",
-        "Saldo Akun",
+        "Saldo Rekening",
     ]
     assert reader[1] == [
         "2026-10-13 14:30:00",

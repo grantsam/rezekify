@@ -329,7 +329,7 @@ describe('ModalExitLifecycle', () => {
 
     fireEvent.click(deleteButtons[0]);
     expect(modal).toHaveAttribute('data-open', 'true');
-    fireEvent.click(within(modal).getByRole('button', { name: /Ya, Hapus/i }));
+    fireEvent.click(within(modal).getByRole('button', { name: /Hapus Transaksi/i }));
     expect(handleDelete).toHaveBeenCalledWith('tx-1');
     expect(modal).toHaveAttribute('data-open', 'false');
     expect(within(modal).getByText(/Makan Siang Soto/)).toBeInTheDocument();

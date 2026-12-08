@@ -69,7 +69,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
       <Button
         variant="light"
         onPress={() => onViewChange('vaults')}
-        aria-label="Tagihan & Tabungan (Vaults)"
+        aria-label="Tagihan & Tabungan"
         className={`flex flex-col items-center justify-center min-w-[44px] min-h-[44px] h-auto p-1 gap-1 bg-transparent rounded-xl active:scale-90 transition-all ${
           activeView === 'vaults'
             ? 'text-[#10B981] font-extrabold scale-105'

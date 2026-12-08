@@ -39,7 +39,7 @@ export const TopCategoriesCard: React.FC<TopCategoriesCardProps> = ({ refreshTri
     fetchMonthly();
   }, [fetchMonthly, refreshTrigger]);
 
-  if (!data || data.items.length === 0) return null;
+  if (!data) return null;
 
   const topItems = data.items.slice(0, 3);
 
@@ -54,12 +54,18 @@ export const TopCategoriesCard: React.FC<TopCategoriesCardProps> = ({ refreshTri
             <PieChart className="w-4 h-4 text-emerald-500" />
             <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Kategori Teratas</h3>
           </div>
-          <span className="text-[10px] font-bold text-slate-400 dark:text-zinc-500 font-mono tabular-nums">
-            Total {formatRupiah(data.total_spent)} · {data.items.length} kategori
-          </span>
+          {data.items.length > 0 && (
+            <span className="text-[10px] font-bold text-slate-400 dark:text-zinc-500 font-mono tabular-nums">
+              Total {formatRupiah(data.total_spent)} · {data.items.length} kategori
+            </span>
+          )}
         </div>
 
-        {topItems.map((item) => {
+        {data.items.length === 0 ? (
+          <p className="py-4 text-center text-xs text-slate-500 dark:text-zinc-400 font-medium">
+            Belum ada pengeluaran tercatat pada periode ini.
+          </p>
+        ) : topItems.map((item) => {
           const pct = Math.min(100, Math.max(0, Math.round(item.budget_spent_pct ?? 0)));
           const budgetStatus =
             item.budget_status && item.budget_status in BUDGET_STATUS_CONFIG

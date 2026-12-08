@@ -51,7 +51,7 @@ class LedgerService:
     ) -> Transaction:
         """Records an expense transaction with balanced debit/credit entries."""
         if amount <= 0:
-            raise ValueError("Amount must be positive.")
+            raise ValueError("Nominal transaksi harus lebih besar dari 0.")
 
         account = (
             self.db.query(Account)
@@ -69,9 +69,9 @@ class LedgerService:
                 .one_or_none()
             )
             if not cat:
-                raise ValueError("Category not found or access denied.")
+                raise ValueError("Kategori tidak ditemukan atau tidak dapat diakses.")
             if cat.category_type != "EXPENSE":
-                raise ValueError("Category type must match expense transaction.")
+                raise ValueError("Jenis kategori harus sesuai dengan transaksi pengeluaran.")
         if account.account_type == AccountType.LIABILITY:
             account.current_balance += amount
         else:
@@ -124,7 +124,7 @@ class LedgerService:
     ) -> Transaction:
         """Records an income transaction with balanced debit/credit entries."""
         if amount <= 0:
-            raise ValueError("Amount must be positive.")
+            raise ValueError("Nominal transaksi harus lebih besar dari 0.")
 
         account = (
             self.db.query(Account)
@@ -142,9 +142,9 @@ class LedgerService:
                 .one_or_none()
             )
             if not cat:
-                raise ValueError("Category not found or access denied.")
+                raise ValueError("Kategori tidak ditemukan atau tidak dapat diakses.")
             if cat.category_type != "INCOME":
-                raise ValueError("Category type must match income transaction.")
+                raise ValueError("Jenis kategori harus sesuai dengan transaksi pemasukan.")
         if account.account_type == AccountType.LIABILITY:
             account.current_balance -= amount
         else:
@@ -188,14 +188,14 @@ class LedgerService:
         from_account_id: UUID,
         to_account_id: UUID,
         amount: Decimal,
-        description: str = "Transfer Antar Akun",
+        description: str = "Transfer Antar Rekening",
         transaction_date: Optional[datetime] = None,
     ) -> Transaction:
         """Records a balance transfer between two accounts with balanced entries."""
         if amount <= 0:
-            raise ValueError("Amount must be positive.")
+            raise ValueError("Nominal transaksi harus lebih besar dari 0.")
         if from_account_id == to_account_id:
-            raise ValueError("Source and destination accounts must be distinct.")
+            raise ValueError("Rekening asal dan rekening tujuan tidak boleh sama.")
 
         first_id, second_id = (
             (from_account_id, to_account_id)
@@ -322,7 +322,7 @@ class LedgerService:
         then posts new balanced debit/credit entries atomically.
         """
         if amount <= 0:
-            raise ValueError("Amount must be positive.")
+            raise ValueError("Nominal transaksi harus lebih besar dari 0.")
 
         # Lock the tenant transaction before refreshing its ledger collection.
         tx = (
@@ -373,7 +373,7 @@ class LedgerService:
                 .one_or_none()
             )
             if not v or v.vault_type != VaultType.FIXED_BILL:
-                raise ValueError("Target vault must exist, belong to user, and be a FIXED_BILL vault.")
+                raise ValueError("Pos dana tagihan tetap tidak ditemukan atau tidak dapat diakses.")
             target_vault_id = vault_id
         else:
             target_vault_id = existing_vault_id
@@ -381,7 +381,8 @@ class LedgerService:
         account_ids = {e.account_id for e in tx.ledger_entries if e.account_id}
         if tt in ("EXPENSE", "INCOME"):
             if not account_id:
-                raise ValueError(f"account_id is required for {tt.lower()} transaction.")
+                tx_label = "pengeluaran" if tt == "EXPENSE" else "pemasukan"
+                raise ValueError(f"Rekening wajib dipilih untuk transaksi {tx_label}.")
             account_ids.add(account_id)
             if category_id:
                 cat = (
@@ -391,18 +392,18 @@ class LedgerService:
                     .one_or_none()
                 )
                 if not cat:
-                    raise ValueError("Category not found or access denied.")
+                    raise ValueError("Kategori tidak ditemukan atau tidak dapat diakses.")
                 if cat.category_type != tt:
-                    raise ValueError("Category type must match transaction type.")
+                    raise ValueError("Jenis kategori harus sesuai dengan jenis transaksi.")
         elif tt == "TRANSFER":
             from_account_id = from_account_id or account_id
             if not from_account_id or not to_account_id:
-                raise ValueError("Both source and destination accounts are required for transfer.")
+                raise ValueError("Rekening asal dan rekening tujuan wajib diisi untuk transfer.")
             if from_account_id == to_account_id:
-                raise ValueError("Source and destination accounts must be distinct.")
+                raise ValueError("Rekening asal dan rekening tujuan tidak boleh sama.")
             account_ids.update((from_account_id, to_account_id))
         else:
-            raise ValueError(f"Unsupported transaction type: {transaction_type}")
+            raise ValueError(f"Jenis transaksi tidak didukung: {transaction_type}.")
 
         # Lock the union of old/new accounts once, in the same order as transfers.
         accounts = {}
@@ -415,7 +416,7 @@ class LedgerService:
                 .one_or_none()
             )
             if not acc:
-                raise ValueError("Account not found or access denied.")
+                raise ValueError("Rekening tidak ditemukan atau tidak dapat diakses.")
             accounts[impacted_id] = acc
 
         for entry in tx.ledger_entries:

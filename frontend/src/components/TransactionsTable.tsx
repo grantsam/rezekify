@@ -185,7 +185,9 @@ export const TransactionsTable: React.FC<Props> = ({
       clearTimeout(searchTimerRef.current);
       searchTimerRef.current = null;
     }
-    skipDebounceRef.current = true;
+    if (searchQuery !== '') {
+      skipDebounceRef.current = true;
+    }
     setSearchQuery('');
     if (onParamsChange) {
       const dates = getDateRange(dateFilter);
@@ -271,6 +273,26 @@ export const TransactionsTable: React.FC<Props> = ({
     dateFilter !== 'ALL'
   );
 
+  const handleResetFilters = () => {
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+    if (searchQuery !== '') {
+      skipDebounceRef.current = true;
+    }
+    setSearchQuery('');
+    setSelectedAccount('');
+    setSelectedCategory('');
+    setDateFilter('ALL');
+    if (onParamsChange) {
+      onParamsChange({
+        page: 1,
+        page_size: pageSize,
+      });
+    }
+  };
+
   if (
     transactions.length === 0 &&
     !onParamsChange &&
@@ -281,9 +303,8 @@ export const TransactionsTable: React.FC<Props> = ({
     return (
       <div className="bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] p-8 text-center text-slate-500 dark:text-zinc-400 shadow-xl">
         <Clock className="w-8 h-8 mx-auto mb-2 text-emerald-500" />
-        <p className="text-sm font-extrabold text-slate-800 dark:text-white">Belum ada transaksi.</p>
-        <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 font-medium">
-          Gunakan Omni-Input bar di atas atau catat manual untuk memulai mutasi ledger.
+        <p className="text-sm font-extrabold text-slate-800 dark:text-white">
+          Belum ada transaksi. Catat transaksi pertamamu lewat Asisten AI atau tombol + Catat Manual.
         </p>
       </div>
     );
@@ -362,7 +383,7 @@ export const TransactionsTable: React.FC<Props> = ({
     <div className="bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[32px] overflow-hidden text-slate-900 dark:text-white shadow-2xl shadow-black/5 select-none text-left">
       <div className="p-5 sm:p-6 border-b border-slate-200/80 dark:border-zinc-800/80 flex items-center justify-between">
         <div>
-          <h3 className="font-black text-base sm:text-lg">Riwayat Transaksi Ledger</h3>
+          <h3 className="font-black text-base sm:text-lg">Riwayat Transaksi</h3>
           <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium mt-0.5">Pencatatan ganda deterministik & reversal otomatis</p>
         </div>
         <span className="text-xs font-extrabold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">
@@ -400,7 +421,7 @@ export const TransactionsTable: React.FC<Props> = ({
           {accounts !== undefined && (
             <Select
               role="combobox"
-              aria-label="Filter Akun"
+              aria-label="Filter Rekening"
               data-testid="filter-account-select"
               selectedKeys={[selectedAccount || 'ALL']}
               onSelectionChange={(keys) => {
@@ -418,10 +439,10 @@ export const TransactionsTable: React.FC<Props> = ({
               {[
                 <SelectItem
                   key="ALL"
-                  textValue="Semua Akun"
+                  textValue="Semua Rekening"
                   className="text-slate-700 dark:text-slate-200 hover:bg-zinc-800/50 font-medium"
                 >
-                  Semua Akun
+                  Semua Rekening
                 </SelectItem>,
                 ...(selectedAccount && selectedAccount !== 'ALL' && !accounts.some((a) => a.id === selectedAccount) ? [
                   <SelectItem key={selectedAccount} textValue={selectedAccount} className="text-slate-700 dark:text-slate-200">
@@ -509,10 +530,22 @@ export const TransactionsTable: React.FC<Props> = ({
       {/* Mobile Card-View Mode (<640px) */}
       <div data-testid="transactions-mobile-cards" className="block sm:hidden divide-y divide-slate-200/80 dark:divide-white/10">
         {displayTransactions.length === 0 ? (
-          <div className="py-10 px-4 text-center text-slate-500 dark:text-slate-400 text-xs font-medium">
-            {hasActiveFilters
-              ? 'Tidak ada transaksi yang sesuai dengan filter pencarian.'
-              : 'Belum ada transaksi.'}
+          <div className="py-10 px-4 text-center text-slate-500 dark:text-slate-400 text-xs font-medium space-y-3">
+            <p>
+              {hasActiveFilters
+                ? 'Tidak ada transaksi yang sesuai dengan filter pencarian.'
+                : 'Belum ada transaksi. Catat transaksi pertamamu lewat Asisten AI atau tombol + Catat Manual.'}
+            </p>
+            {hasActiveFilters && (
+              <Button
+                size="sm"
+                variant="flat"
+                onPress={handleResetFilters}
+                className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 font-extrabold rounded-xl text-xs min-h-[36px] px-4"
+              >
+                Reset Filter
+              </Button>
+            )}
           </div>
         ) : (
           <AnimatePresence initial={false}>
@@ -638,9 +671,23 @@ export const TransactionsTable: React.FC<Props> = ({
             {displayTransactions.length === 0 ? (
               <tr>
                 <td colSpan={3} className="py-10 px-4 text-center text-slate-500 dark:text-zinc-400 text-xs font-medium">
-                  {hasActiveFilters
-                    ? 'Tidak ada transaksi yang sesuai dengan filter pencarian.'
-                    : 'Belum ada transaksi.'}
+                  <div className="space-y-3 flex flex-col items-center">
+                    <p>
+                      {hasActiveFilters
+                        ? 'Tidak ada transaksi yang sesuai dengan filter pencarian.'
+                        : 'Belum ada transaksi. Catat transaksi pertamamu lewat Asisten AI atau tombol + Catat Manual.'}
+                    </p>
+                    {hasActiveFilters && (
+                      <Button
+                        size="sm"
+                        variant="flat"
+                        onPress={handleResetFilters}
+                        className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 font-extrabold rounded-xl text-xs min-h-[36px] px-4"
+                      >
+                        Reset Filter
+                      </Button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ) : (
@@ -827,7 +874,7 @@ export const TransactionsTable: React.FC<Props> = ({
                   }}
                   className="bg-rose-600 hover:bg-rose-500 font-extrabold text-white rounded-xl text-xs shadow-md"
                 >
-                  Ya, Hapus
+                  Hapus Transaksi
                 </Button>
               </ModalFooter>
             </>

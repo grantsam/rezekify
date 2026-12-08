@@ -111,7 +111,7 @@ test('desktop dashboard remains usable', async ({ page }) => {
   await expect(page.getByRole('button', { name: /Ringkasan/i })).toBeVisible();
   await expectTargetsAtLeast38(page, [
     'button[aria-label="Buka Profil Pengguna"]',
-    'button[aria-label="Keluar (Logout)"]',
+    'button[aria-label="Keluar"]',
   ]);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(overflow).toBe(false);

@@ -237,10 +237,10 @@ describe('OverviewView Component', () => {
     // Inactive account should not be rendered
     expect(within(strip).queryByText('Akun Nonaktif:')).not.toBeInTheDocument();
 
-    // Tambah Akun button
-    const tambahAkunBtn = within(strip).getByRole('button', { name: /Tambah Akun/i });
-    expect(tambahAkunBtn).toBeInTheDocument();
-    fireEvent.click(tambahAkunBtn);
+    // Tambah Rekening button
+    const tambahRekeningBtn = within(strip).getByRole('button', { name: /Tambah Rekening/i });
+    expect(tambahRekeningBtn).toBeInTheDocument();
+    fireEvent.click(tambahRekeningBtn);
     expect(handleOpenCreateAccount).toHaveBeenCalledTimes(1);
   });
 
@@ -406,7 +406,7 @@ describe('OverviewView Component', () => {
     expect(screen.getByText('Listrik PLN')).toBeInTheDocument();
 
     // Priority Vaults
-    expect(screen.getByText('Komitmen & Vaults Prioritas')).toBeInTheDocument();
+    expect(screen.getByText('Pos Dana Prioritas')).toBeInTheDocument();
     expect(screen.getByText('Simpanan Pajak')).toBeInTheDocument();
     expect(screen.getByText('Dana Darurat')).toBeInTheDocument();
     expect(screen.getAllByText('Rp 1.000.000')[0]).toBeInTheDocument();
@@ -417,11 +417,11 @@ describe('OverviewView Component', () => {
     expect(vaultProgress).toHaveAttribute('aria-valuenow', '67');
 
     // Redundant simulate button in vaults card is removed
-    const vaultsCard = screen.getByText('Komitmen & Vaults Prioritas').closest('.p-6') as HTMLElement;
+    const vaultsCard = screen.getByText('Pos Dana Prioritas').closest('.p-6') as HTMLElement;
     expect(within(vaultsCard).queryByRole('button', { name: /^Simulasi Belanja$/i })).not.toBeInTheDocument();
 
     // View all vaults button
-    const viewAllVaultsBtn = screen.getByRole('button', { name: /Lihat Semua Vault/i });
+    const viewAllVaultsBtn = screen.getByRole('button', { name: /Lihat Semua Pos Dana/i });
     fireEvent.click(viewAllVaultsBtn);
     expect(handleNavigateToVaults).toHaveBeenCalledTimes(1);
   });

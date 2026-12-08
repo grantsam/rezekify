@@ -83,7 +83,7 @@ describe('TransactionsTable Component', () => {
     fireEvent.click(deleteButtons[0]);
 
     // Confirm deletion in safety modal
-    const confirmButton = screen.getByRole('button', { name: /Ya, Hapus/i });
+    const confirmButton = screen.getByRole('button', { name: /Hapus Transaksi/i });
     fireEvent.click(confirmButton);
 
     expect(handleDelete).toHaveBeenCalledWith('tx-1');
@@ -102,10 +102,14 @@ describe('TransactionsTable Component', () => {
 
   it('renders empty state when there are no transactions', () => {
     render(<TransactionsTable transactions={[]} onDelete={vi.fn()} />);
-    expect(screen.getAllByText(/Belum ada transaksi/i)[0]).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Belum ada transaksi. Catat transaksi pertamamu lewat Asisten AI atau tombol + Catat Manual.'
+      )
+    ).toBeInTheDocument();
   });
 
-  it('filters transactions by search query matching description or source_channel', () => {
+  it('filters transactions by search query matching description or source_channel and resets filters cleanly', () => {
     render(<TransactionsTable transactions={mockTransactions} onDelete={vi.fn()} />);
 
     const searchInput = screen.getByPlaceholderText(/Cari transaksi/i);
@@ -120,9 +124,14 @@ describe('TransactionsTable Component', () => {
     expect(screen.queryByText(/Makan Siang Nasi Padang/i)).not.toBeInTheDocument();
     expect(screen.getAllByText(/Gaji Freelance Web/i)[0]).toBeInTheDocument();
 
-    // Search not found -> empty state message
+    // Search not found -> empty state message + Reset Filter button
     fireEvent.change(searchInput, { target: { value: 'nonexistent-query-xyz' } });
     expect(screen.getAllByText('Tidak ada transaksi yang sesuai dengan filter pencarian.')[0]).toBeInTheDocument();
+
+    const resetBtn = screen.getAllByRole('button', { name: 'Reset Filter' })[0];
+    fireEvent.click(resetBtn);
+    expect(screen.getAllByText(/Makan Siang Nasi Padang/i)[0]).toBeInTheDocument();
+    expect(screen.getAllByText(/Gaji Freelance Web/i)[0]).toBeInTheDocument();
   });
 
   it('filters transactions by date buttons', () => {
@@ -178,12 +187,12 @@ describe('TransactionsTable Component', () => {
       />
     );
 
-    const accountSelect = screen.getByRole('combobox', { name: /Filter Akun/i });
+    const accountSelect = screen.getByRole('combobox', { name: /Filter Rekening/i });
     const categorySelect = screen.getByRole('combobox', { name: /Filter Kategori/i });
 
     expect(accountSelect).toBeInTheDocument();
     expect(categorySelect).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Semua Akun', hidden: true })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Semua Rekening', hidden: true })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'BCA Utama', hidden: true })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Semua Kategori', hidden: true })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Makanan', hidden: true })).toBeInTheDocument();
@@ -201,7 +210,7 @@ describe('TransactionsTable Component', () => {
       />
     );
 
-    const accountSelect = screen.getByRole('combobox', { name: /Filter Akun/i });
+    const accountSelect = screen.getByRole('combobox', { name: /Filter Rekening/i });
     fireEvent.click(accountSelect);
     const bcaOption = screen.getByRole('option', { name: 'BCA Utama' });
     fireEvent.click(bcaOption);
@@ -455,5 +464,55 @@ describe('TransactionsTable Component', () => {
     deleteBtns.forEach((btn) => {
       expect(btn).toHaveClass('min-w-[38px]', 'min-h-[38px]');
     });
+  });
+
+  it('resets non-search filters without suppressing subsequent search debounce', () => {
+    vi.useFakeTimers();
+    const handleParamsChange = vi.fn();
+
+    render(
+      <TransactionsTable
+        transactions={[]}
+        accounts={mockAccounts}
+        categories={mockCategories}
+        onParamsChange={handleParamsChange}
+        onDelete={vi.fn()}
+      />
+    );
+
+    const categorySelect = screen.getByRole('combobox', { name: /Filter Kategori/i });
+    fireEvent.click(categorySelect);
+    fireEvent.click(screen.getByRole('option', { name: 'Transportasi' }));
+
+    expect(handleParamsChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        category_id: 'cat-2',
+        page: 1,
+      })
+    );
+
+    const resetBtn = screen.getAllByRole('button', { name: 'Reset Filter' })[0];
+    fireEvent.click(resetBtn);
+
+    expect(handleParamsChange).toHaveBeenLastCalledWith({
+      page: 1,
+      page_size: 20,
+    });
+
+    handleParamsChange.mockClear();
+
+    const searchInput = screen.getByPlaceholderText(/Cari transaksi/i);
+    fireEvent.change(searchInput, { target: { value: 'Kopi' } });
+    vi.advanceTimersByTime(300);
+
+    expect(handleParamsChange).toHaveBeenCalledTimes(1);
+    expect(handleParamsChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        search: 'Kopi',
+        page: 1,
+      })
+    );
+
+    vi.useRealTimers();
   });
 });

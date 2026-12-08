@@ -166,19 +166,19 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse): P
   const backendOrigin = normalizeBackendOrigin(process.env.BACKEND_ORIGIN);
   const gatewaySecret = process.env.GATEWAY_SECRET?.trim() ?? '';
   if (!backendOrigin || !gatewaySecret) {
-    sendJson(res, 503, { detail: 'Gateway not configured' });
+    sendJson(res, 503, { detail: 'Layanan gateway belum siap. Coba beberapa saat lagi.' });
     return;
   }
 
   const method = (req.method ?? 'GET').toUpperCase();
   if (!ALLOWED_METHODS.has(method)) {
-    sendJson(res, 405, { detail: 'Method not allowed' });
+    sendJson(res, 405, { detail: 'Metode permintaan tidak didukung.' });
     return;
   }
 
   const targetPath = resolveTargetPath(req.url);
   if (!targetPath) {
-    sendJson(res, 400, { detail: 'Invalid gateway path' });
+    sendJson(res, 400, { detail: 'Alamat permintaan tidak valid.' });
     return;
   }
 
@@ -192,11 +192,11 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse): P
     } catch (err) {
       if (err instanceof PayloadTooLargeError) {
         sendJson(res, 413, {
-          detail: 'Payload melebihi batas gateway 4.5 MB. Kompres gambar atau kurangi ukuran file.',
+          detail: 'Ukuran file melebihi batas maksimal 4,5 MB. Kompres gambar atau gunakan file yang lebih kecil.',
         });
         return;
       }
-      sendJson(res, 400, { detail: 'Failed to read request body' });
+      sendJson(res, 400, { detail: 'Gagal membaca data permintaan. Coba kirim ulang.' });
       return;
     }
   }
@@ -218,7 +218,7 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse): P
     const responseBytes = Buffer.from(await upstream.arrayBuffer());
     res.end(responseBytes);
   } catch {
-    sendJson(res, 502, { detail: 'Upstream gateway unavailable' });
+    sendJson(res, 502, { detail: 'Layanan server sedang tidak dapat dijangkau. Coba beberapa saat lagi.' });
   } finally {
     clearTimeout(timeout);
   }

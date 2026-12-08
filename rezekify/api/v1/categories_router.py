@@ -94,7 +94,7 @@ def update_category(
     if not cat:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Category not found.",
+            detail="Kategori tidak ditemukan.",
         )
 
     if req.name is not None:
@@ -128,7 +128,7 @@ def delete_category(
     if not cat:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Category not found.",
+            detail="Kategori tidak ditemukan.",
         )
 
     db.query(LedgerEntry).filter(LedgerEntry.category_id == cat.id).update(
@@ -136,4 +136,4 @@ def delete_category(
     )
     db.delete(cat)
     db.commit()
-    return {"detail": "Category deleted."}
+    return {"detail": "Kategori berhasil dihapus."}

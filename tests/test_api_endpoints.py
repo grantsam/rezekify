@@ -986,7 +986,7 @@ def test_delete_transaction_nonexistent_returns_404(client, auth_headers):
     fake_id = str(uuid.uuid4())
     res = client.delete(f"/api/v1/transactions/{fake_id}", headers=auth_headers)
     assert res.status_code == 404
-    assert res.json()["detail"] == "Transaction not found"
+    assert res.json()["detail"] == "Transaksi tidak ditemukan."
 
 
 def test_update_transaction_endpoint_success():
@@ -1066,7 +1066,7 @@ def test_update_transaction_endpoint_not_found():
         headers=headers,
     )
     assert res.status_code == 404
-    assert res.json()["detail"] == "Transaction not found"
+    assert res.json()["detail"] == "Transaksi tidak ditemukan."
 
 
 def test_delete_transaction_database_error_raises_500(client, auth_headers):
@@ -1161,7 +1161,7 @@ def test_update_transaction_endpoint_invalid_amount():
         headers=headers,
     )
     assert res.status_code == 400
-    assert "Amount must be positive" in res.json()["detail"]
+    assert "Nominal transaksi harus lebih besar dari 0." in res.json()["detail"]
 
 
 def test_update_transaction_endpoint_tenant_isolation():
@@ -1221,7 +1221,7 @@ def test_update_transaction_endpoint_tenant_isolation():
         headers=headers_b,
     )
     assert res.status_code == 404
-    assert res.json()["detail"] == "Transaction not found"
+    assert res.json()["detail"] == "Transaksi tidak ditemukan."
 
 
 def test_list_transactions_query_filtering_and_pagination():
@@ -1571,7 +1571,7 @@ def test_create_transaction_savings_vault_returns_400():
         headers=auth_headers,
     )
     assert res.status_code == 400
-    assert res.json()["detail"] == "Hanya pos tagihan (FIXED_BILL) yang dapat dihubungkan ke transaksi."
+    assert res.json()["detail"] == "Hanya pos dana tagihan tetap yang dapat dihubungkan ke transaksi."
 
 
 def test_create_transaction_omitted_vault_id_auto_reconciles():

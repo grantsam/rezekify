@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
+import { AlertCircle, X } from 'lucide-react';
 import {
   TelemetrySnapshot,
   ChatMessageItem,
@@ -7,6 +7,8 @@ import {
   AISettingsResponse,
 } from '../types/api';
 import * as apiClient from '../services/apiClient';
+import { useToast } from '../context/ToastContext';
+import { normalizeApiError } from '../utils/errorMessages';
 import { ChatTelemetryStrip } from './ChatTelemetryStrip';
 import { ChatMessageList } from './ChatMessageList';
 import { ChatOmniInput, getModelOptionKey } from './ChatOmniInput';
@@ -95,11 +97,15 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
   settingsVersion = 0,
   providerLabel,
 }) => {
+  const { showToast } = useToast();
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(initialTelemetry || null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [loadingMode, setLoadingMode] = useState<'text' | 'receipt' | 'voice' | null>(null);
   const [isHistoryLoading, setIsHistoryLoading] = useState<boolean>(true);
   const [isResetting, setIsResetting] = useState<boolean>(false);
+  const [isConfirmingReset, setIsConfirmingReset] = useState<boolean>(false);
+  const [clearChatError, setClearChatError] = useState<string | null>(null);
   const [activePrompt, setActivePrompt] = useState<string>(initialPrompt || '');
   const [availableModels, setAvailableModels] = useState<AvailableAIModel[]>([DEFAULT_SYSTEM_MODEL]);
   const [activeModelKey, setActiveModelKey] = useState<string>(getModelOptionKey(DEFAULT_SYSTEM_MODEL));
@@ -192,6 +198,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
 
     setMessages((prev) => [...prev, userMsg]);
     setIsLoading(true);
+    setLoadingMode(file ? 'receipt' : 'text');
 
     try {
       let res;
@@ -222,12 +229,13 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
       const errorMsg: ChatMessageItem = {
         id: `err-${Date.now()}`,
         role: 'assistant',
-        content: `Gagal memproses permintaan: ${err?.message || 'Terjadi kesalahan sistem.'}`,
+        content: normalizeApiError(err, 'Gagal memproses pesan saat ini. Periksa koneksi Anda lalu coba kirim ulang.'),
         created_at: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, errorMsg]);
     } finally {
       setIsLoading(false);
+      setLoadingMode(null);
     }
   };
 
@@ -248,6 +256,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
 
     setMessages((prev) => [...prev, userMsg]);
     setIsLoading(true);
+    setLoadingMode('voice');
 
     try {
       const res = await apiClient.submitChatVoice(blob, caption);
@@ -273,22 +282,30 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
       const errorMsg: ChatMessageItem = {
         id: `err-${Date.now()}`,
         role: 'assistant',
-        content: `Gagal memproses rekaman suara: ${err?.message || 'Terjadi kesalahan sistem.'}`,
+        content: normalizeApiError(err, 'Gagal memproses pesan saat ini. Periksa koneksi Anda lalu coba kirim ulang.'),
         created_at: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, errorMsg]);
     } finally {
       setIsLoading(false);
+      setLoadingMode(null);
     }
   };
 
-  const handleResetChat = async () => {
+  const handleRequestResetChat = () => {
+    setClearChatError(null);
+    setIsConfirmingReset(true);
+  };
+
+  const handleConfirmResetChat = async () => {
     setIsResetting(true);
+    setClearChatError(null);
     try {
       await apiClient.clearChatMessages();
       setMessages([]);
-    } catch (err) {
-      console.error('Failed to clear chat history:', err);
+      setIsConfirmingReset(false);
+    } catch {
+      setClearChatError('Gagal menghapus riwayat percakapan. Periksa koneksi lalu coba lagi.');
     } finally {
       setIsResetting(false);
     }
@@ -326,6 +343,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
         setActiveModelLabel(option.label);
       }
       await onModelChanged?.();
+      showToast({ type: 'success', message: 'Model AI aktif berhasil diubah.' });
     } catch (err: any) {
       setModelSwitchError(err?.message || 'Gagal mengganti model AI.');
     } finally {
@@ -334,6 +352,12 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
   };
 
   const effectiveProviderLabel = providerLabel || activeModelLabel;
+  const loadingLabel =
+    loadingMode === 'receipt'
+      ? 'Membaca struk...'
+      : loadingMode === 'voice'
+        ? 'Mentranskripsi pesan suara...'
+        : 'Memproses pesan...';
 
   return (
     <div className="h-[calc(100vh-10rem)] min-h-[580px] flex flex-col min-w-0 bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-xl overflow-hidden relative">
@@ -341,18 +365,69 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
       <div className="sticky top-0 z-20 backdrop-blur-2xl bg-white/70 dark:bg-[#141417]/90 border-b border-slate-200/80 dark:border-zinc-800/80 shadow-xs">
         <ChatTelemetryStrip
           telemetry={telemetry}
-          onResetChat={handleResetChat}
+          onResetChat={handleRequestResetChat}
           isResetting={isResetting}
           providerLabel={effectiveProviderLabel}
           onNavigateToOverview={onNavigateToOverview}
         />
       </div>
 
+      {isConfirmingReset && (
+        <div
+          role="region"
+          aria-label="Konfirmasi hapus riwayat percakapan"
+          className="px-4 py-2.5 bg-rose-500/10 border-b border-rose-500/30 flex flex-wrap items-center justify-between gap-2 text-xs z-20"
+        >
+          <span className="font-bold text-rose-700 dark:text-rose-300">
+            Hapus seluruh riwayat percakapan? Riwayat chat akan dihapus permanen, sedangkan transaksi di Buku Besar tetap tersimpan.
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsConfirmingReset(false)}
+              disabled={isResetting}
+              className="px-3 py-1.5 rounded-xl font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800 min-h-[34px] transition-colors"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmResetChat}
+              disabled={isResetting}
+              className="px-3 py-1.5 rounded-xl font-extrabold bg-rose-600 hover:bg-rose-500 text-white min-h-[34px] disabled:opacity-50 transition-colors"
+            >
+              Hapus Riwayat
+            </button>
+          </div>
+        </div>
+      )}
+
+      {clearChatError && (
+        <div
+          role="alert"
+          className="mx-4 mt-3 px-3.5 py-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
+            <span>{clearChatError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setClearChatError(null)}
+            aria-label="Tutup pesan kesalahan riwayat"
+            className="text-rose-600 dark:text-rose-300 hover:text-rose-800 dark:hover:text-white p-0.5 rounded"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Middle Scrollable Feed */}
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
         <ChatMessageList
           messages={messages}
           isAiLoading={isLoading}
+          loadingLabel={loadingLabel}
           isHistoryLoading={isHistoryLoading}
           onCancelTransaction={handleCancelTransaction}
           onViewLedger={onNavigateToLedger}

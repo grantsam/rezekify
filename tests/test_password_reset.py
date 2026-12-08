@@ -110,7 +110,7 @@ def test_reset_password_expired_otp_rejected(mock_send, test_user, db_session):
         },
     )
     assert resp.status_code == 400
-    assert "kadaluwarsa" in resp.json()["detail"].lower()
+    assert "kedaluwarsa" in resp.json()["detail"].lower()
 
 
 @patch("rezekify.services.email.EmailService.send_password_reset_email", return_value=True)

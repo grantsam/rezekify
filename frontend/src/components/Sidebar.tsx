@@ -70,7 +70,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'vaults' as const,
-      label: 'Komitmen & Vaults',
+      label: 'Tagihan & Tabungan',
       icon: ShieldCheck,
       badge: upcomingBillsCount !== undefined && upcomingBillsCount > 0 ? upcomingBillsCount : undefined,
     },
@@ -240,7 +240,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               size="sm"
               variant="light"
               onPress={onLogout}
-              aria-label="Keluar (Logout)"
+              aria-label="Keluar"
               title="Keluar"
               className="p-1 min-w-[38px] min-h-[38px] text-slate-400 hover:text-rose-500 dark:text-zinc-400 dark:hover:text-rose-400 bg-transparent rounded-xl"
             >

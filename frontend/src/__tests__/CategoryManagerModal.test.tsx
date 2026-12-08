@@ -272,8 +272,8 @@ describe('CategoryManagerModal Component', () => {
     fireEvent.click(deleteBtn);
 
     // Confirmation UI appears
-    expect(screen.getByText(/Yakin hapus kategori ini\?/i)).toBeInTheDocument();
-    const confirmDeleteBtn = screen.getByRole('button', { name: /Ya, Hapus/i });
+    expect(screen.getByText(/Hapus kategori "Transportasi"\?/i)).toBeInTheDocument();
+    const confirmDeleteBtn = screen.getByRole('button', { name: /Hapus Kategori/i });
     fireEvent.click(confirmDeleteBtn);
 
     await waitFor(() => {

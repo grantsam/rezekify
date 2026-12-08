@@ -40,7 +40,7 @@ def get_current_user(
     """Validates JWT access token and retrieves current authenticated user."""
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
+        detail="Sesi Anda tidak valid atau telah berakhir. Silakan masuk kembali.",
         headers={"WWW-Authenticate": "Bearer"},
     )
     try:
@@ -51,7 +51,7 @@ def get_current_user(
         if token_type != "access":
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid token type for access",
+                detail="Jenis token akses tidak valid. Silakan masuk kembali.",
                 headers={"WWW-Authenticate": "Bearer"},
             )
         user_id_str: str = payload.get("sub")

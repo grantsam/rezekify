@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { Account, DistributionStrategy, Vault, VaultDistributeRequest } from '../types/api';
 import { distributeToVaults } from '../services/apiClient';
+import { useToast } from '../context/ToastContext';
 import { formatRupiah } from '../utils/formatters';
 import { MODAL_MOTION_PROPS, useHasBeenOpened } from '../utils/motion';
 
@@ -190,6 +191,7 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
   vaults,
   accounts,
 }) => {
+  const { showToast } = useToast();
   const [totalAmountStr, setTotalAmountStr] = useState<string>('');
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [strategy, setStrategy] = useState<DistributionStrategy>('PRIORITY_BILLS');
@@ -334,6 +336,7 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
 
       await distributeToVaults(request);
       await onSuccess();
+      showToast({ type: 'success', message: 'Distribusi dana ke pos dana berhasil disimpan.' });
       handleClose();
     } catch (err: any) {
       setErrorMessage(err?.message || 'Gagal mendistribusikan dana ke pos.');

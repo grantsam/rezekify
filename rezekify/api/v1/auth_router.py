@@ -119,7 +119,7 @@ def login(req: LoginRequest, response: Response, db: Session = Depends(get_db)):
     try:
         user = db.query(User).filter_by(email=req.email.lower().strip()).first()
         if not user or not verify_password(req.password, user.password_hash):
-            raise ValueError("Email atau kata sandi tidak valid.")
+            raise ValueError("Email atau kata sandi salah. Periksa kembali lalu coba masuk lagi.")
         access_token = create_access_token({"sub": str(user.id), "email": user.email})
         refresh_token = create_refresh_token({"sub": str(user.id), "email": user.email})
         set_refresh_cookie(response, refresh_token)
@@ -133,24 +133,24 @@ def refresh_token_endpoint(request: Request, response: Response, db: Session = D
     """Rotates access token and refresh token cookie."""
     token = request.cookies.get("refresh_token")
     if not token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token cookie missing")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sesi Anda telah berakhir. Silakan masuk kembali.")
 
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
         if payload.get("type") != "refresh":
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type")
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token sesi tidak valid. Silakan masuk kembali.")
         user_id_str = payload.get("sub")
         if not isinstance(user_id_str, str) or not user_id_str:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token subject")
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token sesi tidak valid. Silakan masuk kembali.")
         user_id = UUID(user_id_str)
     except HTTPException:
         raise
     except (JWTError, ValueError, TypeError):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired refresh token")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sesi Anda telah berakhir. Silakan masuk kembali.")
 
     user = db.query(User).filter_by(id=user_id).first()
     if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sesi Anda telah berakhir. Silakan masuk kembali.")
 
     new_access_token = create_access_token({"sub": str(user.id), "email": user.email})
     new_refresh_token = create_refresh_token({"sub": str(user.id), "email": user.email})
@@ -163,7 +163,7 @@ def refresh_token_endpoint(request: Request, response: Response, db: Session = D
 def logout_endpoint(response: Response):
     """Clears refresh token cookie."""
     clear_refresh_cookie(response)
-    return {"message": "Logged out successfully"}
+    return {"message": "Berhasil keluar dari akun."}
 
 
 @auth_router.get("/me", response_model=UserResponse)

@@ -34,6 +34,7 @@ import {
   EnrichedChatResponse,
   CashflowSummaryResponse,
 } from '../types/api';
+import { mapHttpStatusMessage, normalizeApiError } from '../utils/errorMessages';
 
 const TOKEN_KEY = 'rezekify_auth_token';
 // A login/logout boundary differs from silent rotation, even if token bytes repeat.
@@ -42,6 +43,31 @@ let refreshPromise: Promise<string | null> | null = null;
 
 function assertCurrentSession(version: number): void {
   if (authVersion !== version) throw new Error('Sesi autentikasi telah berubah.');
+}
+
+function handleExpiredRefresh(): void {
+  clearAuthToken();
+  if (
+    typeof window !== 'undefined' &&
+    window.location.pathname !== '/' &&
+    window.location.pathname !== '/login'
+  ) {
+    window.location.href = '/login?reason=session_expired';
+  }
+}
+
+function rethrowNormalizedError(err: unknown): never {
+  if (
+    err &&
+    typeof err === 'object' &&
+    'name' in err &&
+    (err as { name?: unknown }).name === 'AbortError'
+  ) {
+    const abortError = new Error(normalizeApiError(err));
+    abortError.name = 'AbortError';
+    throw abortError;
+  }
+  throw new Error(normalizeApiError(err));
 }
 
 export const API_BASE_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:8000/api/v1';
@@ -154,13 +180,7 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
       if (isUnrefreshableAuth) {
         clearAuthToken();
         const errorData = await response.json().catch(() => ({}));
-        let message = `Request failed with status ${response.status}`;
-        if (typeof errorData?.detail === 'string') {
-          message = errorData.detail;
-        } else if (Array.isArray(errorData?.detail)) {
-          message = errorData.detail.map((e: any) => e.msg || e.message || JSON.stringify(e)).join(', ');
-        }
-        throw new Error(message);
+        throw new Error(mapHttpStatusMessage(response.status, errorData?.detail));
       }
 
       const newToken = await executeTokenRefresh();
@@ -179,27 +199,20 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
         });
         assertCurrentSession(version);
       } else {
-        clearAuthToken();
-        if (typeof window !== 'undefined' && window.location.pathname !== '/') {
-          window.location.href = '/';
-        }
+        handleExpiredRefresh();
       }
     }
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      let message = `Request failed with status ${response.status}`;
-      if (typeof errorData?.detail === 'string') {
-        message = errorData.detail;
-      } else if (Array.isArray(errorData?.detail)) {
-        message = errorData.detail.map((e: any) => e.msg || e.message || JSON.stringify(e)).join(', ');
-      }
-      throw new Error(message);
+      throw new Error(mapHttpStatusMessage(response.status, errorData?.detail));
     }
 
     const data = await response.json();
     assertCurrentSession(version);
     return data;
+  } catch (err) {
+    rethrowNormalizedError(err);
   } finally {
     clearTimeout(timeoutId);
   }
@@ -250,34 +263,44 @@ export async function downloadTransactionsCSV(params?: TransactionFilterParams):
   const baseUrl = API_BASE_URL;
 
   let headers: Record<string, string> = { ...getAuthHeader() };
+  let response: Response;
+  let blob: Blob;
 
-  let response = await fetch(`${baseUrl}${endpoint}`, {
-    method: 'GET',
-    credentials: 'include',
-    headers,
-  });
+  try {
+    response = await fetch(`${baseUrl}${endpoint}`, {
+      method: 'GET',
+      credentials: 'include',
+      headers,
+    });
 
-  assertCurrentSession(version);
-  if (response.status === 401) {
-    const newToken = await executeTokenRefresh();
     assertCurrentSession(version);
-    if (newToken) {
-      headers = { ...headers, Authorization: `Bearer ${newToken}` };
-      response = await fetch(`${baseUrl}${endpoint}`, {
-        method: 'GET',
-        credentials: 'include',
-        headers,
-      });
+    if (response.status === 401) {
+      const newToken = await executeTokenRefresh();
       assertCurrentSession(version);
+      if (newToken) {
+        headers = { ...headers, Authorization: `Bearer ${newToken}` };
+        response = await fetch(`${baseUrl}${endpoint}`, {
+          method: 'GET',
+          credentials: 'include',
+          headers,
+        });
+        assertCurrentSession(version);
+      } else {
+        handleExpiredRefresh();
+      }
     }
-  }
 
-  if (!response.ok) {
-    throw new Error(`Gagal mengunduh CSV: status ${response.status}`);
-  }
+    if (!response.ok) {
+      const errorData =
+        typeof response.json === 'function' ? await response.json().catch(() => ({})) : {};
+      throw new Error(mapHttpStatusMessage(response.status, errorData?.detail));
+    }
 
-  const blob = await response.blob();
-  assertCurrentSession(version);
+    blob = await response.blob();
+    assertCurrentSession(version);
+  } catch (err) {
+    rethrowNormalizedError(err);
+  }
   const disposition = response.headers.get('Content-Disposition');
   let filename = 'rezekify_transaksi.csv';
   if (disposition && disposition.includes('filename=')) {

@@ -49,7 +49,7 @@ describe('ManualTransactionModal Component', () => {
     expect(screen.getByText(/Tambah Transaksi Manual/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Nominal/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Deskripsi/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Pilih Akun/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Pilih Rekening/i)).toBeInTheDocument();
   });
 
   it('submits manual expense successfully', async () => {
@@ -63,7 +63,7 @@ describe('ManualTransactionModal Component', () => {
 
     fireEvent.change(screen.getByLabelText(/Nominal/i), { target: { value: '50000' } });
     fireEvent.change(screen.getByLabelText(/Deskripsi/i), { target: { value: 'Kopi Kenangan' } });
-    fireEvent.change(screen.getByLabelText(/Pilih Akun/i), { target: { value: 'acc-1' } });
+    fireEvent.change(screen.getByLabelText(/Pilih Rekening/i), { target: { value: 'acc-1' } });
 
     fireEvent.click(screen.getByRole('button', { name: /Simpan Transaksi/i }));
 
@@ -188,7 +188,7 @@ describe('ManualTransactionModal Component', () => {
     fireEvent.change(screen.getByLabelText(/Deskripsi/i), { target: { value: 'Beli Jus' } });
 
     // Open Account dropdown and select GoPay (acc-2)
-    const accountSelect = screen.getByRole('combobox', { name: /Pilih Akun/i });
+    const accountSelect = screen.getByRole('combobox', { name: /Pilih Rekening/i });
     fireEvent.click(accountSelect);
     const gopayOption = screen.getByRole('option', { name: /GoPay/i });
     fireEvent.click(gopayOption);
@@ -249,7 +249,7 @@ describe('ManualTransactionModal Component', () => {
 
     fireEvent.change(screen.getByLabelText(/Nominal/i), { target: { value: '350000' } });
     fireEvent.change(screen.getByLabelText(/Deskripsi/i), { target: { value: 'Tagihan Indihome' } });
-    fireEvent.change(screen.getByLabelText(/Pilih Akun/i), { target: { value: 'acc-1' } });
+    fireEvent.change(screen.getByLabelText(/Pilih Rekening/i), { target: { value: 'acc-1' } });
     fireEvent.change(screen.getByLabelText(/Hubungkan ke Pos Tagihan/i), { target: { value: 'vault-1' } });
 
     fireEvent.click(screen.getByRole('button', { name: /Simpan Transaksi/i }));

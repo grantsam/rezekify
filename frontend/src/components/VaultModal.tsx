@@ -3,6 +3,7 @@ import { Loader2, PiggyBank, Receipt, Lock, Pencil } from 'lucide-react';
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Button } from '@heroui/react';
 import { Vault, VaultType } from '../types/api';
 import { apiFetch, apiClient } from '../services/apiClient';
+import { useToast } from '../context/ToastContext';
 import { MODAL_MOTION_PROPS, useHasBeenOpened, useLatchedValue } from '../utils/motion';
 
 export interface VaultModalProps {
@@ -33,6 +34,7 @@ export const VaultModal: React.FC<VaultModalProps> = ({
   initialVault,
   mode,
 }) => {
+  const { showToast } = useToast();
   const rawVault = vault ?? initialVault;
   const hasOpened = useHasBeenOpened(isOpen);
   const activeVault = useLatchedValue(rawVault, isOpen);
@@ -144,6 +146,10 @@ export const VaultModal: React.FC<VaultModalProps> = ({
       }
 
       await onSuccess();
+      showToast({
+        type: 'success',
+        message: isEdit ? 'Perubahan pos dana disimpan.' : 'Pos dana berhasil dibuat.',
+      });
       handleClose();
     } catch (err: any) {
       setErrorMsg(err?.message || (isEdit ? 'Gagal memperbarui pos.' : 'Gagal menyimpan pos.'));
@@ -204,7 +210,7 @@ export const VaultModal: React.FC<VaultModalProps> = ({
               )}
 
               {errorMsg && (
-                <div className="p-3.5 bg-rose-500/15 border border-rose-500/30 rounded-2xl text-rose-600 dark:text-rose-300 text-xs font-semibold">
+                <div role="alert" className="p-3.5 bg-rose-500/15 border border-rose-500/30 rounded-2xl text-rose-600 dark:text-rose-300 text-xs font-semibold">
                   {errorMsg}
                 </div>
               )}

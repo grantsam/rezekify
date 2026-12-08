@@ -238,9 +238,12 @@ interface TelegramTabProps {
   isGeneratingCode: boolean;
   isCopied: boolean;
   isUnlinking: boolean;
+  isConfirmingUnlink: boolean;
   onGenerateCode: () => void;
   onCopyCode: () => void;
-  onUnlink: () => void;
+  onRequestUnlink: () => void;
+  onCancelUnlink: () => void;
+  onConfirmUnlink: () => void;
 }
 
 const TelegramTabContent: React.FC<TelegramTabProps> = ({
@@ -249,39 +252,77 @@ const TelegramTabContent: React.FC<TelegramTabProps> = ({
   isGeneratingCode,
   isCopied,
   isUnlinking,
+  isConfirmingUnlink,
   onGenerateCode,
   onCopyCode,
-  onUnlink,
+  onRequestUnlink,
+  onCancelUnlink,
+  onConfirmUnlink,
 }) => (
   <div className="space-y-4 pt-1">
-    <div className="p-4 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800/80 rounded-2xl flex items-center justify-between">
-      <div>
-        <span className="text-xs font-bold text-zinc-600 dark:text-zinc-400 block mb-1">Status Koneksi</span>
-        {settings?.telegram?.is_connected ? (
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-            <span className="text-xs sm:text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
-              Terhubung: ID {settings.telegram.telegram_chat_id}
-            </span>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-            <span className="text-xs sm:text-sm font-extrabold text-amber-800 dark:text-amber-400">Belum Terhubung</span>
-          </div>
+    <div className="p-4 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800/80 rounded-2xl space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <span className="text-xs font-bold text-zinc-600 dark:text-zinc-400 block mb-1">Status Koneksi</span>
+          {settings?.telegram?.is_connected ? (
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+              <span className="text-xs sm:text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
+                Terhubung: ID {settings.telegram.telegram_chat_id}
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+              <span className="text-xs sm:text-sm font-extrabold text-amber-800 dark:text-amber-400">Belum Terhubung</span>
+            </div>
+          )}
+        </div>
+        {settings?.telegram?.is_connected && !isConfirmingUnlink && (
+          <Button
+            size="sm"
+            variant="flat"
+            color="danger"
+            onPress={onRequestUnlink}
+            isDisabled={isUnlinking}
+            className="text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs font-extrabold rounded-xl min-h-[38px]"
+          >
+            {isUnlinking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Putuskan Hubungan'}
+          </Button>
         )}
       </div>
-      {settings?.telegram?.is_connected && (
-        <Button
-          size="sm"
-          variant="flat"
-          color="danger"
-          onPress={onUnlink}
-          isDisabled={isUnlinking}
-          className="text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs font-extrabold rounded-xl min-h-[38px]"
+
+      {settings?.telegram?.is_connected && isConfirmingUnlink && (
+        <div
+          role="region"
+          aria-label="Konfirmasi putuskan tautan Telegram"
+          className="p-3 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-xl space-y-2.5 text-xs"
         >
-          {isUnlinking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Putuskan Hubungan'}
-        </Button>
+          <p className="font-semibold text-rose-700 dark:text-rose-300">
+            Putuskan tautan Telegram? Pencatatan via bot akan berhenti sampai ditautkan ulang.
+          </p>
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              size="sm"
+              variant="light"
+              onPress={onCancelUnlink}
+              isDisabled={isUnlinking}
+              className="text-zinc-600 dark:text-zinc-300 font-bold rounded-xl text-xs min-h-[34px]"
+            >
+              Batal
+            </Button>
+            <Button
+              size="sm"
+              color="danger"
+              onPress={onConfirmUnlink}
+              isLoading={isUnlinking}
+              isDisabled={isUnlinking}
+              className="bg-rose-600 hover:bg-rose-500 text-white font-extrabold rounded-xl text-xs min-h-[34px]"
+            >
+              Putuskan Telegram
+            </Button>
+          </div>
+        </div>
       )}
     </div>
 
@@ -768,6 +809,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isGeneratingCode, setIsGeneratingCode] = useState<boolean>(false);
   const [isCopied, setIsCopied] = useState<boolean>(false);
   const [isUnlinking, setIsUnlinking] = useState<boolean>(false);
+  const [isConfirmingUnlink, setIsConfirmingUnlink] = useState<boolean>(false);
 
   // Profile cycle & runway threshold form state
   const [monthlyCycleDay, setMonthlyCycleDay] = useState<number>(1);
@@ -829,6 +871,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setValidationResult(null);
       setFeedbackMsg(null);
       setPairingCode(null);
+      setIsConfirmingUnlink(false);
       setDraftModel('');
       setDraftKeyLabel('');
       setDraftApiKey('');
@@ -859,13 +902,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  const handleCopyCode = () => {
+  const handleCopyCode = async () => {
     if (!pairingCode) return;
-    if (navigator?.clipboard?.writeText) {
-      navigator.clipboard.writeText(pairingCode).catch(() => {});
+    if (!navigator?.clipboard?.writeText) {
+      setIsCopied(false);
+      setFeedbackMsg({ isError: true, text: 'Gagal menyalin otomatis. Salin kode secara manual.' });
+      return;
     }
-    setIsCopied(true);
-    setTimeout(() => setIsCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(pairingCode);
+      setIsCopied(true);
+      setTimeout(() => setIsCopied(false), 2000);
+    } catch {
+      setIsCopied(false);
+      setFeedbackMsg({ isError: true, text: 'Gagal menyalin otomatis. Salin kode secara manual.' });
+    }
   };
 
   const handleUnlinkTelegram = async () => {
@@ -873,6 +924,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setIsUnlinking(true);
       setFeedbackMsg(null);
       await unlinkTelegram();
+      setIsConfirmingUnlink(false);
       setFeedbackMsg({ isError: false, text: 'Akun Telegram berhasil diputuskan.' });
       await fetchSettings();
       onSettingsUpdated?.();
@@ -1176,7 +1228,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <ModalBody className="pb-6 space-y-4">
               {feedbackMsg && (
                 <div
-                  role="status"
+                  role={feedbackMsg.isError ? 'alert' : 'status'}
                   aria-live="polite"
                   className={`p-3.5 rounded-2xl text-xs font-semibold flex items-center gap-2 ${
                     feedbackMsg.isError
@@ -1247,9 +1299,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       isGeneratingCode={isGeneratingCode}
                       isCopied={isCopied}
                       isUnlinking={isUnlinking}
+                      isConfirmingUnlink={isConfirmingUnlink}
                       onGenerateCode={handleGeneratePairingCode}
                       onCopyCode={handleCopyCode}
-                      onUnlink={handleUnlinkTelegram}
+                      onRequestUnlink={() => setIsConfirmingUnlink(true)}
+                      onCancelUnlink={() => setIsConfirmingUnlink(false)}
+                      onConfirmUnlink={handleUnlinkTelegram}
                     />
                   )}
 

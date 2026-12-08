@@ -19,9 +19,10 @@ import {
   EyeOff,
   RotateCcw,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { PILL_SPRING, TAUT_EASE } from '../utils/motion';
+import { normalizeApiError } from '../utils/errorMessages';
 // @ts-ignore
 import rezekifyLogo from '../assets/icon_text_rezekify.png';
 // @ts-ignore
@@ -46,6 +47,18 @@ export const AuthPage: React.FC = () => {
 
   const { isAuthenticated, login, register, forgotPassword, resetPassword } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const reason = searchParams.get('reason');
+
+  useEffect(() => {
+    if (reason === 'session_expired') {
+      setErrorMessage('Sesi Anda telah berakhir. Silakan masuk kembali untuk melanjutkan.');
+      setSuccessMessage(null);
+    } else if (reason === 'logged_out') {
+      setSuccessMessage('Anda telah keluar dari akun.');
+      setErrorMessage(null);
+    }
+  }, [reason]);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -126,8 +139,10 @@ export const AuthPage: React.FC = () => {
         setResendCooldown(0);
         setSuccessMessage(msg || 'Kata sandi Anda berhasil diperbarui. Silakan masuk menggunakan kata sandi baru.');
       }
-    } catch (err: any) {
-      setErrorMessage(err?.message || 'Terjadi kesalahan saat memproses permintaan.');
+    } catch (err: unknown) {
+      setErrorMessage(
+        normalizeApiError(err, 'Gagal memproses permintaan. Periksa koneksi Anda lalu coba lagi.')
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -144,8 +159,10 @@ export const AuthPage: React.FC = () => {
       const msg = await forgotPassword(email);
       setSuccessMessage(msg || 'Kode verifikasi baru telah dikirim.');
       setResendCooldown(60);
-    } catch (err: any) {
-      setErrorMessage(err?.message || 'Gagal mengirim ulang kode.');
+    } catch (err: unknown) {
+      setErrorMessage(
+        normalizeApiError(err, 'Gagal mengirim ulang kode. Periksa koneksi Anda lalu coba lagi.')
+      );
     } finally {
       setIsResending(false);
     }
@@ -302,7 +319,7 @@ export const AuthPage: React.FC = () => {
                           className="absolute inset-0 rounded-xl bg-teal-600 shadow-md shadow-teal-950/30 pointer-events-none"
                         />
                       )}
-                      <span className="relative z-10">Masuk (Login)</span>
+                      <span className="relative z-10">Masuk</span>
                     </button>
                     <button
                       type="button"
@@ -355,14 +372,20 @@ export const AuthPage: React.FC = () => {
 
               {/* Feedback Banners */}
               {errorMessage && (
-                <div className="mb-5 p-3.5 bg-rose-500/10 dark:bg-rose-950/60 border border-rose-500/40 rounded-2xl text-xs text-rose-600 dark:text-rose-300 flex items-start gap-2.5 font-semibold">
+                <div
+                  role="alert"
+                  className="mb-5 p-3.5 bg-rose-500/10 dark:bg-rose-950/60 border border-rose-500/40 rounded-2xl text-xs text-rose-600 dark:text-rose-300 flex items-start gap-2.5 font-semibold"
+                >
                   <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
                   <span>{errorMessage}</span>
                 </div>
               )}
 
               {successMessage && (
-                <div className="mb-5 p-3.5 bg-emerald-500/10 dark:bg-emerald-950/60 border border-emerald-500/40 rounded-2xl text-xs text-emerald-700 dark:text-emerald-300 flex items-start gap-2.5 font-semibold">
+                <div
+                  role="status"
+                  className="mb-5 p-3.5 bg-emerald-500/10 dark:bg-emerald-950/60 border border-emerald-500/40 rounded-2xl text-xs text-emerald-700 dark:text-emerald-300 flex items-start gap-2.5 font-semibold"
+                >
                   <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                   <span>{successMessage}</span>
                 </div>
@@ -439,7 +462,7 @@ export const AuthPage: React.FC = () => {
                             id="auth-password"
                             type={showPassword ? 'text' : 'password'}
                             required
-                            minLength={6}
+                            minLength={mode === 'register' ? 8 : 6}
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             placeholder="••••••••"
@@ -454,6 +477,11 @@ export const AuthPage: React.FC = () => {
                             {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                           </button>
                         </div>
+                        {mode === 'register' && (
+                          <p className="mt-1.5 text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                            Minimal 8 karakter.
+                          </p>
+                        )}
                       </div>
 
                       {mode === 'login' && (
@@ -593,6 +621,9 @@ export const AuthPage: React.FC = () => {
                             {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                           </button>
                         </div>
+                        <p className="mt-1.5 text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                          Minimal 8 karakter.
+                        </p>
                       </div>
 
                       <motion.div whileTap={{ scale: 0.98 }} className="w-full">

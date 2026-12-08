@@ -462,7 +462,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             className="flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-full bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-400 border border-teal-500/30 text-xs font-bold shrink-0 transition-all duration-200 active:scale-[0.97] cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Tambah Akun</span>
+            <span>Tambah Rekening</span>
           </button>
         </motion.div>
       )}
@@ -956,18 +956,18 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-200/60 dark:border-zinc-800/80">
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Komitmen & Vaults Prioritas</h3>
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Pos Dana Prioritas</h3>
                 </div>
                 <div className="flex items-center gap-2">
                   <Button
                     size="sm"
                     variant="light"
                     onPress={onNavigateToVaults}
-                    aria-label="Lihat Semua Vault"
+                    aria-label="Lihat Semua Pos Dana"
                     endContent={<ArrowRight className="w-3.5 h-3.5" />}
                     className="text-xs font-bold text-slate-500 dark:text-zinc-400 hover:text-teal-500 bg-transparent p-1 min-h-[38px] rounded-xl active:scale-[0.97] transition-all duration-200 cursor-pointer"
                   >
-                    Lihat Semua Vault
+                    Lihat Semua Pos Dana
                   </Button>
                 </div>
               </div>
@@ -989,7 +989,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 </div>
               ) : vaults.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-500 dark:text-zinc-400 font-medium my-auto">
-                  Belum ada pos komitmen atau vault aktif.
+                  Belum ada pos dana aktif.
                 </div>
               ) : (
                 <div className="space-y-3 my-auto">

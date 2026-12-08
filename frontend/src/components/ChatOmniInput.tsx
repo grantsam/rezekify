@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Paperclip, Mic, Square, X, Loader2, Send, Cpu, ChevronDown } from 'lucide-react';
+import { Paperclip, Mic, Square, X, Loader2, Send, Cpu, ChevronDown, AlertCircle } from 'lucide-react';
 import { Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, Button } from '@heroui/react';
 import { AvailableAIModel } from '../types/api';
 import { compressImage } from '../utils/imageCompression';
@@ -23,6 +23,7 @@ export interface ChatOmniInputProps {
 }
 
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_UPLOAD_BYTES = 4_500_000;
 
 export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
   onSubmit,
@@ -41,6 +42,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
   const [isRecording, setIsRecording] = useState<boolean>(false);
   const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
   const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
+  const [inputError, setInputError] = useState<string | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -87,15 +89,42 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
 
   const handleFileChange = async (selectedFile: File | null) => {
     if (!selectedFile) return;
-    if (!ALLOWED_MIME_TYPES.includes(selectedFile.type)) return;
+    if (!ALLOWED_MIME_TYPES.includes(selectedFile.type)) {
+      setInputError('Format file belum didukung. Gunakan gambar JPEG, PNG, atau WebP.');
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      return;
+    }
 
-    setFile(selectedFile);
+    setInputError(null);
+    const attachedSynchronously = selectedFile.size <= MAX_UPLOAD_BYTES;
+    if (attachedSynchronously) {
+      setFile(selectedFile);
+    }
+
+    let finalFile = selectedFile;
     try {
-      const compressed = await compressImage(selectedFile);
-      setFile((current) => (current === selectedFile ? compressed : current));
+      finalFile = await compressImage(selectedFile);
     } catch {
       // Retain original file on compression error
     }
+
+    if (finalFile.size > MAX_UPLOAD_BYTES) {
+      setInputError('Ukuran file melebihi batas maksimal 4,5 MB. Gunakan file yang lebih kecil.');
+      setFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      return;
+    }
+
+    setFile((current) => {
+      if (attachedSynchronously) {
+        return current === selectedFile ? finalFile : current;
+      }
+      return finalFile;
+    });
   };
 
   const handleRemoveFile = () => {
@@ -149,7 +178,11 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
   };
 
   const handleStartRecording = async () => {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setInputError('Akses mikrofon ditolak atau tidak tersedia. Izinkan mikrofon di pengaturan browser lalu coba lagi.');
+      return;
+    }
+    setInputError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
@@ -179,6 +212,11 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
         const audioBlob = new Blob(audioChunksRef.current, {
           type: recorder.mimeType || 'audio/webm',
         });
+        if (audioBlob.size > MAX_UPLOAD_BYTES) {
+          setInputError('Ukuran file melebihi batas maksimal 4,5 MB. Gunakan file yang lebih kecil.');
+          cleanupRecordingState();
+          return;
+        }
         if (audioBlob.size > 0) {
           onVoiceSubmit(audioBlob, text.trim() || undefined);
         }
@@ -199,6 +237,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
         });
       }, 1000);
     } catch {
+      setInputError('Akses mikrofon ditolak atau tidak tersedia. Izinkan mikrofon di pengaturan browser lalu coba lagi.');
       cleanupRecordingState();
     }
   };
@@ -249,6 +288,27 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
           : 'border-slate-200/80 dark:border-zinc-800/80 bg-white/90 dark:bg-[#141417] backdrop-blur-xl focus-within:border-zinc-600 focus-within:ring-1 focus-within:ring-zinc-600 shadow-lg shadow-black/5'
       }`}
     >
+      {/* Inline validation error banner */}
+      {inputError && (
+        <div
+          role="alert"
+          className="mx-2.5 mt-2.5 px-3 py-2 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
+            <span>{inputError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setInputError(null)}
+            aria-label="Tutup pesan kesalahan"
+            className="text-rose-600 dark:text-rose-300 hover:text-rose-800 dark:hover:text-white p-0.5 rounded shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Voice recording state view */}
       {isRecording ? (
         <div
@@ -259,7 +319,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
           <div className="flex items-center gap-3">
             <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse shrink-0" />
             <span className="text-xs font-mono font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">
-              {formatDuration(recordingSeconds)}
+              {formatDuration(recordingSeconds)} / 01:00
             </span>
             {/* Visualizer bars */}
             <div className="flex items-center gap-1 h-4 px-1" aria-hidden="true">

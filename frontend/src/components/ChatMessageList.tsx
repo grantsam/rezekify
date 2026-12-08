@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { Sparkles, ArrowRight, Copy, Check, ChevronDown, ChevronUp } from 'lucide-react';
 import { ChatMessageItem } from '../types/api';
+import { useToast } from '../context/ToastContext';
 import { ChatTransactionCard } from './ChatTransactionCard';
 
 export interface ChatMessageListProps {
   messages: ChatMessageItem[];
   isAiLoading?: boolean;
+  loadingLabel?: string;
   isHistoryLoading?: boolean;
   onCancelTransaction: (transactionId: string) => Promise<void> | void;
   onViewLedger?: () => void;
@@ -33,26 +35,30 @@ const formatTime = (isoString?: string): string => {
 export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   messages,
   isAiLoading = false,
+  loadingLabel = 'Sedang menganalisis...',
   isHistoryLoading = false,
   onCancelTransaction,
   onViewLedger,
   onSelectPrompt,
 }) => {
+  const { showToast } = useToast();
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
 
-  const handleCopy = (id: string, text: string) => {
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(text).catch(() => {});
-      }
-    } catch {
-      // safe fallback
+  const handleCopy = async (id: string, text: string) => {
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+      showToast({ type: 'error', message: 'Gagal menyalin otomatis. Salin teks secara manual.' });
+      return;
     }
-    setCopiedId(id);
-    setTimeout(() => {
-      setCopiedId((prev) => (prev === id ? null : prev));
-    }, 2000);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => {
+        setCopiedId((prev) => (prev === id ? null : prev));
+      }, 2000);
+    } catch {
+      showToast({ type: 'error', message: 'Gagal menyalin otomatis. Salin teks secara manual.' });
+    }
   };
 
   const toggleTrace = (id: string) => {
@@ -321,7 +327,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
             <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" style={{ animationDelay: '0ms' }} />
             <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" style={{ animationDelay: '150ms' }} />
             <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" style={{ animationDelay: '300ms' }} />
-            <span className="text-xs text-slate-500 dark:text-zinc-400 ml-2 font-bold">Sedang menganalisis...</span>
+            <span className="text-xs text-slate-500 dark:text-zinc-400 ml-2 font-bold">{loadingLabel}</span>
           </div>
         </div>
       )}

@@ -116,7 +116,7 @@ test.describe('Master Full-App User Journey E2E Live Suite', () => {
     // =========================================================================
     // Phase 5: Sinking Fund Vault Commitment
     // =========================================================================
-    await page.locator('aside button:has-text("Komitmen & Vaults")').click();
+    await page.locator('aside button:has-text("Tagihan & Tabungan")').click();
 
     const addVaultBtn = page.getByRole('button', { name: /\+ Tambah (Vault|Pos)/i });
     await expect(addVaultBtn).toBeVisible();

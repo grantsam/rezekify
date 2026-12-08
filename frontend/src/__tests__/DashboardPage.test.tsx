@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { DashboardPage } from '../pages/DashboardPage';
 import { App } from '../App';
+import { ToastProvider } from '../context/ToastContext';
 import * as apiClient from '../services/apiClient';
 import * as AuthContextModule from '../context/AuthContext';
 
@@ -509,6 +510,51 @@ describe('DashboardPage Component', () => {
     expect(mainColumn).toHaveClass('transition-[padding]', 'duration-200', 'ease-out');
     expect(mainColumn).not.toHaveClass('transition-all');
   });
+
+  it('navigates to /login?reason=logged_out on logout and shows toast on transaction delete', async () => {
+    vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint: string, options?: any) => {
+      if (endpoint === '/dashboard/summary') return mockSummary;
+      if (endpoint.startsWith('/transactions') && options?.method === 'DELETE') {
+        return { detail: 'deleted' };
+      }
+      if (endpoint.startsWith('/transactions')) return mockTransactions;
+      if (endpoint === '/accounts') return mockAccounts;
+      if (endpoint === '/categories' || endpoint === '/vaults') return [];
+      return null;
+    });
+
+    function LocationProbe() {
+      const location = useLocation();
+      return <span data-testid="logout-location">{location.pathname + location.search}</span>;
+    }
+
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/dashboard?view=ledger']}>
+          <DashboardPage />
+          <LocationProbe />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+
+    const deleteButtons = await screen.findAllByRole('button', { name: /Hapus transaksi/i });
+    fireEvent.click(deleteButtons[0]);
+    fireEvent.click(await screen.findByRole('button', { name: /Hapus Transaksi/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('Transaksi dihapus. Saldo rekening telah dikembalikan.')
+      ).toBeInTheDocument();
+    });
+
+    const logoutBtn = screen.getAllByRole('button', { name: /Keluar/i })[0];
+    fireEvent.click(logoutBtn);
+
+    await waitFor(() => {
+      expect(mockLogout).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('logout-location')).toHaveTextContent('/login?reason=logged_out');
+    });
+  });
 });
 
 describe('App Component Auth Gating', () => {
@@ -529,6 +575,29 @@ describe('App Component Auth Gating', () => {
 
     render(<App />);
     expect(screen.getByText(/Memuat sesi Rezekify\.\.\./i)).toBeInTheDocument();
+  });
+
+  it('keeps /login route mounted without app-loading-spinner even when isLoading is true', async () => {
+    window.history.pushState({}, '', '/login');
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: null,
+      token: null,
+      isAuthenticated: false,
+      isLoading: true,
+      login: vi.fn(),
+      register: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    try {
+      render(<App />);
+      expect(
+        await screen.findByRole('button', { name: /Masuk ke Rezekify/i }, { timeout: 5000 })
+      ).toBeInTheDocument();
+      expect(screen.queryByTestId('app-loading-spinner')).not.toBeInTheDocument();
+    } finally {
+      window.history.pushState({}, '', '/');
+    }
   });
 
   it('renders landing page with entry buttons when user visits root route', () => {

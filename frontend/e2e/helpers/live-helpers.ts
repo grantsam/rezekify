@@ -181,7 +181,7 @@ export async function createAccountViaUi(
   const dialog = await waitForModalSettled(page);
   await dialog.locator('#account-name').fill(opts.name);
   await dialog
-    .locator(`[role="radiogroup"][aria-label="Tipe Akun"] button:has-text("${opts.typeLabel}")`)
+    .locator(`[role="radiogroup"][aria-label="Tipe Rekening"] button:has-text("${opts.typeLabel}")`)
     .click();
   await dialog.locator('#initial-balance').fill(opts.initialBalance);
 
@@ -251,7 +251,7 @@ export async function registerViaUi(page: Page, user: LiveTestUser): Promise<voi
 export async function loginViaUi(page: Page, user: LiveLoginCredentials): Promise<void> {
   await ensureAuthPage(page, '/login');
 
-  await page.getByRole('button', { name: 'Masuk (Login)' }).click();
+  await page.getByRole('button', { name: 'Masuk', exact: true }).click();
   await expect(page.locator('#auth-fullname')).toBeHidden();
 
   await page.locator('#auth-email').fill(user.email);
@@ -265,12 +265,12 @@ export async function loginViaUi(page: Page, user: LiveLoginCredentials): Promis
  */
 export async function logoutViaUi(page: Page): Promise<void> {
   const logoutBtn = page
-    .locator('button[aria-label="Keluar (Logout)"]:visible, button[aria-label="Keluar"]:visible')
+    .locator('button[aria-label="Keluar"]:visible')
     .first();
   await logoutBtn.waitFor({ state: 'visible' });
   await logoutBtn.click();
 
-  await expect(page).toHaveURL(/\/(login)?$/, { timeout: 15_000 });
+  await expect(page).toHaveURL(/\/(login(?:\?reason=logged_out)?)?$/, { timeout: 15_000 });
   const remainingToken = await page.evaluate(
     () => localStorage.getItem('auth_token') || localStorage.getItem('rezekify_auth_token')
   );

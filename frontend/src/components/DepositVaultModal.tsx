@@ -12,6 +12,7 @@ import {
 import { PiggyBank, Loader2, AlertCircle } from 'lucide-react';
 import { Account, Vault } from '../types/api';
 import { depositVault } from '../services/apiClient';
+import { useToast } from '../context/ToastContext';
 import { formatRupiah } from '../utils/formatters';
 import { MODAL_MOTION_PROPS, useHasBeenOpened, useLatchedValue } from '../utils/motion';
 
@@ -37,6 +38,7 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
   vault,
   accounts,
 }) => {
+  const { showToast } = useToast();
   const [amountStr, setAmountStr] = useState<string>('');
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -98,9 +100,10 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
         source_account_id: selectedAccountId || null,
       });
       await onSuccess();
+      showToast({ type: 'success', message: 'Alokasi dana ke pos berhasil disimpan.' });
       handleClose();
     } catch (err: any) {
-      setErrorMessage(err?.message || 'Gagal menambahkan alokasi ke vault.');
+      setErrorMessage(err?.message || 'Gagal menambahkan alokasi ke pos dana.');
     } finally {
       setIsSubmitting(false);
     }

@@ -1,6 +1,7 @@
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { ChatMessageList } from '../components/ChatMessageList';
+import { ToastProvider } from '../context/ToastContext';
 import { ChatMessageItem } from '../types/api';
 
 describe('ChatMessageList Component', () => {
@@ -146,11 +147,48 @@ describe('ChatMessageList Component', () => {
     const copyBtn = screen.getByRole('button', { name: /salin teks tanggapan/i });
     expect(copyBtn).toBeInTheDocument();
 
-    act(() => {
-      fireEvent.click(copyBtn);
-    });
+    fireEvent.click(copyBtn);
     expect(writeTextMock).toHaveBeenCalledWith('Teks tanggapan yang bisa disalin.');
-    expect(screen.getByText('Tersalin')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText('Tersalin')).toBeInTheDocument();
+    });
+  });
+
+  it('shows error toast and does not show Tersalin when copying assistant message fails', async () => {
+    const writeTextMock = vi.fn().mockRejectedValue(new Error('Clipboard denied'));
+    Object.assign(navigator, {
+      clipboard: {
+        writeText: writeTextMock,
+      },
+    });
+
+    const messages: ChatMessageItem[] = [
+      {
+        id: 'msg-asst-err',
+        role: 'assistant',
+        content: 'Tanggapan gagal salin.',
+        created_at: '2026-10-14T10:00:00Z',
+      },
+    ];
+
+    render(
+      <ToastProvider>
+        <ChatMessageList
+          messages={messages}
+          onCancelTransaction={vi.fn()}
+        />
+      </ToastProvider>
+    );
+
+    const copyBtn = screen.getByRole('button', { name: /salin teks tanggapan/i });
+    fireEvent.click(copyBtn);
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Gagal menyalin otomatis. Salin teks secara manual.'
+      );
+    });
+    expect(screen.queryByText('Tersalin')).not.toBeInTheDocument();
   });
 
   it('renders Chain of Thought accordion collapsed by default and reveals traces on toggle', () => {

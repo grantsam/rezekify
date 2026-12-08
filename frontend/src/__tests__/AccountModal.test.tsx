@@ -21,7 +21,7 @@ describe('AccountModal Component', () => {
 
     expect(screen.getByText(/Tambah Rekening/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Nama Rekening/i)).toBeInTheDocument();
-    expect(screen.getByText(/Tipe Akun/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tipe Rekening/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Saldo Awal/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Simpan Rekening/i })).toBeInTheDocument();
   });
@@ -225,7 +225,7 @@ describe('AccountModal Component', () => {
 
     expect(screen.getByText(/Konfirmasi Penonaktifan Rekening/i)).toBeInTheDocument();
 
-    const confirmBtn = screen.getByRole('button', { name: /Ya, Nonaktifkan/i });
+    const confirmBtn = screen.getByRole('button', { name: /Nonaktifkan Rekening/i });
     fireEvent.click(confirmBtn);
 
     await waitFor(() => {

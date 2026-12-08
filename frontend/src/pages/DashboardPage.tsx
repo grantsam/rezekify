@@ -1,9 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Button } from '@heroui/react';
 import { AlertCircle, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { useDashboardModals } from '../hooks/useDashboardModals';
 import { useTransactionsLedger } from '../hooks/useTransactionsLedger';
 import { useDashboardData } from '../hooks/useDashboardData';
@@ -37,6 +38,8 @@ const VIEW_SWITCH_VARIANTS = {
 
 export const DashboardPage = () => {
   const { user, logout } = useAuth();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const modals = useDashboardModals();
@@ -129,6 +132,30 @@ export const DashboardPage = () => {
     await Promise.all([dashboard.refreshAll(), ledger.loadTransactions()]);
   };
 
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login?reason=logged_out', { replace: true });
+  };
+
+  const handleToggleVaultLock = async (id: string) => {
+    const updated = await dashboard.handleToggleVaultLock(id);
+    if (updated) {
+      showToast({
+        type: 'success',
+        message: updated.is_locked
+          ? 'Pos dana dikunci — alokasi diamankan dari batas belanja harian.'
+          : 'Kunci pos dana dibuka.',
+      });
+    }
+  };
+
+  const handleDeleteVault = async (id: string) => {
+    const ok = await dashboard.handleDeleteVault(id);
+    if (ok) {
+      showToast({ type: 'success', message: 'Pos dana berhasil dihapus.' });
+    }
+  };
+
   const handleDeleteTransaction = async (id: string) => {
     setTxErrorMessage(null);
     ledger.clearError();
@@ -136,6 +163,7 @@ export const DashboardPage = () => {
       const success = await ledger.deleteTransaction(id);
       if (success) {
         await dashboard.refreshAll();
+        showToast({ type: 'success', message: 'Transaksi dihapus. Saldo rekening telah dikembalikan.' });
       } else {
         setTxErrorMessage('Gagal menghapus transaksi.');
       }
@@ -153,7 +181,7 @@ export const DashboardPage = () => {
         transactionCount={ledger.pagination.total}
         upcomingBills={dashboard.summary?.upcoming_bills}
         user={user}
-        onLogout={logout}
+        onLogout={handleLogout}
         onOpenCreateAccount={modals.openCreateAccount}
         onOpenSettings={modals.openSettingsModal}
         onQuickCapturePress={() => {
@@ -299,9 +327,9 @@ export const DashboardPage = () => {
                   isLoading={dashboard.isLoading}
                   errorMessage={dashboard.vaultErrorMessage}
                   onDismissError={dashboard.clearVaultError}
-                  onToggleLock={dashboard.handleToggleVaultLock}
+                  onToggleLock={handleToggleVaultLock}
                   onEditVault={modals.openEditVault}
-                  onDeleteVault={dashboard.handleDeleteVault}
+                  onDeleteVault={handleDeleteVault}
                   onOpenCreateVault={modals.openVaultModal}
                   onDepositVault={modals.openDepositModal}
                   onPayBillVault={modals.openPayBillModal}

@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { LedgerView } from '../components/LedgerView';
+import { ToastProvider } from '../context/ToastContext';
 import * as apiClient from '../services/apiClient';
 
 describe('LedgerView CSV Export Integration', () => {
@@ -95,5 +96,32 @@ describe('LedgerView CSV Export Integration', () => {
   it('does not render redundant "Simulasi Belanja" button', () => {
     render(<LedgerView {...defaultProps} />);
     expect(screen.queryByRole('button', { name: /Simulasi Belanja/i })).not.toBeInTheDocument();
+  });
+
+  it('shows success toast on CSV export and normalized error toast on failure', async () => {
+    const downloadSpy = vi
+      .spyOn(apiClient, 'downloadTransactionsCSV')
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('Internal Server Error'));
+
+    render(
+      <ToastProvider>
+        <LedgerView {...defaultProps} />
+      </ToastProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Unduh CSV/i }));
+    await waitFor(() => {
+      expect(downloadSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Data transaksi berhasil diunduh (CSV).')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Unduh CSV/i }));
+    await waitFor(() => {
+      expect(downloadSpy).toHaveBeenCalledTimes(2);
+      expect(
+        screen.getByText('Layanan sedang mengalami gangguan sementara. Coba beberapa saat lagi.')
+      ).toBeInTheDocument();
+    });
   });
 });

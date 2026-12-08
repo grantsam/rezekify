@@ -78,7 +78,7 @@ def test_telegram_webhook_empty_payload(client):
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "ok"
-    assert "Invalid update payload" in data["result"]
+    assert "Data pesan Telegram tidak lengkap" in data["result"]
 
 
 def test_telegram_webhook_unlinked_user(client):

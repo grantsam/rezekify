@@ -148,7 +148,7 @@ def test_negative_or_zero_amount_rejected(db_session, sample_user):
     db_session.commit()
 
     service = LedgerService(db_session)
-    with pytest.raises(ValueError, match="Amount must be positive"):
+    with pytest.raises(ValueError, match="Nominal transaksi harus lebih besar dari 0"):
         service.record_expense(
             user_id=sample_user.id,
             account_id=acc.id,
@@ -157,7 +157,7 @@ def test_negative_or_zero_amount_rejected(db_session, sample_user):
             description="Zero amount",
         )
 
-    with pytest.raises(ValueError, match="Amount must be positive"):
+    with pytest.raises(ValueError, match="Nominal transaksi harus lebih besar dari 0"):
         service.record_expense(
             user_id=sample_user.id,
             account_id=acc.id,
@@ -241,7 +241,7 @@ def test_transfer_same_account_rejected(db_session, sample_user):
     db_session.commit()
 
     service = LedgerService(db_session)
-    with pytest.raises(ValueError, match="Source and destination accounts must be distinct"):
+    with pytest.raises(ValueError, match="Rekening asal dan rekening tujuan tidak boleh sama"):
         service.record_transfer(
             user_id=sample_user.id,
             from_account_id=acc.id,
@@ -561,7 +561,7 @@ def test_update_transaction_tenant_isolation(db_session, sample_user):
         )
 
     # 2. User A cannot use User B's account
-    with pytest.raises(ValueError, match="Account not found or access denied"):
+    with pytest.raises(ValueError, match="Rekening tidak ditemukan atau tidak dapat diakses"):
         service.update_transaction(
             user_id=sample_user.id,
             transaction_id=tx_a.id,
@@ -571,7 +571,7 @@ def test_update_transaction_tenant_isolation(db_session, sample_user):
         )
 
     # 3. User A cannot use User B's category
-    with pytest.raises(ValueError, match="Category not found or access denied"):
+    with pytest.raises(ValueError, match="Kategori tidak ditemukan atau tidak dapat diakses"):
         service.update_transaction(
             user_id=sample_user.id,
             transaction_id=tx_a.id,
@@ -601,7 +601,7 @@ def test_update_transaction_negative_amount_rejected(db_session, sample_user):
         description="Belanja",
     )
 
-    with pytest.raises(ValueError, match="Amount must be positive"):
+    with pytest.raises(ValueError, match="Nominal transaksi harus lebih besar dari 0"):
         service.update_transaction(
             user_id=sample_user.id,
             transaction_id=tx.id,
@@ -647,7 +647,7 @@ def test_update_expense_with_vault_id(db_session, sample_user):
     )
 
     # 1. Reject linking non-FIXED_BILL vault
-    with pytest.raises(ValueError, match="FIXED_BILL"):
+    with pytest.raises(ValueError, match="Pos dana tagihan tetap"):
         service.update_transaction(
             user_id=sample_user.id,
             transaction_id=tx.id,
@@ -680,7 +680,7 @@ def test_update_expense_with_vault_id(db_session, sample_user):
     debit_preserve = next(e for e in updated_preserve.ledger_entries if e.entry_type == EntryType.DEBIT)
     assert debit_preserve.vault_id == v_bill.id
 
-    with pytest.raises(ValueError, match="Amount must be positive"):
+    with pytest.raises(ValueError, match="Nominal transaksi harus lebih besar dari 0"):
         service.update_transaction(
             user_id=sample_user.id,
             transaction_id=tx.id,
@@ -955,7 +955,7 @@ def test_record_expense_with_foreign_category_rejected(db_session, sample_user):
     db_session.commit()
 
     service = LedgerService(db_session)
-    with pytest.raises(ValueError, match="Category not found or access denied."):
+    with pytest.raises(ValueError, match="Kategori tidak ditemukan atau tidak dapat diakses."):
         service.record_expense(
             user_id=user_b.id,
             account_id=acc_b.id,
@@ -994,7 +994,7 @@ def test_record_income_with_foreign_category_rejected(db_session, sample_user):
     db_session.commit()
 
     service = LedgerService(db_session)
-    with pytest.raises(ValueError, match="Category not found or access denied."):
+    with pytest.raises(ValueError, match="Kategori tidak ditemukan atau tidak dapat diakses."):
         service.record_income(
             user_id=user_b.id,
             account_id=acc_b.id,
@@ -1175,7 +1175,7 @@ def test_create_rejects_category_type_changed_in_another_session(db_engine, db_s
         db_session.commit()
         assert loaded_category.category_type == matching_type
         service = LedgerService(stale, auto_commit=auto_commit)
-        with pytest.raises(ValueError, match="Category type"):
+        with pytest.raises(ValueError, match="Jenis kategori"):
             getattr(service, f"record_{kind}")(
                 user_id, account_id, category_id, Decimal("100.00"), "Rejected stale category")
         assert loaded_category.category_type == changed_type
@@ -1262,12 +1262,12 @@ def test_category_type_mismatch_rejected_on_create_and_update(db_session, sample
                 db_session.query(Transaction).count())
 
     before = snapshot()
-    with pytest.raises(ValueError, match="Category"):
+    with pytest.raises(ValueError, match="[Kk]ategori"):
         getattr(service, f"record_{kind}")(user_id, account_id, category_id, Decimal("40.00"), "Rejected")
     assert snapshot() == before
     db_session.rollback()
     assert snapshot() == before
-    with pytest.raises(ValueError, match="Category"):
+    with pytest.raises(ValueError, match="[Kk]ategori"):
         service.update_transaction(user_id, tx_id, Decimal("120.00"), "Rejected", category_id=category_id)
     assert snapshot() == before  # Rejection must not require a rollback to undo a reversal.
     db_session.rollback()

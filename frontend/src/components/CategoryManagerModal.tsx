@@ -315,13 +315,13 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
             <ModalBody className="pb-6 space-y-5">
               {/* Notifications: Error & Success */}
               {errorMsg && (
-                <div className="p-3.5 rounded-2xl text-xs font-semibold flex items-center gap-2 bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-300">
+                <div role="alert" className="p-3.5 rounded-2xl text-xs font-semibold flex items-center gap-2 bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-300">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{errorMsg}</span>
                 </div>
               )}
               {successMsg && (
-                <div className="p-3.5 rounded-2xl text-xs font-semibold flex items-center gap-2 bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400">
+                <div role="status" className="p-3.5 rounded-2xl text-xs font-semibold flex items-center gap-2 bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>{successMsg}</span>
                 </div>
@@ -614,7 +614,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                           {isConfirmingDelete ? (
                             <div className="flex items-center gap-2">
                               <span className="text-xs text-rose-500 dark:text-rose-400 font-bold hidden sm:inline">
-                                Yakin hapus kategori ini?
+                                Hapus kategori &quot;{cat.name}&quot;?
                               </span>
                               <Button
                                 size="sm"
@@ -627,7 +627,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                                 {isSubmitting ? (
                                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                 ) : (
-                                  'Ya, Hapus'
+                                  'Hapus Kategori'
                                 )}
                               </Button>
                               <Button

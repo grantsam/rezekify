@@ -3,6 +3,7 @@ import { Loader2, Building2, Wallet, Coins, AlertTriangle, CreditCard } from 'lu
 import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Button } from '@heroui/react';
 import { Account, AccountType } from '../types/api';
 import { apiFetch, updateAccount, deactivateAccount } from '../services/apiClient';
+import { useToast } from '../context/ToastContext';
 import { MODAL_MOTION_PROPS, useHasBeenOpened, useLatchedValue } from '../utils/motion';
 
 export interface AccountModalProps {
@@ -25,6 +26,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   onSuccess,
   accountToEdit = null,
 }) => {
+  const { showToast } = useToast();
   const hasOpened = useHasBeenOpened(isOpen);
   const activeAccount = useLatchedValue(accountToEdit, isOpen);
   const isEditMode = Boolean(activeAccount);
@@ -107,6 +109,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       }
 
       await onSuccess();
+      showToast({
+        type: 'success',
+        message: isEditMode ? 'Perubahan rekening disimpan.' : 'Rekening berhasil ditambahkan.',
+      });
       handleClose();
     } catch (err: any) {
       setErrorMsg(err?.message || (isEditMode ? 'Gagal memperbarui rekening.' : 'Gagal membuat rekening baru.'));
@@ -123,6 +129,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     try {
       await deactivateAccount(activeAccount.id);
       await onSuccess();
+      showToast({ type: 'success', message: 'Rekening berhasil dinonaktifkan.' });
       handleClose();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Gagal menonaktifkan rekening.');
@@ -161,7 +168,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             </ModalHeader>
             <ModalBody>
               {errorMsg && (
-                <div className="p-3.5 bg-rose-500/15 border border-rose-500/30 rounded-2xl text-rose-600 dark:text-rose-300 text-xs font-semibold">
+                <div role="alert" className="p-3.5 bg-rose-500/15 border border-rose-500/30 rounded-2xl text-rose-600 dark:text-rose-300 text-xs font-semibold">
                   {errorMsg}
                 </div>
               )}
@@ -169,7 +176,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               <div className="space-y-4">
                 <div>
                   <label htmlFor="account-name" className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Nama Rekening / Akun
+                    Nama Rekening
                   </label>
                   <input
                     id="account-name"
@@ -187,8 +194,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 </div>
 
                 <div>
-                  <span className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">Tipe Akun</span>
-                  <div className="grid grid-cols-2 gap-2 bg-slate-100 dark:bg-zinc-900/60 p-1.5 rounded-2xl border border-slate-200 dark:border-zinc-800/80 text-xs" role="radiogroup" aria-label="Tipe Akun">
+                  <span className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">Tipe Rekening</span>
+                  <div className="grid grid-cols-2 gap-2 bg-slate-100 dark:bg-zinc-900/60 p-1.5 rounded-2xl border border-slate-200 dark:border-zinc-800/80 text-xs" role="radiogroup" aria-label="Tipe Rekening">
                     {ACCOUNT_TYPE_OPTIONS.map(({ type, label, icon: Icon }) => (
                       <Button
                         key={type}
@@ -254,7 +261,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       <span>Konfirmasi Penonaktifan Rekening</span>
                     </div>
                     <p className="text-slate-700 dark:text-slate-300 font-medium">
-                      Rekening ini akan dinonaktifkan dan disembunyikan dari daftar akun aktif. Seluruh catatan transaksi dan mutasi tetap tersimpan secara aman di buku besar.
+                      Rekening ini akan dinonaktifkan dan disembunyikan dari daftar rekening aktif. Seluruh catatan transaksi dan mutasi tetap tersimpan secara aman di buku besar.
                     </p>
                     <div className="flex items-center gap-2 pt-1">
                       <Button
@@ -273,7 +280,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         onPress={handleDeactivate}
                         className="bg-rose-600 hover:bg-rose-500 font-extrabold text-xs text-white min-h-[36px] px-3.5 rounded-xl shadow-md"
                       >
-                        Ya, Nonaktifkan
+                        Nonaktifkan Rekening
                       </Button>
                     </div>
                   </div>

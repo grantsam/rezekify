@@ -12,6 +12,7 @@ import {
 import { Receipt, Loader2, AlertCircle, Calendar } from 'lucide-react';
 import { Account, Vault } from '../types/api';
 import { payBillVault } from '../services/apiClient';
+import { useToast } from '../context/ToastContext';
 import { formatRupiah } from '../utils/formatters';
 import { MODAL_MOTION_PROPS, useHasBeenOpened, useLatchedValue } from '../utils/motion';
 
@@ -30,6 +31,7 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
   vault,
   accounts,
 }) => {
+  const { showToast } = useToast();
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [amountStr, setAmountStr] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
@@ -90,6 +92,7 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
         notes: notes.trim(),
       });
       await onSuccess();
+      showToast({ type: 'success', message: 'Tagihan berhasil dibayar.' });
       handleClose();
     } catch (err: any) {
       setErrorMessage(err?.message || 'Gagal memproses pembayaran tagihan.');

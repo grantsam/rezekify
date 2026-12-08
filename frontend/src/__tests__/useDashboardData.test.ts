@@ -250,7 +250,7 @@ describe('useDashboardData', () => {
     const mutation = deferred<any>();
     vi.spyOn(apiClient, 'toggleVaultLock').mockReturnValue(mutation.promise);
     const { result, rerender } = renderHook(() => useDashboardData({ autoFetch: false }));
-    let pending!: Promise<void>;
+    let pending!: Promise<Vault | null>;
     act(() => { pending = result.current.handleToggleVaultLock('v-1'); });
     auth = { ...auth, user: null, token: null, isAuthenticated: false };
     rerender();

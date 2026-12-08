@@ -72,7 +72,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (email: string, password: string): Promise<void> => {
     if (!mounted.current) return;
     const version = ++authVersion.current;
-    setIsLoading(true);
     try {
       const res = await apiFetch<{ access_token: string }>('/auth/login', {
         method: 'POST',
@@ -91,15 +90,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(null);
       setToken(null);
       throw err;
-    } finally {
-      if (isCurrent(version)) setIsLoading(false);
     }
   };
 
   const register = async (email: string, password: string, fullName: string): Promise<void> => {
     if (!mounted.current) return;
     const version = ++authVersion.current;
-    setIsLoading(true);
     try {
       const res = await apiFetch<{
         access_token: string;
@@ -125,8 +121,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(null);
       setToken(null);
       throw err;
-    } finally {
-      if (isCurrent(version)) setIsLoading(false);
     }
   };
 

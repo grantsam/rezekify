@@ -114,10 +114,10 @@ def test_categories_crud_and_isolation():
     finally:
         db.close()
 
-    # 9. User A deletes own category -> 200 {"detail": "Category deleted."}
+    # 9. User A deletes own category -> 200 {"detail": "Kategori berhasil dihapus."}
     del_a = client.delete(f"/api/v1/categories/{cat_id}", headers=headers_a)
     assert del_a.status_code == 200
-    assert del_a.json() == {"detail": "Category deleted."}
+    assert del_a.json() == {"detail": "Kategori berhasil dihapus."}
 
     # Verify category is deleted from DB and ledger entry category_id is set to None
     db = TestingSessionLocal()

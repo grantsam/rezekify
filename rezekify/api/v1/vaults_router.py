@@ -119,11 +119,11 @@ def distribute_vaults(
             .one_or_none()
         )
         if not source_acc:
-            raise HTTPException(status_code=404, detail="Akun sumber tidak ditemukan.")
+            raise HTTPException(status_code=404, detail="Rekening sumber tidak ditemukan.")
         if source_acc.current_balance < req.total_amount:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Saldo akun tidak mencukupi untuk dialokasikan ke vault.",
+                detail="Saldo rekening tidak mencukupi untuk dialokasikan ke pos dana.",
             )
 
     target_vault_ids = {item.vault_id for item in req.allocations}
@@ -134,7 +134,7 @@ def distribute_vaults(
     )
     vault_map: dict[UUID, Vault] = {cast(UUID, vault.id): vault for vault in vaults}
     if len(vault_map) != len(target_vault_ids):
-        raise HTTPException(status_code=404, detail="Satu atau lebih vault tidak ditemukan.")
+        raise HTTPException(status_code=404, detail="Satu atau lebih pos dana tidak ditemukan.")
 
     for item in req.allocations:
         vault = vault_map[item.vault_id]
@@ -165,7 +165,7 @@ def get_vault(
     """Retrieves a single vault by ID."""
     vault = db.query(Vault).filter_by(id=vault_id, user_id=current_user.id).one_or_none()
     if not vault:
-        raise HTTPException(status_code=404, detail="Vault tidak ditemukan.")
+        raise HTTPException(status_code=404, detail="Pos dana tidak ditemukan.")
     return vault
 
 
@@ -202,7 +202,7 @@ def toggle_vault_lock(
 ):
     vault = db.query(Vault).filter_by(id=vault_id, user_id=current_user.id).one_or_none()
     if not vault:
-        raise HTTPException(status_code=404, detail="Vault tidak ditemukan.")
+        raise HTTPException(status_code=404, detail="Pos dana tidak ditemukan.")
     vault.is_locked = not vault.is_locked
     db.commit()
     db.refresh(vault)
@@ -220,7 +220,7 @@ def deposit_to_vault(
     """Deposits funds into a vault, automatically securing it with a lock."""
     vault = db.query(Vault).filter_by(id=vault_id, user_id=current_user.id).one_or_none()
     if not vault:
-        raise HTTPException(status_code=404, detail="Vault tidak ditemukan.")
+        raise HTTPException(status_code=404, detail="Pos dana tidak ditemukan.")
 
     if req.source_account_id:
         source_acc = (
@@ -229,11 +229,11 @@ def deposit_to_vault(
             .one_or_none()
         )
         if not source_acc:
-            raise HTTPException(status_code=404, detail="Akun sumber tidak ditemukan.")
+            raise HTTPException(status_code=404, detail="Rekening sumber tidak ditemukan.")
         if source_acc.current_balance < req.amount:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Saldo akun tidak mencukupi untuk dialokasikan ke vault.",
+                detail="Saldo rekening tidak mencukupi untuk dialokasikan ke pos dana.",
             )
 
     vault.allocated_amount += req.amount
@@ -254,7 +254,7 @@ def pay_bill_vault(
     """Pays a fixed bill, records a double-entry ledger expense, and rolls over cycle."""
     vault = db.query(Vault).filter_by(id=vault_id, user_id=current_user.id).one_or_none()
     if not vault:
-        raise HTTPException(status_code=404, detail="Vault tidak ditemukan.")
+        raise HTTPException(status_code=404, detail="Pos dana tidak ditemukan.")
 
     pay_amount = req.amount if req.amount is not None else (vault.target_amount or vault.allocated_amount)
     if not pay_amount or pay_amount <= 0:
@@ -269,11 +269,11 @@ def pay_bill_vault(
         .one_or_none()
     )
     if not account:
-        raise HTTPException(status_code=404, detail="Akun sumber pembayaran tidak ditemukan.")
+        raise HTTPException(status_code=404, detail="Rekening sumber pembayaran tidak ditemukan.")
     if account.current_balance < pay_amount:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Saldo akun tidak mencukupi untuk membayar tagihan.",
+            detail="Saldo rekening tidak mencukupi untuk membayar tagihan.",
         )
 
     category = None
@@ -345,7 +345,7 @@ def update_vault(
 ):
     vault = db.query(Vault).filter_by(id=vault_id, user_id=current_user.id).one_or_none()
     if not vault:
-        raise HTTPException(status_code=404, detail="Vault tidak ditemukan.")
+        raise HTTPException(status_code=404, detail="Pos dana tidak ditemukan.")
 
     if vault.is_locked and req.allocated_amount < vault.allocated_amount:
         raise HTTPException(
@@ -371,16 +371,16 @@ def delete_vault(
 ):
     vault = db.query(Vault).filter_by(id=vault_id, user_id=current_user.id).one_or_none()
     if not vault:
-        raise HTTPException(status_code=404, detail="Vault tidak ditemukan.")
+        raise HTTPException(status_code=404, detail="Pos dana tidak ditemukan.")
 
     if vault.is_locked:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Komitmen dana terkunci. Buka kunci terlebih dahulu untuk menghapus vault.",
+            detail="Komitmen dana terkunci. Buka kunci terlebih dahulu untuk menghapus pos dana.",
         )
 
     db.query(LedgerEntry).filter(LedgerEntry.vault_id == vault.id).update({LedgerEntry.vault_id: None})
     db.delete(vault)
     db.commit()
     RunwayService.clear_cache(user_id=current_user.id)
-    return {"detail": "Vault berhasil dihapus."}
+    return {"detail": "Pos dana berhasil dihapus."}

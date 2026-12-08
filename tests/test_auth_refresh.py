@@ -80,7 +80,7 @@ def test_refresh_token_cannot_access_protected_endpoint():
         headers={"Authorization": f"Bearer {refresh_token}"},
     )
     assert resp.status_code == 401
-    assert "Invalid token type" in resp.json().get("detail", "")
+    assert "Jenis token akses tidak valid" in resp.json().get("detail", "")
 
 
 def test_refresh_endpoint_rejects_missing_or_forged_cookie():
@@ -114,14 +114,14 @@ def test_refresh_endpoint_rejects_invalid_sub_claims():
     client.cookies.set("refresh_token", no_sub_token)
     resp = client.post("/api/v1/auth/refresh")
     assert resp.status_code == 401
-    assert "Invalid token subject" in resp.json().get("detail", "")
+    assert "Token sesi tidak valid" in resp.json().get("detail", "")
 
     # Empty string sub claim
     empty_sub_token = jwt.encode({"sub": "", "type": "refresh"}, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
     client.cookies.set("refresh_token", empty_sub_token)
     resp = client.post("/api/v1/auth/refresh")
     assert resp.status_code == 401
-    assert "Invalid token subject" in resp.json().get("detail", "")
+    assert "Token sesi tidak valid" in resp.json().get("detail", "")
 
     # Malformed UUID string
     bad_uuid_token = jwt.encode({"sub": "invalid-uuid-format", "type": "refresh"}, settings.SECRET_KEY, algorithm=settings.ALGORITHM)

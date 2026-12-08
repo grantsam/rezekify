@@ -32,7 +32,7 @@ def test_telegram_pairing_command(db_session, sample_user):
 def test_telegram_pairing_invalid_format(db_session):
     gateway = TelegramGateway(db_session)
     reply = gateway.process_text_message(chat_id=123, text="/link")
-    assert "Format salah" in reply
+    assert "Format perintah belum sesuai" in reply
 
 
 def test_telegram_pairing_failure(db_session):
@@ -230,14 +230,14 @@ def test_telegram_handle_update_missing_chat_id(db_session):
     gateway = TelegramGateway(db_session)
     update_payload = {"update_id": 1005, "message": {"text": "hello"}}
     reply = gateway.handle_update(update_payload)
-    assert "Invalid update payload" in reply
+    assert "Data pesan Telegram tidak lengkap" in reply
 
 
 def test_telegram_handle_update_unsupported_format(db_session):
     gateway = TelegramGateway(db_session)
     update_payload = {"update_id": 1006, "message": {"chat": {"id": 12345}}}
     reply = gateway.handle_update(update_payload)
-    assert "Unsupported message format" in reply
+    assert "Jenis pesan ini belum didukung" in reply
 
 
 def test_telegram_voice_message_unlinked_user(db_session):
@@ -542,14 +542,14 @@ def test_telegram_autonomous_transaction_appends_html_card(db_session, sample_us
     assert reply.startswith(f"{expected_prefix}\n\n────────────────────\n✅ <b>Tercatat · Pengeluaran</b>")
     assert "Nominal" in reply
     assert "<code>Rp 25,000</code>" in reply
-    assert "Akun" in reply
+    assert "Rekening" in reply
     assert "GoPay &amp; Pay" in reply
     assert "Sisa" in reply
     assert "<code>Rp 125,000</code>" in reply
     assert "Kategori" in reply
     assert "Kopi &lt;Minuman&gt;" in reply
     assert "Es Kopi &lt;Gula&gt;" in reply
-    assert "Jatah Aman Hari Ini" in reply
+    assert "Batas Aman Harian" in reply
     assert "<code>Rp 50,000</code>" in reply
     assert "Sisa Siklus" in reply
     assert "10 hari" in reply

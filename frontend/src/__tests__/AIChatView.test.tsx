@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AIChatView } from '../components/AIChatView';
+import { ToastProvider } from '../context/ToastContext';
 import * as apiClient from '../services/apiClient';
 
 vi.mock('../services/apiClient', async () => {
@@ -73,7 +74,7 @@ describe('AIChatView Component', () => {
     });
   });
 
-  it('handles clearing chat history', async () => {
+  it('handles clearing chat history with inline confirmation and cancellation', async () => {
     vi.mocked(apiClient.getChatMessages).mockResolvedValue([
       { id: '1', role: 'user', content: 'pesan lama', created_at: new Date().toISOString() },
     ]);
@@ -87,9 +88,38 @@ describe('AIChatView Component', () => {
     const resetBtn = screen.getByRole('button', { name: /bersihkan riwayat/i });
     fireEvent.click(resetBtn);
 
+    expect(screen.getByText(/Hapus seluruh riwayat percakapan\?/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Batal' }));
+    expect(screen.queryByText(/Hapus seluruh riwayat percakapan\?/i)).not.toBeInTheDocument();
+    expect(apiClient.clearChatMessages).not.toHaveBeenCalled();
+
+    fireEvent.click(resetBtn);
+    fireEvent.click(screen.getByRole('button', { name: 'Hapus Riwayat' }));
+
     await waitFor(() => {
-      expect(apiClient.clearChatMessages).toHaveBeenCalled();
+      expect(apiClient.clearChatMessages).toHaveBeenCalledTimes(1);
       expect(screen.queryByText('pesan lama')).not.toBeInTheDocument();
+    });
+  });
+
+  it('surfaces visible error alert when clearing chat history fails', async () => {
+    vi.mocked(apiClient.getChatMessages).mockResolvedValue([
+      { id: '1', role: 'user', content: 'pesan lama', created_at: new Date().toISOString() },
+    ]);
+    vi.mocked(apiClient.clearChatMessages).mockRejectedValue(new Error('clear failed'));
+
+    render(<AIChatView onNavigateToLedger={vi.fn()} onDataMutated={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByText('pesan lama')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /bersihkan riwayat/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hapus Riwayat' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Gagal menghapus riwayat percakapan. Periksa koneksi lalu coba lagi.'
+      );
     });
   });
 
@@ -195,9 +225,9 @@ describe('AIChatView Component', () => {
     expect(onNavigateToLedger).toHaveBeenCalledTimes(1);
   });
 
-  it('displays error message when message submission fails', async () => {
+  it('displays normalized error message when message submission fails', async () => {
     vi.mocked(apiClient.getChatMessages).mockResolvedValue([]);
-    vi.mocked(apiClient.submitChatMessage).mockRejectedValue(new Error('Network error 500'));
+    vi.mocked(apiClient.submitChatMessage).mockRejectedValue(new Error('Internal Server Error'));
 
     render(<AIChatView onNavigateToLedger={vi.fn()} onDataMutated={vi.fn()} />);
 
@@ -206,8 +236,44 @@ describe('AIChatView Component', () => {
     fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
 
     await waitFor(() => {
-      expect(screen.getByText(/gagal memproses permintaan/i)).toBeInTheDocument();
-      expect(screen.getByText(/Network error 500/i)).toBeInTheDocument();
+      expect(
+        screen.getByText('Layanan sedang mengalami gangguan sementara. Coba beberapa saat lagi.')
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('differentiates loading indicator text for text, receipt, and voice submissions', async () => {
+    vi.mocked(apiClient.getChatMessages).mockResolvedValue([]);
+    let resolveText!: (val: any) => void;
+    vi.mocked(apiClient.submitChatMessage).mockImplementation(
+      () => new Promise((res) => { resolveText = res; })
+    );
+    let resolveReceipt!: (val: any) => void;
+    vi.mocked(apiClient.submitChatReceipt).mockImplementation(
+      () => new Promise((res) => { resolveReceipt = res; })
+    );
+
+    render(<AIChatView onNavigateToLedger={vi.fn()} onDataMutated={vi.fn()} />);
+
+    const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i);
+    fireEvent.change(textarea, { target: { value: 'cek saldo' } });
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
+
+    expect(await screen.findByText('Memproses pesan...')).toBeInTheDocument();
+    resolveText({ reply: 'Saldo aman', message_id: 'm1' });
+    await waitFor(() => {
+      expect(screen.queryByText('Memproses pesan...')).not.toBeInTheDocument();
+    });
+
+    const file = new File(['img'], 'struk.jpg', { type: 'image/jpeg' });
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(fileInput, { target: { files: [file] } });
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
+
+    expect(await screen.findByText('Membaca struk...')).toBeInTheDocument();
+    resolveReceipt({ reply: 'Struk terbaca', message_id: 'm2' });
+    await waitFor(() => {
+      expect(screen.queryByText('Membaca struk...')).not.toBeInTheDocument();
     });
   });
 
@@ -306,11 +372,13 @@ describe('AIChatView Component', () => {
 
     const onModelChanged = vi.fn();
     render(
-      <AIChatView
-        onNavigateToLedger={vi.fn()}
-        onDataMutated={vi.fn()}
-        onModelChanged={onModelChanged}
-      />
+      <ToastProvider>
+        <AIChatView
+          onNavigateToLedger={vi.fn()}
+          onDataMutated={vi.fn()}
+          onModelChanged={onModelChanged}
+        />
+      </ToastProvider>
     );
 
     const selectorBtn = await screen.findByRole('button', { name: /Pilih model AI/i });
@@ -335,6 +403,7 @@ describe('AIChatView Component', () => {
       expect(screen.getByTestId('active-model-badge')).toHaveTextContent(
         'OpenAI Personal · gpt-4o-mini'
       );
+      expect(screen.getByText('Model AI aktif berhasil diubah.')).toBeInTheDocument();
     });
   });
 

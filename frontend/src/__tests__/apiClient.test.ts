@@ -323,9 +323,11 @@ describe('apiClient authentication headers and utilities', () => {
       json: async () => ({ detail: 'Unauthorized' }),
     });
 
-    await expect(apiFetch('/protected')).rejects.toThrow('Unauthorized');
+    await expect(apiFetch('/protected')).rejects.toThrow(
+      'Sesi Anda telah berakhir. Silakan masuk kembali.'
+    );
     expect(getAuthToken()).toBeNull();
-    expect(window.location.href).toBe('/');
+    expect(window.location.href).toBe('/login?reason=session_expired');
 
     (window as any).location = originalLocation;
   });
@@ -369,7 +371,9 @@ describe('apiClient authentication headers and utilities', () => {
       json: async () => ({ detail: 'Unauthorized' }),
     });
 
-    await expect(apiFetch('/protected')).rejects.toThrow('Unauthorized');
+    await expect(apiFetch('/protected')).rejects.toThrow(
+      'Sesi Anda telah berakhir. Silakan masuk kembali.'
+    );
     expect(getAuthToken()).toBeNull();
     expect(window.location.href).toBe('http://localhost/');
 
@@ -580,11 +584,11 @@ describe('apiClient authentication headers and utilities', () => {
     });
 
     await expect(apiFetch('/auth/register')).rejects.toThrow(
-      'value is not a valid email address, String should have at least 8 characters'
+      'Format alamat email tidak valid. Kata sandi minimal 8 karakter.'
     );
   });
 
-  it('apiFetch throws default error message when response has no detail', async () => {
+  it('apiFetch throws normalized Indonesian error message when response has no detail', async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: false,
       status: 500,
@@ -593,7 +597,23 @@ describe('apiClient authentication headers and utilities', () => {
       },
     });
 
-    await expect(apiFetch('/broken-endpoint')).rejects.toThrow('Request failed with status 500');
+    await expect(apiFetch('/broken-endpoint')).rejects.toThrow(
+      'Layanan sedang mengalami gangguan sementara. Coba beberapa saat lagi.'
+    );
+  });
+
+  it('apiFetch normalizes network TypeError and preserves AbortError name on timeout/abort', async () => {
+    global.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(apiFetch('/offline-endpoint')).rejects.toThrow(
+      'Koneksi internet terputus. Periksa jaringan Anda lalu coba lagi.'
+    );
+
+    const abortErr = new DOMException('Aborted', 'AbortError');
+    global.fetch = vi.fn().mockRejectedValue(abortErr);
+    await expect(apiFetch('/aborted-endpoint')).rejects.toMatchObject({
+      name: 'AbortError',
+      message: 'Permintaan terlalu lama diproses. Periksa koneksi Anda lalu coba lagi.',
+    });
   });
 
   it('apiFetch omits Content-Type header when body is FormData', async () => {
@@ -725,7 +745,45 @@ describe('apiClient authentication headers and utilities', () => {
       status: 500,
     });
 
-    await expect(downloadTransactionsCSV()).rejects.toThrow('Gagal mengunduh CSV: status 500');
+    await expect(downloadTransactionsCSV()).rejects.toThrow(
+      'Layanan sedang mengalami gangguan sementara. Coba beberapa saat lagi.'
+    );
+  });
+
+  it('downloadTransactionsCSV normalizes TypeError network failures without leaking raw text', async () => {
+    setAuthToken('auth-token-123');
+    global.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+
+    const promise = downloadTransactionsCSV();
+    await expect(promise).rejects.toThrow(
+      'Koneksi internet terputus. Periksa jaringan Anda lalu coba lagi.'
+    );
+    await expect(promise).rejects.not.toThrow(/Failed to fetch/);
+  });
+
+  it('downloadTransactionsCSV passes backend detail on error and redirects on failed 401 refresh', async () => {
+    setAuthToken('auth-token-123');
+    const originalLocation = window.location;
+    delete (window as any).location;
+    window.location = {
+      ...originalLocation,
+      pathname: '/dashboard',
+      href: 'http://localhost/dashboard',
+    } as any;
+
+    try {
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        json: async () => ({ detail: 'Sesi ekspor berakhir.' }),
+      });
+
+      await expect(downloadTransactionsCSV()).rejects.toThrow('Sesi ekspor berakhir.');
+      expect(getAuthToken()).toBeNull();
+      expect(window.location.href).toBe('/login?reason=session_expired');
+    } finally {
+      (window as any).location = originalLocation;
+    }
   });
 
   it('updateTransaction sends PUT request with correct URL, auth headers, and body', async () => {

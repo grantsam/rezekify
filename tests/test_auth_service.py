@@ -37,7 +37,7 @@ def test_user_registration_and_pairing_flow(db_session):
 def test_duplicate_registration_rejected(db_session):
     auth = AuthService(db_session)
     auth.register("dupe@test.local", "Pass1", "User A")
-    with pytest.raises(ValueError, match="Email sudah terdaftar"):
+    with pytest.raises(ValueError, match="Email ini sudah terdaftar"):
         auth.register("dupe@test.local", "Pass2", "User B")
 
 
@@ -45,10 +45,10 @@ def test_invalid_login_credentials(db_session):
     auth = AuthService(db_session)
     auth.register("login@test.local", "CorrectPassword", "Login Tester")
 
-    with pytest.raises(ValueError, match="Email atau kata sandi tidak valid"):
+    with pytest.raises(ValueError, match="Email atau kata sandi salah"):
         auth.login("login@test.local", "WrongPassword")
 
-    with pytest.raises(ValueError, match="Email atau kata sandi tidak valid"):
+    with pytest.raises(ValueError, match="Email atau kata sandi salah"):
         auth.login("nonexistent@test.local", "AnyPassword")
 
 

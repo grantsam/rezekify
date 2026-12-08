@@ -121,7 +121,7 @@ def create_transaction(
     try:
         if tt == "EXPENSE":
             if not req.account_id:
-                raise ValueError("account_id is required for expense.")
+                raise ValueError("Rekening wajib dipilih untuk transaksi pengeluaran.")
             # ponytail: sequential vault lookup and settlement in route handler; move to an event-driven post-transaction background task if latency increases.
             if req.vault_id:
                 vault = (
@@ -132,12 +132,12 @@ def create_transaction(
                 if not vault:
                     raise HTTPException(
                         status_code=status.HTTP_404_NOT_FOUND,
-                        detail="Pos tagihan (vault) tidak ditemukan.",
+                        detail="Pos dana tagihan tidak ditemukan.",
                     )
                 if vault.vault_type != VaultType.FIXED_BILL:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="Hanya pos tagihan (FIXED_BILL) yang dapat dihubungkan ke transaksi.",
+                        detail="Hanya pos dana tagihan tetap yang dapat dihubungkan ke transaksi.",
                     )
                 tx = ledger.record_expense(
                     user_id=current_user.id,
@@ -184,7 +184,7 @@ def create_transaction(
                 return tx
         elif tt == "INCOME":
             if not req.account_id:
-                raise ValueError("account_id is required for income.")
+                raise ValueError("Rekening wajib dipilih untuk transaksi pemasukan.")
             return ledger.record_income(
                 user_id=current_user.id,
                 account_id=req.account_id,
@@ -197,7 +197,7 @@ def create_transaction(
         elif tt == "TRANSFER":
             from_acc = req.from_account_id or req.account_id
             if not from_acc or not req.to_account_id:
-                raise ValueError("from_account_id and to_account_id are required for transfer.")
+                raise ValueError("Rekening asal dan rekening tujuan wajib diisi untuk transfer.")
             return ledger.record_transfer(
                 user_id=current_user.id,
                 from_account_id=from_acc,
@@ -207,7 +207,7 @@ def create_transaction(
                 transaction_date=req.transaction_date,
             )
         else:
-            raise ValueError(f"Unsupported transaction type: {req.transaction_type}")
+            raise ValueError(f"Jenis transaksi tidak didukung: {req.transaction_type}.")
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
@@ -243,7 +243,7 @@ def parse_query_datetime(val: Optional[Union[datetime, str]]) -> Optional[dateti
                     pass
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid datetime format: {val}",
+            detail=f"Format tanggal/waktu tidak valid: {val}.",
         )
 
 
@@ -356,8 +356,8 @@ def export_transactions_csv(
         # Write Excel UTF-8 BOM
         output.write("﻿")
         writer.writerow([
-            "Tanggal", "Tipe", "Kategori", "Akun Sumber",
-            "Akun Tujuan", "Deskripsi", "Nominal (IDR)", "Saldo Akun"
+            "Tanggal", "Tipe", "Kategori", "Rekening Sumber",
+            "Rekening Tujuan", "Deskripsi", "Nominal (IDR)", "Saldo Rekening"
         ])
         yield output.getvalue()
         output.seek(0)
@@ -407,7 +407,7 @@ def update_transaction(
         )
         return tx
     except NoResultFound:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaksi tidak ditemukan.")
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
@@ -422,6 +422,6 @@ def delete_transaction_endpoint(
     ledger = LedgerService(db)
     try:
         ledger.delete_transaction(user_id=current_user.id, transaction_id=transaction_id)
-        return {"detail": "Transaction deleted and balance reversed."}
+        return {"detail": "Transaksi berhasil dihapus dan saldo rekening disesuaikan kembali."}
     except NoResultFound:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaksi tidak ditemukan.")

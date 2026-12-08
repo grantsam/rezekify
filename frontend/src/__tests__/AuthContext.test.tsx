@@ -59,7 +59,7 @@ describe('AuthContext and useAuth hook', () => {
     });
     expect(result.current.user).toBeNull();
     expect(result.current.token).toBeNull();
-    expect(result.current.isLoading).toBe(true);
+    expect(result.current.isLoading).toBe(false);
     expect(apiClient.getAuthToken()).toBeNull();
     vi.mocked(apiClient.apiFetch).mockResolvedValue(profile);
     await act(async () => { login.resolve({ access_token: 'new-token' }); await pendingLogin; });
@@ -470,5 +470,42 @@ describe('AuthContext and useAuth hook', () => {
     expect(result.current.token).toBeNull();
     expect(result.current.user).toBeNull();
     expect(apiClient.getAuthToken()).toBeNull();
+  });
+
+  it('keeps isLoading false throughout login() and register() requests including failures', async () => {
+    const loginDeferred = deferred<{ access_token: string }>();
+    const registerDeferred = deferred<{ access_token: string }>();
+    vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint) => {
+      if (endpoint === '/auth/login') return loginDeferred.promise as any;
+      if (endpoint === '/auth/register') return registerDeferred.promise as any;
+      return {} as any;
+    });
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    let pendingLogin!: Promise<void>;
+    act(() => {
+      pendingLogin = result.current.login('user@rezekify.id', 'wrong-pass');
+    });
+    expect(result.current.isLoading).toBe(false);
+
+    await act(async () => {
+      loginDeferred.reject(new Error('Email atau kata sandi salah.'));
+      await expect(pendingLogin).rejects.toThrow('Email atau kata sandi salah.');
+    });
+    expect(result.current.isLoading).toBe(false);
+
+    let pendingRegister!: Promise<void>;
+    act(() => {
+      pendingRegister = result.current.register('dup@rezekify.id', 'Secret123', 'Dup User');
+    });
+    expect(result.current.isLoading).toBe(false);
+
+    await act(async () => {
+      registerDeferred.reject(new Error('Email ini sudah terdaftar.'));
+      await expect(pendingRegister).rejects.toThrow('Email ini sudah terdaftar.');
+    });
+    expect(result.current.isLoading).toBe(false);
   });
 });

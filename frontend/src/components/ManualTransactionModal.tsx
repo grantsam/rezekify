@@ -4,6 +4,7 @@ import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Button, Selec
 import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
 import { Account, Category, Transaction, TransactionCreateRequest, TransactionUpdateRequest, Vault } from '../types/api';
 import { apiFetch, updateTransaction } from '../services/apiClient';
+import { useToast } from '../context/ToastContext';
 import { formatRupiah } from '../utils/formatters';
 import { MODAL_MOTION_PROPS, PILL_SPRING, TAUT_EASE, useHasBeenOpened, useLatchedValue } from '../utils/motion';
 
@@ -46,6 +47,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
   mode,
   onSubmit,
 }) => {
+  const { showToast } = useToast();
   const rawTx = transaction ?? initialTransaction;
   const hasOpened = useHasBeenOpened(isOpen);
   const activeTx = useLatchedValue(rawTx, isOpen);
@@ -226,12 +228,13 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
           await updateTransaction(activeTx.id, payload);
         }
         onSuccess?.();
+        showToast({ type: 'success', message: 'Transaksi berhasil diperbarui.' });
         onClose();
       } else {
         const payload: TransactionCreateRequest = {
           transaction_type: type,
           amount: parsedAmount,
-          description: description.trim() || (type === 'TRANSFER' ? 'Transfer Antar Akun' : 'Transaksi Manual'),
+          description: description.trim() || (type === 'TRANSFER' ? 'Transfer Antar Rekening' : 'Transaksi Manual'),
           account_id: type !== 'TRANSFER' ? (accountId || accounts[0]?.id) : undefined,
           from_account_id: type === 'TRANSFER' ? (fromAccountId || accounts[0]?.id) : undefined,
           to_account_id: type === 'TRANSFER' ? (toAccountId || accounts[1]?.id || accounts[0]?.id) : undefined,
@@ -250,6 +253,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
           });
         }
         onSuccess?.();
+        showToast({ type: 'success', message: 'Transaksi berhasil dicatat.' });
         onClose();
       }
     } catch (err: any) {
@@ -311,7 +315,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
 
             <ModalBody>
               {errorMsg && (
-                <div className="p-3.5 bg-rose-500/15 border border-rose-500/30 rounded-2xl text-rose-600 dark:text-rose-300 text-xs font-semibold">
+                <div role="alert" className="p-3.5 bg-rose-500/15 border border-rose-500/30 rounded-2xl text-rose-600 dark:text-rose-300 text-xs font-semibold">
                   {errorMsg}
                 </div>
               )}
@@ -401,13 +405,13 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                         <div>
                           <label htmlFor="account-select" className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
                             <CreditCard className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                        <span>Pilih Akun <span className="sr-only">Rekening / Akun</span>*</span>
+                        <span>Pilih Rekening <span className="sr-only">Rekening</span>*</span>
                       </label>
                       <Select
                         id="account-select"
                         name="account_id"
                         role="combobox"
-                        aria-label="Pilih Akun"
+                        aria-label="Pilih Rekening"
                         selectedKeys={accountId ? [accountId] : (accounts[0]?.id ? [accounts[0].id] : [])}
                         onSelectionChange={(keys) => {
                           const selected = Array.from(keys)[0] as string;
@@ -418,7 +422,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                         }}
                         disallowEmptySelection={accounts.length > 0}
                         isDisabled={accounts.length === 0}
-                        placeholder={accounts.length === 0 ? 'Belum ada akun' : 'Pilih Akun'}
+                        placeholder={accounts.length === 0 ? 'Belum ada rekening' : 'Pilih Rekening'}
                         className="w-full"
                         classNames={{
                           trigger: 'bg-slate-50 dark:bg-[#0c0c0e] border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-white text-xs font-bold rounded-2xl min-h-[40px]',
@@ -508,7 +512,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                   >
                     <div>
                       <label htmlFor="from-account-select" className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">
-                        Dari Rekening Asal <span className="sr-only">Dari Akun</span>*
+                        Dari Rekening Asal *
                       </label>
                       <Select
                         id="from-account-select"
@@ -553,7 +557,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                     </div>
                     <div>
                       <label htmlFor="to-account-select" className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">
-                        Ke Rekening Tujuan <span className="sr-only">Ke Akun</span>*
+                        Ke Rekening Tujuan *
                       </label>
                       <Select
                         id="to-account-select"
