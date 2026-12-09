@@ -91,8 +91,8 @@ jobs:
           fi
           cd "$APP_DIR"
           git fetch origin main
-          git checkout main
-          git pull --ff-only origin main
+          git checkout -f main
+          git reset --hard origin/main
 
           APP_DOMAIN_B64="$APP_DOMAIN_B64" GATEWAY_SECRET_B64="$GATEWAY_SECRET_B64" FRONTEND_ORIGIN_B64="$FRONTEND_ORIGIN_B64" GOOGLE_CLIENT_ID_B64="$GOOGLE_CLIENT_ID_B64" GOOGLE_CLIENT_SECRET_B64="$GOOGLE_CLIENT_SECRET_B64" GOOGLE_REDIRECT_URI_B64="$GOOGLE_REDIRECT_URI_B64" python3 - <<'PYEOF'
           from pathlib import Path
