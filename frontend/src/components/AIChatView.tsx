@@ -103,6 +103,9 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [loadingMode, setLoadingMode] = useState<'text' | 'receipt' | 'voice' | null>(null);
   const [isHistoryLoading, setIsHistoryLoading] = useState<boolean>(true);
+  const [hasOlderMessages, setHasOlderMessages] = useState<boolean>(false);
+  const [isLoadingOlder, setIsLoadingOlder] = useState<boolean>(false);
+  const [loadOlderError, setLoadOlderError] = useState<string | null>(null);
   const [isResetting, setIsResetting] = useState<boolean>(false);
   const [isConfirmingReset, setIsConfirmingReset] = useState<boolean>(false);
   const [clearChatError, setClearChatError] = useState<string | null>(null);
@@ -114,6 +117,8 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
   const [modelSwitchError, setModelSwitchError] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const skipAutoScrollRef = useRef<boolean>(false);
+  const historyEpochRef = useRef<number>(0);
 
   // Sync initialPrompt prop if it changes
   useEffect(() => {
@@ -132,11 +137,13 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
   // Load chat history on mount
   useEffect(() => {
     let isMounted = true;
+    const epoch = ++historyEpochRef.current;
     const loadHistory = async () => {
       try {
-        const history = await apiClient.getChatMessages();
-        if (isMounted && Array.isArray(history)) {
+        const history = await apiClient.getChatMessages(50, 0);
+        if (isMounted && historyEpochRef.current === epoch && Array.isArray(history)) {
           setMessages(history);
+          setHasOlderMessages(history.length >= 50);
         }
       } catch (err) {
         console.error('Failed to load chat messages:', err);
@@ -173,10 +180,51 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
     };
   }, [settingsVersion]);
 
-  // Smooth scroll to latest message
+  // Smooth scroll to latest message (skipped when prepending older history)
   useEffect(() => {
+    if (skipAutoScrollRef.current) {
+      skipAutoScrollRef.current = false;
+      return;
+    }
     messagesEndRef.current?.scrollIntoView?.({ behavior: 'smooth' });
   }, [messages, isLoading]);
+
+  const handleLoadOlderMessages = async () => {
+    if (isLoadingOlder || messages.length === 0) return;
+    const epoch = historyEpochRef.current;
+    const oldestId = messages[0].id;
+    setIsLoadingOlder(true);
+    setLoadOlderError(null);
+    try {
+      const older = await apiClient.getChatMessages(50, 0, oldestId);
+      if (historyEpochRef.current !== epoch) return;
+      if (Array.isArray(older)) {
+        const seenIds = new Set(messages.map((m) => m.id));
+        const uniqueOlder = older.filter((m) => !seenIds.has(m.id));
+        if (uniqueOlder.length > 0) {
+          skipAutoScrollRef.current = true;
+          setMessages((prev) => {
+            const currentIds = new Set(prev.map((m) => m.id));
+            const deduped = uniqueOlder.filter((m) => !currentIds.has(m.id));
+            return deduped.length > 0 ? [...deduped, ...prev] : prev;
+          });
+        }
+        setHasOlderMessages(older.length >= 50);
+      }
+    } catch (err: any) {
+      if (historyEpochRef.current !== epoch) return;
+      setLoadOlderError(
+        normalizeApiError(
+          err,
+          'Gagal memuat pesan sebelumnya. Periksa koneksi Anda lalu coba lagi.'
+        )
+      );
+    } finally {
+      if (historyEpochRef.current === epoch) {
+        setIsLoadingOlder(false);
+      }
+    }
+  };
 
   const handleSubmit = async (text: string, file: File | null) => {
     const trimmed = text.trim();
@@ -302,7 +350,11 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
     setClearChatError(null);
     try {
       await apiClient.clearChatMessages();
+      historyEpochRef.current += 1;
       setMessages([]);
+      setHasOlderMessages(false);
+      setIsLoadingOlder(false);
+      setLoadOlderError(null);
       setIsConfirmingReset(false);
     } catch {
       setClearChatError('Gagal menghapus riwayat percakapan. Periksa koneksi lalu coba lagi.');
@@ -429,6 +481,10 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
           isAiLoading={isLoading}
           loadingLabel={loadingLabel}
           isHistoryLoading={isHistoryLoading}
+          hasOlderMessages={hasOlderMessages}
+          isLoadingOlder={isLoadingOlder}
+          loadOlderError={loadOlderError}
+          onLoadOlder={handleLoadOlderMessages}
           onCancelTransaction={handleCancelTransaction}
           onViewLedger={onNavigateToLedger}
           onSelectPrompt={(prompt) => setActivePrompt(prompt)}

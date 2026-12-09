@@ -1,9 +1,11 @@
 """Tests for Telegram Gateway Bot service."""
 
+import io
 import time
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import MagicMock
+from PIL import Image
 
 from rezekify.db.models import Account, AccountType
 from rezekify.gateway.telegram_bot import TelegramGateway
@@ -109,12 +111,15 @@ def test_telegram_photo_message(db_session, sample_user):
     gateway = TelegramGateway(db_session)
     gateway.orchestrator.handle_message = MagicMock(return_value="✅ Struk berhasil dicatat Rp 45.000")
 
-    fake_bytes = b"fake_image_bytes"
+    buf = io.BytesIO()
+    Image.new("RGB", (1, 1), (255, 255, 255)).save(buf, format="JPEG")
+    fake_bytes = buf.getvalue()
     reply = gateway.process_photo_message(chat_id=444333, image_bytes=fake_bytes, caption="belanja indomaret")
     assert "Struk berhasil dicatat" in reply
-    gateway.orchestrator.handle_message.assert_called_once_with(
-        sample_user.id, "belanja indomaret", image_bytes=fake_bytes
-    )
+    gateway.orchestrator.handle_message.assert_called_once()
+    call_args, call_kwargs = gateway.orchestrator.handle_message.call_args
+    assert call_args == (sample_user.id, "belanja indomaret")
+    assert call_kwargs["image_bytes"].startswith(b"\xff\xd8\xff")
 
 
 def test_telegram_handle_update_dispatcher(db_session):
@@ -279,7 +284,7 @@ def test_telegram_voice_message_success(db_session, sample_user):
         }
     )
 
-    reply = gateway.process_voice_message(chat_id=654321, audio_bytes=b"valid_ogg_bytes")
+    reply = gateway.process_voice_message(chat_id=654321, audio_bytes=b"OggS\x00\x02valid_ogg_bytes")
     assert '🎙️ Transkripsi: "kopi susu 20rb gopay"' in reply
     assert "✅ Tercatat: Rp 20,000" in reply
 

@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QuickCaptureBar } from '../components/QuickCaptureBar';
+import * as imageCompression from '../utils/imageCompression';
 
 describe('QuickCaptureBar Component', () => {
   beforeEach(() => {
@@ -279,5 +280,111 @@ describe('QuickCaptureBar Component', () => {
     expect(chatLink).toBeInTheDocument();
     fireEvent.click(chatLink);
     expect(handleOpenChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows dismissible inline error when unsupported file type is selected', () => {
+    render(<QuickCaptureBar onSubmit={vi.fn()} onVoiceSubmit={vi.fn()} />);
+    const file = new File(['pdf-bytes'], 'dokumen.pdf', { type: 'application/pdf' });
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(
+      'Format file belum didukung. Gunakan gambar JPEG, PNG, atau WebP.'
+    );
+    expect(screen.queryByText('dokumen.pdf')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Tutup pesan kesalahan/i }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows inline error when selected image exceeds 4.5 MB', async () => {
+    const oversizedBytes = new Uint8Array(4_600_000);
+    const largeFile = new File([oversizedBytes], 'struk-besar.jpg', { type: 'image/jpeg' });
+    vi.spyOn(imageCompression, 'compressImage').mockResolvedValueOnce(largeFile);
+
+    render(<QuickCaptureBar onSubmit={vi.fn()} onVoiceSubmit={vi.fn()} />);
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+
+    fireEvent.change(fileInput, { target: { files: [largeFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Ukuran file melebihi batas maksimal 4,5 MB. Gunakan file yang lebih kecil.'
+      );
+    });
+    expect(screen.queryByText('struk-besar.jpg')).not.toBeInTheDocument();
+  });
+
+  it('shows / 01:00 cap indicator and inline error when voice recording exceeds 4.5 MB', async () => {
+    const handleVoiceSubmit = vi.fn();
+    const mockTrack = { stop: vi.fn() };
+    const mockStream = { getTracks: () => [mockTrack] };
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia: vi.fn().mockResolvedValue(mockStream) },
+      writable: true,
+      configurable: true,
+    });
+
+    class LargeMockMediaRecorder {
+      state = 'inactive';
+      ondataavailable: ((e: any) => void) | null = null;
+      onstop: (() => void) | null = null;
+      mimeType = 'audio/webm';
+      start() {
+        this.state = 'recording';
+      }
+      stop() {
+        this.state = 'inactive';
+        if (this.ondataavailable) {
+          this.ondataavailable({
+            data: new Blob([new Uint8Array(4_600_000)], { type: 'audio/webm' }),
+          });
+        }
+        if (this.onstop) this.onstop();
+      }
+      static isTypeSupported = vi.fn().mockReturnValue(true);
+    }
+    (window as any).MediaRecorder = LargeMockMediaRecorder;
+
+    render(<QuickCaptureBar onSubmit={vi.fn()} onVoiceSubmit={handleVoiceSubmit} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Rekam pesan suara/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: /Perekaman suara aktif/i })).toBeInTheDocument();
+      expect(screen.getByText('00:00')).toBeInTheDocument();
+      expect(screen.getByText(/\/\s*01:00/)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Selesai dan kirim pesan suara/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Ukuran file melebihi batas maksimal 4,5 MB. Gunakan file yang lebih kecil.'
+      );
+    });
+    expect(handleVoiceSubmit).not.toHaveBeenCalled();
+  });
+
+  it('shows inline error when microphone permission is denied or unavailable', async () => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: {
+        getUserMedia: vi.fn().mockRejectedValue(new DOMException('Permission denied', 'NotAllowedError')),
+      },
+      writable: true,
+      configurable: true,
+    });
+
+    render(<QuickCaptureBar onSubmit={vi.fn()} onVoiceSubmit={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Rekam pesan suara/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Akses mikrofon ditolak atau tidak tersedia. Izinkan mikrofon di pengaturan browser lalu coba lagi.'
+      );
+    });
   });
 });

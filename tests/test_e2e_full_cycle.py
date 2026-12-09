@@ -259,7 +259,7 @@ def test_e2e_voice_note_ingestion_and_runway_update(client):
         db.commit()
         db.refresh(account)
 
-        mock_downloader = MagicMock(return_value=b"fake_voice_ogg_bytes")
+        mock_downloader = MagicMock(return_value=b"OggS\x00\x02fake_voice_ogg_bytes")
         gateway = TelegramGateway(db=db, voice_downloader=mock_downloader)
 
         # Mock process_audio on orchestrator's agent for 1-hop voice processing

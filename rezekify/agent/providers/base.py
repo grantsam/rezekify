@@ -34,6 +34,64 @@ class RateLimitError(Exception):
     """Raised on HTTP 429 from a BYOK endpoint."""
 
 
+class ContextOverflowError(Exception):
+    """Raised when an LLM provider rejects a prompt for exceeding context/token limits."""
+
+
+_CONTEXT_OVERFLOW_MARKERS = (
+    "context_length_exceeded",
+    "maximum context length",
+    "context length",
+    "context window",
+    "prompt is too long",
+    "too many tokens",
+    "token limit",
+    "reduce the length",
+    "exceeds the maximum",
+    "input token count",
+)
+
+_VISION_UNSUPPORTED_MARKERS = (
+    "vision",
+    "image",
+    "multimodal",
+    "does not support image",
+    "not support image",
+    "image_url",
+)
+
+
+def is_context_overflow_message(text: str) -> bool:
+    """Returns True when an error payload/message indicates LLM context/token limit overflow."""
+    lower = (text or "").lower()
+    return any(marker in lower for marker in _CONTEXT_OVERFLOW_MARKERS)
+
+
+def raise_for_provider_http_error(resp: Any, model: str) -> None:
+    """Maps HTTP error responses from OpenAI/Anthropic-compatible endpoints to typed exceptions."""
+    if resp.status_code == 401:
+        raise AuthError("401 Unauthorized")
+    if resp.status_code == 429:
+        raise RateLimitError("429 Too Many Requests")
+    if resp.status_code in (502, 503, 504):
+        raise ProviderTimeoutError(
+            f"HTTP {resp.status_code} Gateway Timeout / Service Unavailable"
+        )
+    if resp.status_code == 413:
+        raise ContextOverflowError(resp.text or "HTTP 413 Payload Too Large")
+    if resp.status_code == 400:
+        if is_context_overflow_message(resp.text):
+            raise ContextOverflowError(resp.text)
+        err_text = resp.text.lower()
+        if any(phrase in err_text for phrase in _VISION_UNSUPPORTED_MARKERS):
+            raise CapabilityUnsupported(
+                f"Model '{model}' tidak mendukung input gambar/vision."
+            )
+        raise ProviderError(status_code=400, message=resp.text)
+    if resp.status_code >= 400:
+        raise ProviderError(status_code=resp.status_code, message=resp.text)
+
+
 @dataclass
 class BYOKConfig:
     protocol: str  # "OPENAI" | "ANTHROPIC"

@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from rezekify.api.deps import get_db
 from rezekify.api.main import app
 from rezekify.core.security import create_access_token
@@ -98,11 +99,17 @@ def test_chat_messages_lifecycle_and_tenant_isolation(sample_user, db_session):
     assert other_msg.id is not None
 
 
+def _make_test_jpeg() -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (1, 1), (255, 255, 255)).save(buf, format="JPEG")
+    return buf.getvalue()
+
+
 def test_ai_receipt_endpoint_persists_messages_and_returns_enriched(sample_user, db_session):
     client = TestClient(app)
     token = create_access_token({"sub": str(sample_user.id)})
     headers = {"Authorization": f"Bearer {token}"}
-    fake_jpeg = io.BytesIO(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00`\x00`\x00\x00\xff\xdb")
+    fake_jpeg = io.BytesIO(_make_test_jpeg())
 
     tx_id = uuid4()
     with patch(
@@ -160,7 +167,7 @@ def test_ai_voice_endpoint_persists_messages_and_returns_enriched(sample_user, d
     client = TestClient(app)
     token = create_access_token({"sub": str(sample_user.id)})
     headers = {"Authorization": f"Bearer {token}"}
-    fake_audio = io.BytesIO(b"fake-audio-bytes-for-test")
+    fake_audio = io.BytesIO(b"\x1a\x45\xdf\xa3fake-webm-audio-bytes-for-test")
 
     with patch(
         "rezekify.agent.orchestrator.AgentOrchestrator.handle_voice_async",
@@ -317,4 +324,114 @@ def test_ai_chat_traces_and_thought_persistence(sample_user, db_session):
     assert asst_msg["role"] == "assistant"
     assert asst_msg["metadata"]["traces"] == sample_traces
     assert asst_msg["metadata"]["thought"] == "Menyusun jawaban akhir"
+
+
+def test_chat_messages_latest_50_chronological_and_before_id_cursor_pagination(sample_user, db_session):
+    from datetime import datetime, timedelta, timezone
+
+    client = TestClient(app)
+    token = create_access_token({"sub": str(sample_user.id)})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    base = datetime(2026, 12, 1, 8, 0, tzinfo=timezone.utc)
+    msgs = []
+    for i in range(60):
+        m = ChatMessage(
+            user_id=sample_user.id,
+            role="user" if i % 2 == 0 else "assistant",
+            content=f"Pesan {i:02d}",
+            created_at=base + timedelta(minutes=i),
+        )
+        db_session.add(m)
+        msgs.append(m)
+
+    other_user = User(
+        email="cursor-other@rezekify.local",
+        password_hash="pw",
+        full_name="Other",
+    )
+    db_session.add(other_user)
+    db_session.flush()
+    other_msg = ChatMessage(
+        user_id=other_user.id,
+        role="user",
+        content="Milik user lain",
+        created_at=base,
+    )
+    db_session.add(other_msg)
+    db_session.commit()
+
+    # Latest 50 in chronological order (10..59)
+    res_latest = client.get("/api/v1/dashboard/ai-chat/messages?limit=50&offset=0", headers=headers)
+    assert res_latest.status_code == 200
+    latest_items = res_latest.json()
+    assert len(latest_items) == 50
+    assert [m["content"] for m in latest_items] == [f"Pesan {i:02d}" for i in range(10, 60)]
+
+    # Cursor before_id = oldest item in latest page (Pesan 10) -> returns oldest 10 (00..09) chronologically
+    anchor_id = latest_items[0]["id"]
+    res_older = client.get(
+        f"/api/v1/dashboard/ai-chat/messages?limit=50&offset=0&before_id={anchor_id}",
+        headers=headers,
+    )
+    assert res_older.status_code == 200
+    older_items = res_older.json()
+    assert len(older_items) == 10
+    assert [m["content"] for m in older_items] == [f"Pesan {i:02d}" for i in range(0, 10)]
+
+    # Unknown or other-user before_id returns 404
+    res_missing = client.get(
+        f"/api/v1/dashboard/ai-chat/messages?before_id={uuid4()}",
+        headers=headers,
+    )
+    assert res_missing.status_code == 404
+
+    res_foreign = client.get(
+        f"/api/v1/dashboard/ai-chat/messages?before_id={other_msg.id}",
+        headers=headers,
+    )
+    assert res_foreign.status_code == 404
+
+
+def test_ai_chat_passes_exclude_message_id_to_orchestrator(sample_user, db_session):
+    client = TestClient(app)
+    token = create_access_token({"sub": str(sample_user.id)})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    with patch(
+        "rezekify.agent.orchestrator.AgentOrchestrator.handle_message_async",
+        new_callable=AsyncMock,
+        return_value={"reply": "Siap!", "transaction_id": None, "transaction": None, "telemetry": None},
+    ) as mock_handle:
+        res = client.post("/api/v1/dashboard/ai-chat", json={"message": "halo baru"}, headers=headers)
+        assert res.status_code == 200
+
+    user_msg = (
+        db_session.query(ChatMessage)
+        .filter(ChatMessage.user_id == sample_user.id, ChatMessage.role == "user")
+        .first()
+    )
+    assert user_msg is not None
+    assert mock_handle.call_args.kwargs.get("exclude_message_id") == user_msg.id
+
+
+def test_rapid_ai_chat_posts_preserve_user_before_assistant_ordering(sample_user, db_session):
+    client = TestClient(app)
+    token = create_access_token({"sub": str(sample_user.id)})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    with patch(
+        "rezekify.agent.orchestrator.AgentOrchestrator.handle_message_async",
+        new_callable=AsyncMock,
+        return_value={"reply": "Oke", "transaction_id": None, "transaction": None, "telemetry": None},
+    ):
+        for i in range(6):
+            res = client.post("/api/v1/dashboard/ai-chat", json={"message": f"msg-{i}"}, headers=headers)
+            assert res.status_code == 200
+
+    items = client.get("/api/v1/dashboard/ai-chat/messages?limit=50&offset=0", headers=headers).json()
+    assert len(items) == 12
+    assert [m["role"] for m in items] == ["user", "assistant"] * 6
+
+
 

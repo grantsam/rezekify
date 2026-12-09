@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AIChatView } from '../components/AIChatView';
 import { ToastProvider } from '../context/ToastContext';
@@ -554,5 +554,107 @@ describe('AIChatView Component', () => {
     expect(tracePanel).not.toHaveClass('animate-in');
     expect(tracePanel).not.toHaveClass('fade-in');
     expect(container.querySelector('.animate-in')).toBeNull();
+  });
+
+  it('shows Muat pesan lebih lama when >=50 messages load, prepends older page with beforeId, and handles errors', async () => {
+    const initial50 = Array.from({ length: 50 }, (_, idx) => ({
+      id: `msg-${idx + 10}`,
+      role: (idx % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
+      content: `Pesan ${idx + 10}`,
+      created_at: new Date(2026, 11, 1, 10, idx).toISOString(),
+    }));
+    const older10 = Array.from({ length: 10 }, (_, idx) => ({
+      id: `msg-${idx}`,
+      role: (idx % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
+      content: `Pesan ${idx}`,
+      created_at: new Date(2026, 11, 1, 9, idx).toISOString(),
+    }));
+    // Include one overlapping id ('msg-10') to confirm deduplication on prepend
+    const olderWithOverlap = [...older10, initial50[0]];
+
+    const scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+    vi.mocked(apiClient.getChatMessages)
+      .mockResolvedValueOnce(initial50)
+      .mockRejectedValueOnce(new Error('Network timeout'))
+      .mockResolvedValueOnce(olderWithOverlap);
+
+    render(<AIChatView onNavigateToLedger={vi.fn()} onDataMutated={vi.fn()} />);
+
+    const loadOlderBtn = await screen.findByRole('button', { name: /muat pesan lebih lama/i });
+    expect(apiClient.getChatMessages).toHaveBeenCalledWith(50, 0);
+    expect(screen.getByText('Pesan 59')).toBeInTheDocument();
+
+    // First click fails gracefully with alert and preserves messages
+    fireEvent.click(loadOlderBtn);
+    await waitFor(() => {
+      expect(apiClient.getChatMessages).toHaveBeenNthCalledWith(2, 50, 0, 'msg-10');
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+    });
+    expect(screen.getByText('Pesan 59')).toBeInTheDocument();
+
+    scrollIntoViewMock.mockClear();
+
+    // Retry succeeds: prepends older 10 without duplicates and without jumping scroll to bottom
+    fireEvent.click(screen.getByRole('button', { name: /muat pesan lebih lama/i }));
+    await waitFor(() => {
+      expect(apiClient.getChatMessages).toHaveBeenNthCalledWith(3, 50, 0, 'msg-10');
+      expect(screen.getByText('Pesan 0')).toBeInTheDocument();
+      expect(screen.getByText('Pesan 59')).toBeInTheDocument();
+    });
+    expect(screen.getAllByText('Pesan 10')).toHaveLength(1);
+    expect(scrollIntoViewMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /muat pesan lebih lama/i })).not.toBeInTheDocument();
+  });
+
+  it('ignores stale load-older response if chat history was cleared while in-flight', async () => {
+    const initial50 = Array.from({ length: 50 }, (_, idx) => ({
+      id: `msg-${idx + 50}`,
+      role: (idx % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
+      content: `Pesan ${idx + 50}`,
+      created_at: new Date(2026, 11, 1, 10, idx).toISOString(),
+    }));
+    const older50 = Array.from({ length: 50 }, (_, idx) => ({
+      id: `msg-${idx}`,
+      role: 'user' as const,
+      content: `Pesan Lama ${idx}`,
+      created_at: new Date(2026, 11, 1, 9, idx).toISOString(),
+    }));
+
+    let resolveOlder!: (val: any) => void;
+    vi.mocked(apiClient.getChatMessages)
+      .mockResolvedValueOnce(initial50)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveOlder = resolve;
+          })
+      );
+    vi.mocked(apiClient.clearChatMessages).mockResolvedValueOnce({ status: 'cleared' });
+
+    render(<AIChatView onNavigateToLedger={vi.fn()} onDataMutated={vi.fn()} />);
+
+    const loadOlderBtn = await screen.findByRole('button', { name: /muat pesan lebih lama/i });
+    fireEvent.click(loadOlderBtn);
+
+    // Clear history while load-older request is still pending
+    fireEvent.click(screen.getByRole('button', { name: /bersihkan riwayat/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hapus Riwayat' }));
+
+    await waitFor(() => {
+      expect(apiClient.clearChatMessages).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Pesan 99')).not.toBeInTheDocument();
+    });
+
+    // Resolve stale load-older response and flush microtasks: must NOT repopulate cleared chat or re-enable load-older
+    await act(async () => {
+      resolveOlder(older50);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText('Pesan Lama 0')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /muat pesan lebih lama/i })).not.toBeInTheDocument();
   });
 });

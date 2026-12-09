@@ -7,6 +7,7 @@ import httpx
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from rezekify.agent.key_pool import RotaryKeyPool
 from rezekify.agent.orchestrator import AgentOrchestrator
@@ -377,7 +378,9 @@ def test_dashboard_ai_receipt_async_endpoint(sample_user, db_session):
         client = TestClient(app)
         token = create_access_token({"sub": str(sample_user.id)})
         headers = {"Authorization": f"Bearer {token}"}
-        fake_jpeg = io.BytesIO(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00`\x00`\x00\x00\xff\xdb")
+        buf = io.BytesIO()
+        Image.new("RGB", (1, 1), (255, 255, 255)).save(buf, format="JPEG")
+        fake_jpeg = io.BytesIO(buf.getvalue())
 
         with patch(
             "rezekify.agent.orchestrator.AgentOrchestrator.handle_message_async",
@@ -409,7 +412,7 @@ def test_dashboard_ai_voice_async_endpoint(sample_user, db_session):
         client = TestClient(app)
         token = create_access_token({"sub": str(sample_user.id)})
         headers = {"Authorization": f"Bearer {token}"}
-        fake_audio = io.BytesIO(b"RIFF....WAVEfmt ....data....")
+        fake_audio = io.BytesIO(b"\x1a\x45\xdf\xa3webm-async-audio-bytes")
 
         with patch(
             "rezekify.agent.orchestrator.AgentOrchestrator.handle_voice_async",

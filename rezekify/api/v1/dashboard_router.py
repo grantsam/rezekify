@@ -1,12 +1,13 @@
 """Dashboard and Analytics Router."""
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 import json
-from typing import Annotated, List, Literal, Optional, Union
+from typing import Annotated, Any, List, Literal, Optional, Union
 from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field, PlainSerializer
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session, selectinload
 
 from rezekify.agent.key_pool import RotaryKeyPool
@@ -20,6 +21,16 @@ from rezekify.schemas.chat import (
     TelemetrySnapshot,
     TransactionSummary,
 )
+from rezekify.services.media_security import (
+    ALLOWED_RECEIPT_MIMES as ALLOWED_RECEIPT_MIMES,
+    ALLOWED_VOICE_MIMES as ALLOWED_VOICE_MIMES,
+    MAX_WEB_RECEIPT_BYTES,
+    MAX_WEB_VOICE_BYTES,
+    read_upload_bounded,
+    sanitize_filename,
+    validate_and_sanitize_image,
+    validate_audio_payload,
+)
 from rezekify.services.runway import RunwayService
 
 dashboard_router = APIRouter()
@@ -29,23 +40,8 @@ analytics_router = APIRouter()
 ai_chat_limiter = RateLimiter(max_requests=15, window_seconds=60)
 ai_receipt_limiter = RateLimiter(max_requests=5, window_seconds=60)
 
-ALLOWED_RECEIPT_MIMES = {"image/jpeg", "image/png", "image/webp"}
-MAX_RECEIPT_BYTES = 10 * 1024 * 1024  # 10MB
-
-ALLOWED_VOICE_MIMES = {
-    "audio/webm",
-    "audio/ogg",
-    "audio/wav",
-    "audio/x-wav",
-    "audio/wave",
-    "audio/mp4",
-    "audio/m4a",
-    "audio/x-m4a",
-    "audio/mpeg",
-    "audio/mp3",
-    "video/webm",
-}
-MAX_VOICE_BYTES = 10 * 1024 * 1024  # 10MB
+MAX_RECEIPT_BYTES = MAX_WEB_RECEIPT_BYTES
+MAX_VOICE_BYTES = MAX_WEB_VOICE_BYTES
 
 
 class UpcomingBillResponse(BaseModel):
@@ -257,6 +253,7 @@ def _resolve_tx_summary(msg: ChatMessage, db: Session) -> Optional[TransactionSu
 def get_chat_messages(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
+    before_id: Optional[UUID] = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> List[ChatMessageResponse]:
@@ -265,11 +262,33 @@ def get_chat_messages(
         db.query(ChatMessage)
         .options(selectinload(ChatMessage.transaction).selectinload(Transaction.ledger_entries))
         .filter(ChatMessage.user_id == current_user.id)
-        .order_by(ChatMessage.created_at.asc())
-        .offset(offset)
-        .limit(limit)
     )
-    messages = query.all()
+    if before_id is not None:
+        anchor = (
+            db.query(ChatMessage)
+            .filter(ChatMessage.id == before_id, ChatMessage.user_id == current_user.id)
+            .first()
+        )
+        if anchor is None:
+            raise HTTPException(status_code=404, detail="Pesan acuan tidak ditemukan.")
+        query = query.filter(
+            or_(
+                ChatMessage.created_at < anchor.created_at,
+                and_(
+                    ChatMessage.created_at == anchor.created_at,
+                    ChatMessage.id < anchor.id,
+                ),
+            )
+        )
+
+    messages = list(
+        reversed(
+            query.order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+            .offset(offset)
+            .limit(limit)
+            .all()
+        )
+    )
     results = []
     for msg in messages:
         tx_summary = _resolve_tx_summary(msg, db)
@@ -304,6 +323,74 @@ def clear_chat_messages(
     return {"status": "cleared"}
 
 
+def _next_chat_timestamp(db: Session, user_id: UUID) -> datetime:
+    """Returns a strictly monotonic UTC timestamp for a user's chat messages."""
+    now = datetime.now(timezone.utc)
+    latest_ts = (
+        db.query(ChatMessage.created_at)
+        .filter(ChatMessage.user_id == user_id)
+        .order_by(ChatMessage.created_at.desc())
+        .limit(1)
+        .scalar()
+    )
+    if isinstance(latest_ts, datetime):
+        if latest_ts.tzinfo is None:
+            latest_ts = latest_ts.replace(tzinfo=timezone.utc)
+        if now <= latest_ts:
+            return latest_ts + timedelta(microseconds=1)
+    return now
+
+
+def _persist_assistant_chat_message(
+    db: Session,
+    user_id: UUID,
+    res: Any,
+    reply: str,
+) -> tuple[ChatMessage, Optional[TransactionSummary], Optional[TelemetrySnapshot]]:
+    """Persists assistant ChatMessage with monotonic timestamp and enriched summaries."""
+    tx_id = res.get("transaction_id") if isinstance(res, dict) else None
+    tx_dict = res.get("transaction") if isinstance(res, dict) else None
+    telemetry_dict = res.get("telemetry") if isinstance(res, dict) else None
+
+    if telemetry_dict is None:
+        try:
+            runway = RunwayService(db).calculate_runway(user_id)
+            telemetry_dict = {
+                "operational_free_cash": runway.operational_free_cash,
+                "daily_safe_runway": runway.daily_safe_runway,
+                "days_remaining": runway.days_remaining,
+                "health_status": runway.health_status,
+            }
+        except Exception:
+            telemetry_dict = None
+
+    meta_to_store: dict[str, Any] = {}
+    if tx_dict:
+        meta_to_store["transaction"] = json.loads(json.dumps(tx_dict, default=str))
+    if telemetry_dict:
+        meta_to_store["telemetry"] = json.loads(json.dumps(telemetry_dict, default=str))
+    if isinstance(res, dict) and res.get("traces"):
+        meta_to_store["traces"] = json.loads(json.dumps(res.get("traces"), default=str))
+    if isinstance(res, dict) and res.get("thought"):
+        meta_to_store["thought"] = res.get("thought")
+
+    assistant_msg = ChatMessage(
+        user_id=user_id,
+        role="assistant",
+        content=reply,
+        transaction_id=tx_id,
+        metadata_json=json.dumps(meta_to_store) if meta_to_store else None,
+        created_at=_next_chat_timestamp(db, user_id),
+    )
+    db.add(assistant_msg)
+    db.commit()
+    db.refresh(assistant_msg)
+
+    tx_summary = TransactionSummary(**tx_dict) if tx_dict else None
+    telemetry_snap = TelemetrySnapshot(**telemetry_dict) if telemetry_dict else None
+    return assistant_msg, tx_summary, telemetry_snap
+
+
 @dashboard_router.post("/ai-chat", response_model=EnrichedChatResponse, dependencies=[Depends(ai_chat_limiter)])
 async def ai_chat_omni_input(
     req: ChatRequest,
@@ -316,54 +403,23 @@ async def ai_chat_omni_input(
         user_id=current_user.id,
         role="user",
         content=req.message,
+        created_at=_next_chat_timestamp(db, current_user.id),
     )
     db.add(user_msg)
     db.commit()
 
     orchestrator = AgentOrchestrator(db=db, key_pool=key_pool)
-    res = await orchestrator.handle_message_async(user_id=current_user.id, text=req.message)
+    res = await orchestrator.handle_message_async(
+        user_id=current_user.id,
+        text=req.message,
+        exclude_message_id=user_msg.id,
+    )
 
     raw_reply = res["reply"] if isinstance(res, dict) else str(res)
     reply = strip_markdown_for_plain_text(raw_reply)
-    tx_id = res.get("transaction_id") if isinstance(res, dict) else None
-    tx_dict = res.get("transaction") if isinstance(res, dict) else None
-    telemetry_dict = res.get("telemetry") if isinstance(res, dict) else None
-
-    if telemetry_dict is None:
-        try:
-            runway = RunwayService(db).calculate_runway(current_user.id)
-            telemetry_dict = {
-                "operational_free_cash": runway.operational_free_cash,
-                "daily_safe_runway": runway.daily_safe_runway,
-                "days_remaining": runway.days_remaining,
-                "health_status": runway.health_status,
-            }
-        except Exception:
-            telemetry_dict = None
-
-    meta_to_store = {}
-    if tx_dict:
-        meta_to_store["transaction"] = json.loads(json.dumps(tx_dict, default=str))
-    if telemetry_dict:
-        meta_to_store["telemetry"] = json.loads(json.dumps(telemetry_dict, default=str))
-    if isinstance(res, dict) and res.get("traces"):
-        meta_to_store["traces"] = json.loads(json.dumps(res.get("traces"), default=str))
-    if isinstance(res, dict) and res.get("thought"):
-        meta_to_store["thought"] = res.get("thought")
-
-    assistant_msg = ChatMessage(
-        user_id=current_user.id,
-        role="assistant",
-        content=reply,
-        transaction_id=tx_id,
-        metadata_json=json.dumps(meta_to_store) if meta_to_store else None,
+    assistant_msg, tx_summary, telemetry_snap = _persist_assistant_chat_message(
+        db=db, user_id=current_user.id, res=res, reply=reply
     )
-    db.add(assistant_msg)
-    db.commit()
-    db.refresh(assistant_msg)
-
-    tx_summary = TransactionSummary(**tx_dict) if tx_dict else None
-    telemetry_snap = TelemetrySnapshot(**telemetry_dict) if telemetry_dict else None
 
     return EnrichedChatResponse(
         reply=reply,
@@ -384,30 +440,29 @@ async def ai_receipt_upload(
     key_pool: RotaryKeyPool = Depends(get_gemini_key_pool),
 ) -> EnrichedChatResponse:
     """Processes multimodal receipt image uploads via Gemini Vision OCR and persists conversation history."""
-    if file.content_type not in ALLOWED_RECEIPT_MIMES:
-        raise HTTPException(
-            status_code=400,
-            detail="Format file tidak didukung. Harap unggah file gambar (JPEG, PNG, WebP).",
+    content = await read_upload_bounded(
+        file,
+        MAX_WEB_RECEIPT_BYTES,
+        empty_detail="File gambar kosong.",
+        oversized_detail="Ukuran file melebihi batas maksimal 10MB.",
+    )
+    try:
+        clean_bytes, normalized_mime = validate_and_sanitize_image(
+            content,
+            file.content_type,
+            require_declared_mime=True,
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    content = await file.read()
-    if len(content) == 0:
-        raise HTTPException(status_code=400, detail="File gambar kosong.")
-    if len(content) > MAX_RECEIPT_BYTES:
-        raise HTTPException(status_code=400, detail="Ukuran file melebihi batas maksimal 10MB.")
-
-    is_jpeg = content.startswith(b"\xff\xd8\xff")
-    is_png = content.startswith(b"\x89PNG\r\n\x1a\n")
-    is_webp = content.startswith(b"RIFF") and b"WEBP" in content[:16]
-    if not (is_jpeg or is_png or is_webp):
-        raise HTTPException(status_code=400, detail="Format file tidak didukung atau header file tidak valid.")
-
+    safe_filename = sanitize_filename(file.filename, default="struk")
     prompt_text = (message or "").strip() or "Foto struk kasir"
     user_msg = ChatMessage(
         user_id=current_user.id,
         role="user",
         content=prompt_text,
-        metadata_json=json.dumps({"type": "receipt", "filename": file.filename}),
+        metadata_json=json.dumps({"type": "receipt", "filename": safe_filename}),
+        created_at=_next_chat_timestamp(db, current_user.id),
     )
     db.add(user_msg)
     db.commit()
@@ -416,50 +471,14 @@ async def ai_receipt_upload(
     res = await orchestrator.handle_message_async(
         user_id=current_user.id,
         text=prompt_text,
-        image_bytes=content,
-        mime_type=file.content_type,
+        image_bytes=clean_bytes,
+        mime_type=normalized_mime,
     )
     raw_reply = res["reply"] if isinstance(res, dict) else str(res)
     reply = strip_markdown_for_plain_text(raw_reply)
-    tx_id = res.get("transaction_id") if isinstance(res, dict) else None
-    tx_dict = res.get("transaction") if isinstance(res, dict) else None
-    telemetry_dict = res.get("telemetry") if isinstance(res, dict) else None
-
-    if telemetry_dict is None:
-        try:
-            runway = RunwayService(db).calculate_runway(current_user.id)
-            telemetry_dict = {
-                "operational_free_cash": runway.operational_free_cash,
-                "daily_safe_runway": runway.daily_safe_runway,
-                "days_remaining": runway.days_remaining,
-                "health_status": runway.health_status,
-            }
-        except Exception:
-            telemetry_dict = None
-
-    meta_to_store = {}
-    if tx_dict:
-        meta_to_store["transaction"] = json.loads(json.dumps(tx_dict, default=str))
-    if telemetry_dict:
-        meta_to_store["telemetry"] = json.loads(json.dumps(telemetry_dict, default=str))
-    if isinstance(res, dict) and res.get("traces"):
-        meta_to_store["traces"] = json.loads(json.dumps(res.get("traces"), default=str))
-    if isinstance(res, dict) and res.get("thought"):
-        meta_to_store["thought"] = res.get("thought")
-
-    assistant_msg = ChatMessage(
-        user_id=current_user.id,
-        role="assistant",
-        content=reply,
-        transaction_id=tx_id,
-        metadata_json=json.dumps(meta_to_store) if meta_to_store else None,
+    assistant_msg, tx_summary, telemetry_snap = _persist_assistant_chat_message(
+        db=db, user_id=current_user.id, res=res, reply=reply
     )
-    db.add(assistant_msg)
-    db.commit()
-    db.refresh(assistant_msg)
-
-    tx_summary = TransactionSummary(**tx_dict) if tx_dict else None
-    telemetry_snap = TelemetrySnapshot(**telemetry_dict) if telemetry_dict else None
 
     return EnrichedChatResponse(
         reply=reply,
@@ -479,32 +498,33 @@ async def ai_voice_endpoint(
     db: Session = Depends(get_db),
     key_pool: RotaryKeyPool = Depends(get_gemini_key_pool),
 ) -> EnrichedChatResponse:
-    if file.content_type and file.content_type.lower() not in ALLOWED_VOICE_MIMES:
-        raise HTTPException(
-            status_code=400,
-            detail="Format file audio tidak didukung. Harap gunakan WebM, OGG, WAV, MP4, atau MP3.",
+    """Processes voice note uploads via multimodal audio agent and persists conversation history."""
+    content = await read_upload_bounded(
+        file,
+        MAX_WEB_VOICE_BYTES,
+        empty_detail="File audio kosong.",
+        oversized_detail="Ukuran file audio melebihi batas maksimal 10MB.",
+    )
+    try:
+        normalized_mime = validate_audio_payload(
+            content,
+            file.content_type,
+            require_declared_mime=True,
         )
-
-    content = await file.read()
-    if len(content) == 0:
-        raise HTTPException(status_code=400, detail="File audio kosong.")
-    if len(content) > MAX_VOICE_BYTES:
-        raise HTTPException(status_code=400, detail="Ukuran file audio melebihi batas maksimal 10MB.")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     orchestrator = AgentOrchestrator(db=db, key_pool=key_pool)
     result = await orchestrator.handle_voice_async(
         user_id=current_user.id,
         audio_bytes=content,
         caption=(message or "").strip() or None,
-        mime_type=file.content_type or "audio/webm",
+        mime_type=normalized_mime,
     )
 
     raw_reply = result.get("reply", "") if isinstance(result, dict) else str(result)
     reply = strip_markdown_for_plain_text(raw_reply)
     transcription = result.get("transcription", "") if isinstance(result, dict) else ""
-    tx_id = result.get("transaction_id") if isinstance(result, dict) else None
-    tx_dict = result.get("transaction") if isinstance(result, dict) else None
-    telemetry_dict = result.get("telemetry") if isinstance(result, dict) else None
 
     user_content = (message or "").strip() or transcription or "Pesan Suara"
     user_msg = ChatMessage(
@@ -512,45 +532,14 @@ async def ai_voice_endpoint(
         role="user",
         content=user_content,
         metadata_json=json.dumps({"type": "voice", "transcription": transcription}),
+        created_at=_next_chat_timestamp(db, current_user.id),
     )
     db.add(user_msg)
     db.commit()
 
-    if telemetry_dict is None:
-        try:
-            runway = RunwayService(db).calculate_runway(current_user.id)
-            telemetry_dict = {
-                "operational_free_cash": runway.operational_free_cash,
-                "daily_safe_runway": runway.daily_safe_runway,
-                "days_remaining": runway.days_remaining,
-                "health_status": runway.health_status,
-            }
-        except Exception:
-            telemetry_dict = None
-
-    meta_to_store = {}
-    if tx_dict:
-        meta_to_store["transaction"] = json.loads(json.dumps(tx_dict, default=str))
-    if telemetry_dict:
-        meta_to_store["telemetry"] = json.loads(json.dumps(telemetry_dict, default=str))
-    if isinstance(result, dict) and result.get("traces"):
-        meta_to_store["traces"] = json.loads(json.dumps(result.get("traces"), default=str))
-    if isinstance(result, dict) and result.get("thought"):
-        meta_to_store["thought"] = result.get("thought")
-
-    assistant_msg = ChatMessage(
-        user_id=current_user.id,
-        role="assistant",
-        content=reply,
-        transaction_id=tx_id,
-        metadata_json=json.dumps(meta_to_store) if meta_to_store else None,
+    assistant_msg, tx_summary, telemetry_snap = _persist_assistant_chat_message(
+        db=db, user_id=current_user.id, res=result, reply=reply
     )
-    db.add(assistant_msg)
-    db.commit()
-    db.refresh(assistant_msg)
-
-    tx_summary = TransactionSummary(**tx_dict) if tx_dict else None
-    telemetry_snap = TelemetrySnapshot(**telemetry_dict) if telemetry_dict else None
 
     return EnrichedChatResponse(
         reply=reply,

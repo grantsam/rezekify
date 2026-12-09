@@ -15,7 +15,13 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { compressImage } from '../utils/imageCompression';
+import {
+  MAX_UPLOAD_BYTES,
+  MEDIA_ERROR_MESSAGES,
+  formatRecordingDuration,
+  resolveSupportedAudioMimeType,
+  validateAndCompressReceiptFile,
+} from '../utils/mediaValidation';
 import { TAUT_EASE } from '../utils/motion';
 
 const TOAST_VARIANTS = {
@@ -35,8 +41,6 @@ export interface QuickCaptureBarProps {
   onOpenChat?: (prompt?: string) => void;
 }
 
-const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-
 export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
   onSubmit,
   onVoiceSubmit,
@@ -52,6 +56,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
   const [isRecording, setIsRecording] = useState<boolean>(false);
   const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
   const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
+  const [inputError, setInputError] = useState<string | null>(null);
   const shouldReduceMotion = useReducedMotion();
 
   const textInputRef = useRef<HTMLInputElement>(null);
@@ -88,25 +93,16 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
     };
   }, []);
 
-  const formatDuration = (totalSeconds: number): string => {
-    const mins = Math.floor(totalSeconds / 60);
-    const secs = totalSeconds % 60;
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-  };
-
-  const handleFileChange = async (selectedFile: File | null) => {
-    if (!selectedFile) return;
-    if (!ALLOWED_MIME_TYPES.includes(selectedFile.type)) {
-      return;
-    }
-    setFile(selectedFile);
-    try {
-      const compressed = await compressImage(selectedFile);
-      setFile((current) => (current === selectedFile ? compressed : current));
-    } catch {
-      // keep selectedFile
-    }
-  };
+  const handleFileChange = (selectedFile: File | null) =>
+    validateAndCompressReceiptFile(selectedFile, {
+      setError: setInputError,
+      setFile,
+      clearInput: () => {
+        if (fileInputRef.current) {
+          fileInputRef.current.value = '';
+        }
+      },
+    });
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -153,22 +149,16 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
   };
 
   const handleStartRecording = async () => {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setInputError(MEDIA_ERROR_MESSAGES.MIC_UNAVAILABLE);
+      return;
+    }
+    setInputError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
 
-      let mimeType = 'audio/webm';
-      if (typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function') {
-        if (MediaRecorder.isTypeSupported('audio/webm')) {
-          mimeType = 'audio/webm';
-        } else if (MediaRecorder.isTypeSupported('audio/ogg')) {
-          mimeType = 'audio/ogg';
-        } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
-          mimeType = 'audio/mp4';
-        }
-      }
-
+      const mimeType = resolveSupportedAudioMimeType();
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       mediaRecorderRef.current = recorder;
       audioChunksRef.current = [];
@@ -183,6 +173,11 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
         const audioBlob = new Blob(audioChunksRef.current, {
           type: recorder.mimeType || 'audio/webm',
         });
+        if (audioBlob.size > MAX_UPLOAD_BYTES) {
+          setInputError(MEDIA_ERROR_MESSAGES.FILE_TOO_LARGE);
+          cleanupRecordingState();
+          return;
+        }
         if (audioBlob.size > 0) {
           onVoiceSubmit(audioBlob, text.trim() || undefined);
         }
@@ -203,6 +198,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
         });
       }, 1000);
     } catch {
+      setInputError(MEDIA_ERROR_MESSAGES.MIC_UNAVAILABLE);
       cleanupRecordingState();
     }
   };
@@ -244,6 +240,27 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
+      {/* Inline validation error banner */}
+      {inputError && (
+        <div
+          role="alert"
+          className="mb-2 px-3 py-2 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
+            <span>{inputError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setInputError(null)}
+            aria-label="Tutup pesan kesalahan"
+            className="text-rose-600 dark:text-rose-300 hover:text-rose-800 dark:hover:text-white p-0.5 rounded shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Command Strip */}
       <div
         className={`h-12 rounded-2xl bg-white/80 dark:bg-[#141417] backdrop-blur-xl border px-3 flex items-center gap-2.5 transition-all shadow-lg shadow-black/5 ${
@@ -263,7 +280,8 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
             <div className="flex items-center gap-3">
               <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse shrink-0" />
               <span className="text-xs font-mono font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">
-                {formatDuration(recordingSeconds)}
+                <span>{formatRecordingDuration(recordingSeconds)}</span>
+                <span className="text-rose-500/70 dark:text-rose-400/70 font-semibold">{' / 01:00'}</span>
               </span>
               {/* Equalizer bars */}
               <div className="flex items-center gap-1 h-4 px-1" aria-hidden="true">

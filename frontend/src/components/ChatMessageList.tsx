@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sparkles, ArrowRight, Copy, Check, ChevronDown, ChevronUp } from 'lucide-react';
+import { Sparkles, ArrowRight, Copy, Check, ChevronDown, ChevronUp, Loader2, AlertCircle } from 'lucide-react';
 import { ChatMessageItem } from '../types/api';
 import { useToast } from '../context/ToastContext';
 import { ChatTransactionCard } from './ChatTransactionCard';
@@ -9,6 +9,10 @@ export interface ChatMessageListProps {
   isAiLoading?: boolean;
   loadingLabel?: string;
   isHistoryLoading?: boolean;
+  hasOlderMessages?: boolean;
+  isLoadingOlder?: boolean;
+  loadOlderError?: string | null;
+  onLoadOlder?: () => void;
   onCancelTransaction: (transactionId: string) => Promise<void> | void;
   onViewLedger?: () => void;
   onSelectPrompt?: (prompt: string) => void;
@@ -37,6 +41,10 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   isAiLoading = false,
   loadingLabel = 'Sedang menganalisis...',
   isHistoryLoading = false,
+  hasOlderMessages = false,
+  isLoadingOlder = false,
+  loadOlderError = null,
+  onLoadOlder,
   onCancelTransaction,
   onViewLedger,
   onSelectPrompt,
@@ -135,6 +143,34 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
 
   return (
     <div role="log" aria-live="polite" className="space-y-4">
+      {hasOlderMessages && onLoadOlder && (
+        <div className="flex flex-col items-center gap-2 pb-1">
+          <button
+            type="button"
+            onClick={onLoadOlder}
+            disabled={isLoadingOlder}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-zinc-300 bg-slate-100/90 hover:bg-slate-200/80 dark:bg-zinc-900/80 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800 min-h-[38px] disabled:opacity-50 transition-colors shadow-xs"
+          >
+            {isLoadingOlder ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Memuat pesan lebih lama...</span>
+              </>
+            ) : (
+              <span>Muat pesan lebih lama</span>
+            )}
+          </button>
+          {loadOlderError && (
+            <div
+              role="alert"
+              className="w-full max-w-md px-3 py-2 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-center gap-2"
+            >
+              <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-500" />
+              <span>{loadOlderError}</span>
+            </div>
+          )}
+        </div>
+      )}
       {messages.map((msg) => {
         const isUser = msg.role === 'user';
         const formattedTime = formatTime(msg.created_at);

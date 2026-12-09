@@ -243,4 +243,41 @@ describe('ChatMessageList Component', () => {
     expect(accordionBtn).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText(/Menganalisis jatah runway aman pengguna/i)).not.toBeInTheDocument();
   });
+
+  it('renders load-older button, loading state, and error alert when hasOlderMessages is true', () => {
+    const onLoadOlder = vi.fn();
+    const messages: ChatMessageItem[] = [
+      { id: '1', role: 'user', content: 'Pesan lama', created_at: '2026-10-14T10:00:00Z' },
+    ];
+
+    const { rerender } = render(
+      <ChatMessageList
+        messages={messages}
+        hasOlderMessages={true}
+        isLoadingOlder={false}
+        loadOlderError={null}
+        onLoadOlder={onLoadOlder}
+        onCancelTransaction={vi.fn()}
+      />
+    );
+
+    const loadOlderBtn = screen.getByRole('button', { name: /muat pesan lebih lama/i });
+    expect(loadOlderBtn).toBeEnabled();
+    fireEvent.click(loadOlderBtn);
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ChatMessageList
+        messages={messages}
+        hasOlderMessages={true}
+        isLoadingOlder={true}
+        loadOlderError="Gagal memuat pesan sebelumnya."
+        onLoadOlder={onLoadOlder}
+        onCancelTransaction={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('button', { name: /memuat pesan lebih lama/i })).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Gagal memuat pesan sebelumnya.');
+  });
 });

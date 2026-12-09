@@ -6,14 +6,12 @@ from typing import Any, Dict, Optional
 import httpx
 
 from rezekify.agent.providers.base import (
-    AuthError,
     BYOKConfig,
-    CapabilityUnsupported,
-    ProviderError,
     ProviderTimeoutError,
-    RateLimitError,
     extract_json,
+    raise_for_provider_http_error,
 )
+from rezekify.services.media_security import audio_extension_for_mime
 
 # ponytail: transcription model pinned to whisper-1. Upgrade to a configurable STT
 # model field only if users need a non-default transcription model.
@@ -34,33 +32,7 @@ class OpenAICompatibleAdapter:
         }
 
     def _raise_for_http_error(self, resp: httpx.Response) -> None:
-        if resp.status_code == 401:
-            raise AuthError("401 Unauthorized")
-        if resp.status_code == 429:
-            raise RateLimitError("429 Too Many Requests")
-        if resp.status_code in (502, 503, 504):
-            raise ProviderTimeoutError(
-                f"HTTP {resp.status_code} Gateway Timeout / Service Unavailable"
-            )
-        if resp.status_code == 400:
-            err_text = resp.text.lower()
-            if any(
-                phrase in err_text
-                for phrase in (
-                    "vision",
-                    "image",
-                    "multimodal",
-                    "does not support image",
-                    "not support image",
-                    "image_url",
-                )
-            ):
-                raise CapabilityUnsupported(
-                    f"Model '{self.config.model}' tidak mendukung input gambar/vision."
-                )
-            raise ProviderError(status_code=400, message=resp.text)
-        if resp.status_code >= 400:
-            raise ProviderError(status_code=resp.status_code, message=resp.text)
+        raise_for_provider_http_error(resp, self.config.model)
 
     def process_input(
         self,
@@ -109,19 +81,13 @@ class OpenAICompatibleAdapter:
         mime_type: str = "audio/webm",
         text_context: Optional[str] = None,
     ) -> Dict[str, Any]:
-        ext_map = {
-            "audio/webm": ".webm",
-            "audio/wav": ".wav",
-            "audio/mp3": ".mp3",
-            "audio/mpeg": ".mp3",
-            "audio/ogg": ".ogg",
-        }
-        filename = f"voice{ext_map.get(mime_type, '.ogg')}"
+        norm_mime = (mime_type or "").split(";", 1)[0].strip().lower() or "audio/ogg"
+        filename = f"voice{audio_extension_for_mime(norm_mime)}"
         try:
             with httpx.Client(timeout=self.timeout) as client:
                 resp = client.post(
                     f"{self.config.base_url}/audio/transcriptions",
-                    files={"file": (filename, audio_bytes, mime_type)},
+                    files={"file": (filename, audio_bytes, norm_mime)},
                     data={"model": _TRANSCRIBE_MODEL},
                     headers={"Authorization": f"Bearer {self.config.api_key}"},
                 )

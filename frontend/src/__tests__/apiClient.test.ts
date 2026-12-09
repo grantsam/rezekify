@@ -1484,6 +1484,17 @@ describe('apiClient chat endpoints', () => {
         }),
       })
     );
+
+    const resBefore = await getChatMessages(50, 0, 'anchor-msg-10');
+    expect(resBefore).toEqual(mockMessages);
+    expect(global.fetch).toHaveBeenCalledWith(
+      'http://localhost:8000/api/v1/dashboard/ai-chat/messages?limit=50&offset=0&before_id=anchor-msg-10',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Bearer chat-auth-token',
+        }),
+      })
+    );
   });
 
   it('clearChatMessages sends DELETE to /dashboard/ai-chat/messages', async () => {

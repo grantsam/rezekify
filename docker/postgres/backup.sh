@@ -7,8 +7,14 @@ set -euo pipefail
 
 CONTAINER_NAME="${CONTAINER_NAME:-rezekify_db}"
 BACKUP_DIR="${BACKUP_DIR:-./backups}"
+DB_NAME="${POSTGRES_DB:-rezekify}"
+BACKUP_RETENTION_COUNT="${BACKUP_RETENTION_COUNT:-14}"
+if ! [[ "${BACKUP_RETENTION_COUNT}" =~ ^[1-9][0-9]*$ ]]; then
+    echo "[Backup] ERROR: BACKUP_RETENTION_COUNT must be a positive integer (got '${BACKUP_RETENTION_COUNT}')." >&2
+    exit 1
+fi
 TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
-BACKUP_FILE="${BACKUP_DIR}/${POSTGRES_DB:-rezekify}_${TIMESTAMP}.dump"
+BACKUP_FILE="${BACKUP_DIR}/${DB_NAME}_${TIMESTAMP}.dump"
 
 DOCKER_EXEC_ENV=()
 if [[ -n "${POSTGRES_USER:-}" ]]; then
@@ -40,3 +46,18 @@ if ! docker exec -i "${CONTAINER_NAME}" pg_restore --list < "${BACKUP_FILE}" > /
 fi
 
 echo "[Backup] Success: ${BACKUP_FILE} ($(wc -c < "${BACKUP_FILE}") bytes)"
+
+PRUNED_COUNT=0
+DUMP_INDEX=0
+while IFS= read -r old_dump; do
+    [[ -z "${old_dump}" || ! -f "${old_dump}" ]] && continue
+    DUMP_INDEX=$((DUMP_INDEX + 1))
+    if (( DUMP_INDEX > BACKUP_RETENTION_COUNT )); then
+        if [[ -f "${old_dump}" ]]; then
+            rm -f -- "${old_dump}"
+            PRUNED_COUNT=$((PRUNED_COUNT + 1))
+        fi
+    fi
+done < <(ls -1t "${BACKUP_DIR}/${DB_NAME}_"*.dump 2>/dev/null || true)
+
+echo "[Backup] Retention: kept newest <=${BACKUP_RETENTION_COUNT} dumps, pruned ${PRUNED_COUNT} old dump(s)."

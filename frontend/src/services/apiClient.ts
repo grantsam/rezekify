@@ -500,11 +500,15 @@ export async function deactivateAccount(id: string): Promise<{ detail: string }>
 
 export async function getChatMessages(
   limit: number = 50,
-  offset: number = 0
+  offset: number = 0,
+  beforeId?: string
 ): Promise<ChatMessageItem[]> {
   const query = new URLSearchParams();
   query.append('limit', String(limit));
   query.append('offset', String(offset));
+  if (beforeId) {
+    query.append('before_id', beforeId);
+  }
   return apiFetch<ChatMessageItem[]>(`/dashboard/ai-chat/messages?${query.toString()}`);
 }
 

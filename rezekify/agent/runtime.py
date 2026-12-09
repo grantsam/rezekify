@@ -15,13 +15,37 @@ from rezekify.agent.providers import (
     AuthError,
     BYOKConfig,
     CapabilityUnsupported,
+    ContextOverflowError,
     ProviderError,
     ProviderTimeoutError,
     RateLimitError,
     extract_json,
     get_adapter,
+    is_context_overflow_message,
 )
+from rezekify.services.media_security import audio_extension_for_mime
 from rezekify.services.runway import RunwayReport
+
+
+def _is_overflow_exception(exc: Exception) -> bool:
+    """Returns True when an exception indicates LLM context/token limit overflow."""
+    if isinstance(exc, ContextOverflowError):
+        return True
+    err_str = str(exc).lower()
+    return is_context_overflow_message(err_str) or bool(re.search(r"\b413\b", err_str))
+
+
+def _raise_if_rest_http_error(resp: httpx.Response, invalid_key_msg: str) -> None:
+    """Maps REST status codes (401/429/413/400 overflow) before raise_for_status."""
+    if resp.status_code == 401:
+        raise ValueError(invalid_key_msg)
+    if resp.status_code == 429:
+        raise ValueError("429 rate limit")
+    if resp.status_code == 413 or (
+        resp.status_code == 400 and is_context_overflow_message(resp.text)
+    ):
+        raise ContextOverflowError(resp.text or f"HTTP {resp.status_code}")
+    resp.raise_for_status()
 
 
 @dataclass
@@ -359,6 +383,17 @@ class ReActAgent:
         """Extracts and parses JSON object from LLM response text."""
         return extract_json(text)
 
+    def _build_overflow_error(self, detail: str) -> Dict[str, Any]:
+        """Formats a context-overflow response for BYOK or shared system runtime."""
+        if self.is_byok:
+            return {
+                "action": "byok_error",
+                "reason": "context_overflow",
+                "detail": detail,
+                "model": getattr(self.byok, "model", ""),
+            }
+        return {"action": "context_overflow", "detail": detail}
+
     def _byok_process_input(
         self,
         text: str,
@@ -385,11 +420,25 @@ class ReActAgent:
             return {"action": "byok_error", "status_code": 429}
         except CapabilityUnsupported as e:
             return {"action": "byok_error", "reason": "unsupported_capability", "detail": str(e)}
+        except ContextOverflowError as e:
+            return {
+                "action": "byok_error",
+                "reason": "context_overflow",
+                "detail": str(e),
+                "model": getattr(self.byok, "model", ""),
+            }
         except ProviderTimeoutError as e:
             return {"action": "byok_error", "reason": "timeout", "detail": str(e), "model": getattr(self.byok, "model", "")}
         except ProviderError as e:
             return {"action": "byok_error", "status_code": e.status_code, "detail": e.message, "model": getattr(self.byok, "model", "")}
         except Exception as e:
+            if _is_overflow_exception(e):
+                return {
+                    "action": "byok_error",
+                    "reason": "context_overflow",
+                    "detail": str(e),
+                    "model": getattr(self.byok, "model", ""),
+                }
             return {"action": "byok_error", "detail": str(e)}
 
     def _byok_process_audio(
@@ -405,11 +454,25 @@ class ReActAgent:
             return {"action": "byok_error", "status_code": 429}
         except CapabilityUnsupported as e:
             return {"action": "byok_error", "reason": "unsupported_capability", "detail": str(e)}
+        except ContextOverflowError as e:
+            return {
+                "action": "byok_error",
+                "reason": "context_overflow",
+                "detail": str(e),
+                "model": getattr(self.byok, "model", ""),
+            }
         except ProviderTimeoutError as e:
             return {"action": "byok_error", "reason": "timeout", "detail": str(e), "model": getattr(self.byok, "model", "")}
         except ProviderError as e:
             return {"action": "byok_error", "status_code": e.status_code, "detail": e.message, "model": getattr(self.byok, "model", "")}
         except Exception as e:
+            if _is_overflow_exception(e):
+                return {
+                    "action": "byok_error",
+                    "reason": "context_overflow",
+                    "detail": str(e),
+                    "model": getattr(self.byok, "model", ""),
+                }
             return {"action": "byok_error", "detail": str(e)}
 
     def process_input(
@@ -440,6 +503,7 @@ class ReActAgent:
             if user_context is not None
             else SYSTEM_PROMPT
         )
+        overflow_detail: Optional[str] = None
 
         # Try Gemini first using rotary key pool
         if self.gemini_pool and self.gemini_pool.keys:
@@ -471,19 +535,31 @@ class ReActAgent:
                         if self.is_byok:
                             return {"action": "byok_error", "status_code": 429}
                         continue
+                    if _is_overflow_exception(e):
+                        if self.is_byok:
+                            return self._build_overflow_error(str(e))
+                        overflow_detail = str(e)
+                        break
                     # For non-429 errors or if retries fail, attempt Groq fallback if text-only
                     break
 
         # Fallback to Groq if configured
         if self.groq_pool and self.groq_pool.keys:
             if image_bytes:
-                return self._fallback_groq_vision(
+                res = self._fallback_groq_vision(
                     text=text,
                     image_bytes=image_bytes,
                     mime_type=mime_type,
                     system_prompt=system_prompt,
                 )
-            return self._fallback_groq(text, system_prompt=system_prompt)
+            else:
+                res = self._fallback_groq(text, system_prompt=system_prompt)
+            if res.get("action") == "unknown" and "raw" not in res and overflow_detail is not None:
+                return self._build_overflow_error(overflow_detail)
+            return res
+
+        if overflow_detail is not None:
+            return self._build_overflow_error(overflow_detail)
 
         # Final graceful fallback if all attempts fail
         return {"action": "unknown", "text": text}
@@ -537,6 +613,8 @@ class ReActAgent:
                     if self.is_byok:
                         return {"action": "byok_error", "status_code": 429}
                     continue
+                if _is_overflow_exception(e):
+                    return self._build_overflow_error(str(e))
                 break
 
         return {"action": "unknown", "text": text}
@@ -573,11 +651,18 @@ class ReActAgent:
                     if self.is_byok:
                         return {"action": "byok_error", "status_code": 429}
                     continue
+                if _is_overflow_exception(e):
+                    return self._build_overflow_error(str(e))
                 break
 
         return {"action": "unknown", "text": text}
 
-    def transcribe_audio(self, audio_bytes: bytes, filename: str = "voice.ogg") -> str:
+    def transcribe_audio(
+        self,
+        audio_bytes: bytes,
+        filename: str = "voice.ogg",
+        mime_type: str = "audio/ogg",
+    ) -> str:
         """Transcribes audio bytes to text using Groq Whisper with rotary key failover."""
         if not audio_bytes:
             return ""
@@ -586,12 +671,19 @@ class ReActAgent:
         if not self.groq_pool or not self.groq_pool.keys:
             raise ValueError("Groq pool is required for audio transcription.")
 
+        norm_mime = (mime_type or "").split(";", 1)[0].strip().lower() or "audio/ogg"
+        effective_filename = (
+            f"voice{audio_extension_for_mime(norm_mime)}"
+            if filename == "voice.ogg" and norm_mime != "audio/ogg"
+            else filename
+        )
+
         for _ in range(len(self.groq_pool.keys)):
             key = self.groq_pool.get_current_key()
             try:
                 client = self.groq_pool.get_groq_client(api_key=key)
                 transcription = client.audio.transcriptions.create(
-                    file=(filename, audio_bytes, "audio/ogg"),
+                    file=(effective_filename, audio_bytes, norm_mime),
                     model="whisper-large-v3",
                     language="id",
                     temperature=0.0,
@@ -667,7 +759,13 @@ class ReActAgent:
         # 2-Hop Fallback: Groq Whisper STT -> Groq LLM extraction
         if self.groq_pool and self.groq_pool.keys:
             try:
-                transcription = self.transcribe_audio(audio_bytes=audio_bytes)
+                norm_mime = (mime_type or "").split(";", 1)[0].strip().lower() or "audio/ogg"
+                filename = f"voice{audio_extension_for_mime(norm_mime)}"
+                transcription = self.transcribe_audio(
+                    audio_bytes=audio_bytes,
+                    filename=filename,
+                    mime_type=norm_mime,
+                )
                 if transcription:
                     combined_text = transcription
                     if text_context:
@@ -701,11 +799,7 @@ class ReActAgent:
         }
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(url, json=payload, headers={"Content-Type": "application/json"})
-            if resp.status_code == 401:
-                raise ValueError("401 api_key_invalid")
-            if resp.status_code == 429:
-                raise ValueError("429 rate limit")
-            resp.raise_for_status()
+            _raise_if_rest_http_error(resp, "401 api_key_invalid")
             data = resp.json()
             candidate_text = data["candidates"][0]["content"]["parts"][0]["text"]
             return self._clean_json_response(candidate_text)
@@ -738,11 +832,7 @@ class ReActAgent:
                 json={"model": "meta-llama/llama-4-scout-17b-16e-instruct", "messages": messages, "temperature": 0.1},
                 headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             )
-            if resp.status_code == 401:
-                raise ValueError("401 invalid api key")
-            if resp.status_code == 429:
-                raise ValueError("429 rate limit")
-            resp.raise_for_status()
+            _raise_if_rest_http_error(resp, "401 invalid api key")
             content = resp.json()["choices"][0]["message"]["content"]
             return self._clean_json_response(content)
 
@@ -764,19 +854,20 @@ class ReActAgent:
                 json={"model": self.groq_model, "messages": messages, "temperature": 0.1},
                 headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             )
-            if resp.status_code == 401:
-                raise ValueError("401 invalid api key")
-            if resp.status_code == 429:
-                raise ValueError("429 rate limit")
-            resp.raise_for_status()
+            _raise_if_rest_http_error(resp, "401 invalid api key")
             content = resp.json()["choices"][0]["message"]["content"]
             return self._clean_json_response(content)
 
     async def _call_groq_whisper_rest_async(
-        self, api_key: str, audio_bytes: bytes, filename: str = "voice.ogg"
+        self,
+        api_key: str,
+        audio_bytes: bytes,
+        filename: str = "voice.ogg",
+        mime_type: str = "audio/ogg",
     ) -> str:
         url = "https://api.groq.com/openai/v1/audio/transcriptions"
-        files = {"file": (filename, audio_bytes, "audio/ogg")}
+        norm_mime = (mime_type or "").split(";", 1)[0].strip().lower() or "audio/ogg"
+        files = {"file": (filename, audio_bytes, norm_mime)}
         data = {"model": "whisper-large-v3", "language": "id", "temperature": "0.0"}
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(
@@ -785,11 +876,7 @@ class ReActAgent:
                 data=data,
                 headers={"Authorization": f"Bearer {api_key}"},
             )
-            if resp.status_code == 401:
-                raise ValueError("401 invalid api key")
-            if resp.status_code == 429:
-                raise ValueError("429 rate limit")
-            resp.raise_for_status()
+            _raise_if_rest_http_error(resp, "401 invalid api key")
             return (resp.json().get("text") or "").strip()
 
     async def _call_gemini_audio_rest_async(
@@ -816,11 +903,7 @@ class ReActAgent:
         }
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(url, json=payload, headers={"Content-Type": "application/json"})
-            if resp.status_code == 401:
-                raise ValueError("401 api_key_invalid")
-            if resp.status_code == 429:
-                raise ValueError("429 rate limit")
-            resp.raise_for_status()
+            _raise_if_rest_http_error(resp, "401 api_key_invalid")
             data = resp.json()
             candidate_text = data["candidates"][0]["content"]["parts"][0]["text"]
             return self._clean_json_response(candidate_text)
@@ -846,6 +929,8 @@ class ReActAgent:
                     if self.is_byok:
                         return {"action": "byok_error", "status_code": 429}
                     continue
+                if _is_overflow_exception(e):
+                    return self._build_overflow_error(str(e))
                 break
 
         return {"action": "unknown", "text": text}
@@ -879,6 +964,7 @@ class ReActAgent:
             if user_context is not None
             else SYSTEM_PROMPT
         )
+        overflow_detail: Optional[str] = None
 
         if self.gemini_pool and self.gemini_pool.keys:
             for _ in range(len(self.gemini_pool.keys)):
@@ -902,6 +988,11 @@ class ReActAgent:
                         if self.is_byok:
                             return {"action": "byok_error", "status_code": 429}
                         continue
+                    if _is_overflow_exception(e):
+                        if self.is_byok:
+                            return self._build_overflow_error(str(e))
+                        overflow_detail = str(e)
+                        break
                     break
 
         if self.groq_pool and self.groq_pool.keys:
@@ -927,9 +1018,17 @@ class ReActAgent:
                             if self.is_byok:
                                 return {"action": "byok_error", "status_code": 429}
                             continue
+                        if _is_overflow_exception(e):
+                            return self._build_overflow_error(str(e))
                         break
             else:
-                return await self._afallback_groq(text, system_prompt=system_prompt)
+                res = await self._afallback_groq(text, system_prompt=system_prompt)
+                if res.get("action") == "unknown" and "raw" not in res and overflow_detail is not None:
+                    return self._build_overflow_error(overflow_detail)
+                return res
+
+        if overflow_detail is not None:
+            return self._build_overflow_error(overflow_detail)
 
         return {"action": "unknown", "text": text}
 
@@ -979,20 +1078,16 @@ class ReActAgent:
 
         # 2-Hop Fallback: Groq Whisper STT -> Groq LLM extraction
         if self.groq_pool and self.groq_pool.keys:
-            ext_map = {
-                "audio/webm": ".webm",
-                "audio/wav": ".wav",
-                "audio/mp3": ".mp3",
-                "audio/mpeg": ".mp3",
-                "audio/ogg": ".ogg",
-            }
-            ext = ext_map.get(mime_type, ".ogg")
-            filename = f"voice{ext}"
+            norm_mime = (mime_type or "").split(";", 1)[0].strip().lower() or "audio/ogg"
+            filename = f"voice{audio_extension_for_mime(norm_mime)}"
             for _ in range(len(self.groq_pool.keys)):
                 key = self.groq_pool.get_current_key()
                 try:
                     transcription = await self._call_groq_whisper_rest_async(
-                        api_key=key, audio_bytes=audio_bytes, filename=filename
+                        api_key=key,
+                        audio_bytes=audio_bytes,
+                        filename=filename,
+                        mime_type=norm_mime,
                     )
                     if transcription:
                         combined_text = transcription

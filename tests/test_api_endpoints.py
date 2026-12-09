@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import create_engine, event
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import sessionmaker
@@ -547,6 +548,12 @@ def db_override(session):
             app.dependency_overrides.pop(get_db, None)
 
 
+def _make_test_image(fmt: str = "JPEG") -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (1, 1), (255, 255, 255)).save(buf, format=fmt)
+    return buf.getvalue()
+
+
 def test_ai_receipt_upload_endpoint(sample_user, db_session):
     """Tests multipart receipt upload with valid JPEG and PNG forwarding to AgentOrchestrator."""
     from rezekify.core.security import create_access_token
@@ -556,7 +563,7 @@ def test_ai_receipt_upload_endpoint(sample_user, db_session):
         headers = {"Authorization": f"Bearer {token}"}
 
         # 1. Valid JPEG with custom message
-        fake_jpeg = io.BytesIO(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00`\x00`\x00\x00\xff\xdb")
+        fake_jpeg = io.BytesIO(_make_test_image("JPEG"))
         with patch("rezekify.agent.orchestrator.AgentOrchestrator.handle_message_async", new_callable=AsyncMock, return_value="✅ Tercatat: Rp 50,000 via BCA") as mock_handle:
             res = client.post(
                 "/api/v1/dashboard/ai-receipt",
@@ -569,12 +576,12 @@ def test_ai_receipt_upload_endpoint(sample_user, db_session):
             assert mock_handle.called
             call_kwargs = mock_handle.call_args.kwargs
             assert call_kwargs["text"] == "Catat struk ini"
-            assert call_kwargs["image_bytes"] == b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00`\x00`\x00\x00\xff\xdb"
+            assert call_kwargs["image_bytes"].startswith(b"\xff\xd8\xff")
             assert call_kwargs["user_id"] == sample_user.id
             assert call_kwargs["mime_type"] == "image/jpeg"
 
         # 2. Valid PNG with default message fallback
-        fake_png = io.BytesIO(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+        fake_png = io.BytesIO(_make_test_image("PNG"))
         with patch("rezekify.agent.orchestrator.AgentOrchestrator.handle_message_async", new_callable=AsyncMock, return_value="✅ Tercatat dari Struk") as mock_handle:
             res_png = client.post(
                 "/api/v1/dashboard/ai-receipt",
@@ -585,6 +592,7 @@ def test_ai_receipt_upload_endpoint(sample_user, db_session):
             assert res_png.json()["reply"] == "✅ Tercatat dari Struk"
             assert mock_handle.called
             assert mock_handle.call_args.kwargs["text"] == "Foto struk kasir"
+            assert mock_handle.call_args.kwargs["image_bytes"].startswith(b"\x89PNG\r\n\x1a\n")
             assert mock_handle.call_args.kwargs["mime_type"] == "image/png"
 
 
@@ -596,7 +604,7 @@ def test_ai_receipt_upload_runs_in_threadpool(sample_user, db_session):
     with db_override(db_session):
         token = create_access_token({"sub": str(sample_user.id)})
         headers = {"Authorization": f"Bearer {token}"}
-        fake_jpeg = io.BytesIO(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00`\x00`\x00\x00\xff\xdb")
+        fake_jpeg = io.BytesIO(_make_test_image("JPEG"))
 
         with patch("rezekify.agent.orchestrator.AgentOrchestrator.handle_message_async", new_callable=AsyncMock, return_value="✅ Sukses Struk") as mock_handle:
             res = client.post(
@@ -666,7 +674,8 @@ def test_ai_voice_upload_success(sample_user, db_session):
     with db_override(db_session):
         token = create_access_token({"sub": str(sample_user.id)})
         headers = {"Authorization": f"Bearer {token}"}
-        fake_audio = io.BytesIO(b"RIFF....WAVEfmt ....data....")
+        fake_audio_bytes = b"\x1a\x45\xdf\xa3webm-voice-test-payload"
+        fake_audio = io.BytesIO(fake_audio_bytes)
         with patch("rezekify.agent.orchestrator.AgentOrchestrator.handle_voice_async", new_callable=AsyncMock, return_value={"transcription": "beli kopi 25rb", "reply": "Tercatat!", "success": True}) as mock_handle:
             res = client.post(
                 "/api/v1/dashboard/ai-voice",
@@ -681,7 +690,7 @@ def test_ai_voice_upload_success(sample_user, db_session):
             assert mock_handle.called
             call_kwargs = mock_handle.call_args.kwargs
             assert call_kwargs["user_id"] == sample_user.id
-            assert call_kwargs["audio_bytes"] == b"RIFF....WAVEfmt ....data...."
+            assert call_kwargs["audio_bytes"] == fake_audio_bytes
             assert call_kwargs["caption"] == "Catatan tambahan"
             assert call_kwargs["mime_type"] == "audio/webm"
 
@@ -1810,7 +1819,7 @@ def test_web_ai_receipt_and_voice_strips_markdown_syntax(sample_user, db_session
         token = create_access_token({"sub": str(sample_user.id)})
         headers = {"Authorization": f"Bearer {token}"}
 
-        fake_jpeg = io.BytesIO(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00`\x00`\x00\x00\xff\xdb")
+        fake_jpeg = io.BytesIO(_make_test_image("JPEG"))
         with patch(
             "rezekify.agent.orchestrator.AgentOrchestrator.handle_message_async",
             new_callable=AsyncMock,
@@ -1829,7 +1838,7 @@ def test_web_ai_receipt_and_voice_strips_markdown_syntax(sample_user, db_session
             assert res_receipt.status_code == 200
             assert res_receipt.json()["reply"] == "Struk\nTotal: Rp 45.000"
 
-        fake_audio = io.BytesIO(b"RIFF....WAVEfmt ....data....")
+        fake_audio = io.BytesIO(b"\x1a\x45\xdf\xa3webm-markdown-strip-test")
         with patch(
             "rezekify.agent.orchestrator.AgentOrchestrator.handle_voice_async",
             new_callable=AsyncMock,

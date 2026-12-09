@@ -24,6 +24,13 @@ from rezekify.core.config import settings
 from rezekify.db.models import AIProvider, User, UserSettings
 from rezekify.db.session import SessionLocal
 from rezekify.services.auth import AuthService
+from rezekify.services.chat_memory import recycle_chat_storage
+from rezekify.services.media_security import (
+    MAX_WEB_RECEIPT_BYTES,
+    MAX_WEB_VOICE_BYTES,
+    validate_and_sanitize_image,
+    validate_audio_payload,
+)
 from rezekify.services.runway import RunwayService
 
 logger = logging.getLogger(__name__)
@@ -303,21 +310,22 @@ class TelegramGateway:
         return not msg_overridden
 
     def _dispatch_orchestrator(
-        self, user_id: Any, text: str, image_bytes: Optional[bytes] = None
+        self,
+        user_id: Any,
+        text: str,
+        image_bytes: Optional[bytes] = None,
+        mime_type: Optional[str] = None,
     ) -> str:
         """Invokes orchestrator and formats response as Telegram HTML with optional tx card."""
+        call_kwargs: dict[str, Any] = {}
+        if image_bytes is not None:
+            call_kwargs["image_bytes"] = image_bytes
+            if mime_type and mime_type != "image/jpeg":
+                call_kwargs["mime_type"] = mime_type
         if not self._should_use_meta_handler():
-            raw = (
-                self.orchestrator.handle_message(user_id, text, image_bytes=image_bytes)
-                if image_bytes is not None
-                else self.orchestrator.handle_message(user_id, text)
-            )
+            raw = self.orchestrator.handle_message(user_id, text, **call_kwargs)
             return format_telegram_html(str(raw or ""))
-        meta = (
-            self.orchestrator.handle_message_with_meta(user_id, text, image_bytes=image_bytes)
-            if image_bytes is not None
-            else self.orchestrator.handle_message_with_meta(user_id, text)
-        )
+        meta = self.orchestrator.handle_message_with_meta(user_id, text, **call_kwargs)
         reply_html = format_telegram_html(str(meta.get("reply") or ""))
         tx = meta.get("transaction")
         if meta.get("is_autonomous") and isinstance(tx, dict):
@@ -399,8 +407,21 @@ class TelegramGateway:
         user = self.db.query(User).filter_by(telegram_chat_id=chat_id).first()
         if not user:
             return "Akun belum terhubung. Ambil kode di Dashboard Web lalu kirim <code>/link KODE</code>."
+        if not image_bytes:
+            return format_telegram_html("File gambar kosong.")
+        if len(image_bytes) > MAX_WEB_RECEIPT_BYTES:
+            return format_telegram_html("Ukuran file melebihi batas maksimal 10MB.")
+        try:
+            clean_bytes, normalized_mime = validate_and_sanitize_image(
+                image_bytes, require_declared_mime=False
+            )
+        except ValueError as exc:
+            return format_telegram_html(str(exc))
         return self._dispatch_orchestrator(
-            user.id, caption or "struk belanja", image_bytes=image_bytes
+            user.id,
+            caption or "struk belanja",
+            image_bytes=clean_bytes,
+            mime_type=normalized_mime,
         )
 
     def process_voice_message(
@@ -417,11 +438,21 @@ class TelegramGateway:
         if not audio_bytes:
             return "Gagal memproses pesan suara: audio kosong atau tidak dapat diunduh."
 
-        if len(audio_bytes) > 10 * 1024 * 1024:
+        if len(audio_bytes) > MAX_WEB_VOICE_BYTES:
             return "❌ Ukuran pesan suara melebihi batas maksimal 10MB."
 
+        try:
+            normalized_mime = validate_audio_payload(
+                audio_bytes, require_declared_mime=False
+            )
+        except ValueError as exc:
+            return format_telegram_html(str(exc))
+
         result = self.orchestrator.handle_voice(
-            user_id=user.id, audio_bytes=audio_bytes, caption=caption
+            user_id=user.id,
+            audio_bytes=audio_bytes,
+            caption=caption,
+            mime_type=normalized_mime,
         )
         if not result.get("success") or not result.get("transcription"):
             return format_telegram_html(str(result.get("reply") or "Gagal memproses pesan suara."))
@@ -663,14 +694,28 @@ def _release_scheduler_leader(leader: Optional[LeaderHandle]) -> None:
     _close_quietly(leader)
 
 
+def _run_daily_chat_recycle(factory: Callable[[], Session], now_wib: datetime) -> None:
+    """Runs daily chat storage recycle in an isolated session without crashing scheduler loop."""
+    recycle_db: Optional[Session] = None
+    try:
+        recycle_db = factory()
+        stats = recycle_chat_storage(recycle_db, now=now_wib)
+        logger.info("Daily chat storage recycle completed: %s", stats)
+    except Exception as exc:
+        logger.warning("Daily chat storage recycle failed: %s", exc)
+    finally:
+        _close_quietly(recycle_db)
+
+
 async def scheduled_bills_notifier(
     session_factory=None,
     bot_token: Optional[str] = None,
     sleep_interval: float = 60.0,
 ):
-    """Background loop checking for 08:00 WIB every 60s and triggering daily notifications."""
+    """Background loop checking for 03:00 WIB recycle and 08:00 WIB daily notifications."""
     factory = session_factory or SessionLocal
     last_dispatched_date: Optional[date] = None
+    last_recycle_date: Optional[date] = None
     wib_tz = timezone(timedelta(hours=7))
     leader_session: Optional[LeaderHandle] = None
     try:
@@ -686,6 +731,9 @@ async def scheduled_bills_notifier(
                     continue
                 now_wib = datetime.now(wib_tz)
                 today_wib = now_wib.date()
+                if now_wib.hour == 3 and last_recycle_date != today_wib:
+                    last_recycle_date = today_wib
+                    await asyncio.to_thread(_run_daily_chat_recycle, factory, now_wib)
                 if now_wib.hour == 8 and last_dispatched_date != today_wib:
                     last_dispatched_date = today_wib
                     await dispatch_daily_bill_reminders(

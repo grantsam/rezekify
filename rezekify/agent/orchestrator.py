@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 
 from rezekify.agent.providers import BYOKConfig
 from rezekify.agent.runtime import (
+    AgentTurnResult,
     ReActAgent,
-    build_cognitive_system_prompt,
     parse_agent_turn,
 )
 from rezekify.agent.tools import AgentToolDispatcher
@@ -24,8 +24,19 @@ from rezekify.db.models import (
     CategoryType,
     UserSettings,
 )
+from rezekify.services.chat_memory import (
+    format_conversation_window,
+    load_recent_chat_history,
+    trim_history_context,
+    truncate_tool_observation,
+)
 from rezekify.services.ledger import LedgerService
 from rezekify.services.runway import RunwayService
+
+_CONTEXT_OVERFLOW_REPLY = (
+    "Permintaan atau data terlalu panjang untuk kapasitas konteks model AI. "
+    "Coba persempit rentang tanggal pertanyaan, bersihkan riwayat chat, atau pilih model dengan kapasitas konteks lebih besar."
+)
 
 
 def strip_markdown_for_plain_text(text: str) -> str:
@@ -236,6 +247,16 @@ class AgentOrchestrator:
     ) -> Dict[str, Any]:
         """Executes double-entry ledger mutations or runway queries based on parsed entities."""
         action = entities.get("action")
+
+        if action == "context_overflow" or (
+            action == "byok_error" and entities.get("reason") == "context_overflow"
+        ):
+            return {
+                "reply": _CONTEXT_OVERFLOW_REPLY,
+                "transaction_id": None,
+                "transaction": None,
+                "telemetry": self._safe_get_telemetry(user_id),
+            }
 
         if action == "byok_error":
             reason = entities.get("reason")
@@ -509,134 +530,121 @@ class AgentOrchestrator:
             "telemetry": self._safe_get_telemetry(user_id),
         }
 
-    def run_autonomous_loop(
+    def _no_agent_loop_response(self, user_id: UUID, is_custom: bool) -> Dict[str, Any]:
+        """Returns standardized error response when no AI agent is configured."""
+        reply = (
+            "Konfigurasi profil atau kunci API AI kustom Anda tidak valid. Silakan periksa di menu Pengaturan."
+            if is_custom
+            else "Layanan AI belum terkonfigurasi."
+        )
+        return {
+            "reply": reply,
+            "transaction_id": None,
+            "transaction": None,
+            "telemetry": self._safe_get_telemetry(user_id),
+            "hops": 0,
+            "traces": [],
+            "thought": None,
+        }
+
+    def _prepare_autonomous_context(
         self,
         user_id: UUID,
         prompt: str,
-        max_turns: int = 3,
-    ) -> Dict[str, Any]:
-        """Closed-loop ReAct execution: Prompt -> LLM -> Tool -> Observation -> LLM -> Final Answer.
-
-        ponytail: max_turns hardcoded to 3 ceiling; increase if multi-goal agent workflows require 5 hops.
-        """
-        traces = []
-        agent_to_use, is_custom = self._resolve_effective_agent(user_id)
-
-        if not agent_to_use:
-            reply = (
-                "Konfigurasi profil atau kunci API AI kustom Anda tidak valid. Silakan periksa di menu Pengaturan."
-                if is_custom
-                else "Layanan AI belum terkonfigurasi."
-            )
-            return {
-                "reply": reply,
-                "transaction_id": None,
-                "transaction": None,
-                "telemetry": self._safe_get_telemetry(user_id),
-                "hops": 0,
-                "traces": traces,
-                "thought": None,
-            }
-
-        # Build short-term telemetry memory
+        exclude_message_id: Optional[UUID] = None,
+    ) -> tuple[Any, str]:
+        """Builds runway telemetry and sliding-window conversation context without duplicating system prompt."""
         runway_report = None
         try:
             runway_report = self.runway.calculate_runway(user_id)
         except Exception:
             pass
 
-        system_prompt = build_cognitive_system_prompt(runway_report)
-        history_context = f"{system_prompt}\n\nPENGGUNA: {prompt}"
+        recent_history = load_recent_chat_history(
+            self.db, user_id, exclude_message_id=exclude_message_id
+        )
+        window_block = format_conversation_window(recent_history)
+        if window_block:
+            history_context = f"{window_block}\n\nPENGGUNA: {prompt}"
+        else:
+            history_context = f"PENGGUNA: {prompt}"
+        return runway_report, history_context
 
-        executed_tx_meta = None
-        executed_tx_id = None
-        last_observation_summary = ""
+    def _apply_tool_observation(
+        self,
+        user_id: UUID,
+        turn: AgentTurnResult,
+        hop: int,
+        traces: list[Dict[str, Any]],
+        history_context: str,
+    ) -> tuple[str, str, Optional[Dict[str, Any]], Any]:
+        """Dispatches a ReAct tool call, records traces, and appends truncated observation."""
+        tool_name = turn.tool_name or ""
+        observation = self.dispatcher.dispatch(
+            user_id=user_id,
+            tool_name=tool_name,
+            arguments=turn.tool_args or {},
+        )
+        traces.append({
+            "hop": hop + 1,
+            "thought": turn.thought,
+            "tool_name": tool_name,
+            "tool_args": turn.tool_args,
+            "observation": observation,
+        })
+        tx_meta, tx_id = _extract_executed_transaction(tool_name, observation)
+        obs_str = truncate_tool_observation(observation)
+        action_desc = f"Memanggil alat '{tool_name}'"
+        if turn.thought:
+            action_desc = f"Penalaran: {turn.thought}. {action_desc}"
+        updated_context = history_context + (
+            f"\n\n[TINDAKAN ASISTEN]: {action_desc}\n"
+            f"[OBSERVASI DARI {tool_name}]: {obs_str}\n"
+            "Sintesis jawaban akhir yang komprehensif, faktual, dan ramah untuk pengguna berdasarkan observasi di atas:"
+        )
+        return updated_context, obs_str, tx_meta, tx_id
 
-        hops = 0
-        turn = None
-        for hop in range(max_turns):
-            hops += 1
-            if hasattr(agent_to_use, "process_input"):
-                llm_res = agent_to_use.process_input(
-                    user_id=user_id,
-                    text=history_context,
-                    user_context=runway_report,
-                )
-            else:
-                llm_res = agent_to_use.aprocess_input(
-                    user_id=user_id,
-                    text=history_context,
-                    user_context=runway_report,
-                )
-
-            if isinstance(llm_res, dict) and llm_res.get("action") == "byok_error":
-                byok_res = self._execute_action(user_id, llm_res, prompt)
-                byok_res["hops"] = hops
-                byok_res["traces"] = traces
-                byok_res["thought"] = None
-                return byok_res
-
-            raw_text = (
-                llm_res.get("raw")
-                or llm_res.get("message")
-                or (json.dumps(llm_res) if isinstance(llm_res, dict) else str(llm_res))
-            )
-
-            turn = parse_agent_turn(llm_res.get("raw") or llm_res.get("message") or llm_res)
-
-            if not turn.is_tool_call or not turn.tool_name:
-                # LLM provided final answer or plain text
-                if turn.thought:
-                    traces.append({
-                        "hop": hop + 1,
-                        "thought": turn.thought,
-                        "tool_name": None,
-                        "tool_args": None,
-                        "observation": None,
-                    })
-                final_text = turn.final_response or raw_text
-                return {
-                    "reply": final_text,
-                    "transaction_id": executed_tx_id,
-                    "transaction": executed_tx_meta,
-                    "telemetry": self._safe_get_telemetry(user_id),
-                    "hops": hops,
-                    "traces": traces,
-                    "thought": turn.thought,
-                }
-
-            # Dispatch tool
-            observation = self.dispatcher.dispatch(
-                user_id=user_id,
-                tool_name=turn.tool_name,
-                arguments=turn.tool_args or {},
-            )
-
+    def _finalize_loop_turn(
+        self,
+        user_id: UUID,
+        turn: AgentTurnResult,
+        raw_text: str,
+        hop: int,
+        hops: int,
+        traces: list[Dict[str, Any]],
+        executed_tx_id: Any,
+        executed_tx_meta: Optional[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """Builds final ReAct loop output when model stops calling tools."""
+        if turn.thought:
             traces.append({
                 "hop": hop + 1,
                 "thought": turn.thought,
-                "tool_name": turn.tool_name,
-                "tool_args": turn.tool_args,
-                "observation": observation,
+                "tool_name": None,
+                "tool_args": None,
+                "observation": None,
             })
+        return {
+            "reply": turn.final_response or raw_text,
+            "transaction_id": executed_tx_id,
+            "transaction": executed_tx_meta,
+            "telemetry": self._safe_get_telemetry(user_id),
+            "hops": hops,
+            "traces": traces,
+            "thought": turn.thought,
+        }
 
-            tx_meta, tx_id = _extract_executed_transaction(turn.tool_name, observation)
-            if tx_meta is not None:
-                executed_tx_meta = tx_meta
-                executed_tx_id = tx_id
-
-            obs_str = json.dumps(observation, default=str)
-            last_observation_summary = obs_str
-            action_desc = f"Memanggil alat '{turn.tool_name}'"
-            if turn.thought:
-                action_desc = f"Penalaran: {turn.thought}. {action_desc}"
-            history_context += (
-                f"\n\n[TINDAKAN ASISTEN]: {action_desc}\n"
-                f"[OBSERVASI DARI {turn.tool_name}]: {obs_str}\n"
-                "Sintesis jawaban akhir yang komprehensif, faktual, dan ramah untuk pengguna berdasarkan observasi di atas:"
-            )
-
-        # Ceiling reached without final answer: safe wrap-up
+    def _ceiling_loop_response(
+        self,
+        user_id: UUID,
+        last_observation_summary: str,
+        executed_tx_id: Any,
+        executed_tx_meta: Optional[Dict[str, Any]],
+        hops: int,
+        traces: list[Dict[str, Any]],
+        turn: Optional[AgentTurnResult],
+    ) -> Dict[str, Any]:
+        """Returns safe wrap-up response when ReAct loop reaches max_turns ceiling."""
         safe_reply = (
             f"Berikut ringkasan data yang kami temukan: {last_observation_summary}"
             if last_observation_summary
@@ -651,142 +659,147 @@ class AgentOrchestrator:
             "traces": traces,
             "thought": turn.thought if turn else None,
         }
+
+    def run_autonomous_loop(
+        self,
+        user_id: UUID,
+        prompt: str,
+        max_turns: int = 3,
+        exclude_message_id: Optional[UUID] = None,
+    ) -> Dict[str, Any]:
+        """Closed-loop ReAct execution: Prompt -> LLM -> Tool -> Observation -> LLM -> Final Answer.
+
+        ponytail: max_turns hardcoded to 3 ceiling; increase if multi-goal agent workflows require 5 hops.
+        """
+        traces: list[Dict[str, Any]] = []
+        agent_to_use, is_custom = self._resolve_effective_agent(user_id)
+        if not agent_to_use:
+            return self._no_agent_loop_response(user_id, is_custom)
+
+        runway_report, history_context = self._prepare_autonomous_context(
+            user_id, prompt, exclude_message_id=exclude_message_id
+        )
+        executed_tx_meta: Optional[Dict[str, Any]] = None
+        executed_tx_id: Any = None
+        last_observation_summary = ""
+        hops = 0
+        turn: Optional[AgentTurnResult] = None
+
+        for hop in range(max_turns):
+            hops += 1
+            trimmed_context = trim_history_context(history_context)
+            if hasattr(agent_to_use, "process_input"):
+                llm_res = agent_to_use.process_input(
+                    user_id=user_id,
+                    text=trimmed_context,
+                    user_context=runway_report,
+                )
+            else:
+                llm_res = agent_to_use.aprocess_input(
+                    user_id=user_id,
+                    text=trimmed_context,
+                    user_context=runway_report,
+                )
+
+            if isinstance(llm_res, dict) and llm_res.get("action") in ("byok_error", "context_overflow"):
+                err_res = self._execute_action(user_id, llm_res, prompt)
+                err_res["hops"] = hops
+                err_res["traces"] = traces
+                err_res["thought"] = None
+                return err_res
+
+            raw_text = (
+                llm_res.get("raw")
+                or llm_res.get("message")
+                or (json.dumps(llm_res) if isinstance(llm_res, dict) else str(llm_res))
+            )
+            turn = parse_agent_turn(llm_res.get("raw") or llm_res.get("message") or llm_res)
+
+            if not turn.is_tool_call or not turn.tool_name:
+                return self._finalize_loop_turn(
+                    user_id, turn, raw_text, hop, hops, traces, executed_tx_id, executed_tx_meta
+                )
+
+            history_context, obs_str, tx_meta, tx_id = self._apply_tool_observation(
+                user_id, turn, hop, traces, history_context
+            )
+            last_observation_summary = obs_str
+            if tx_meta is not None:
+                executed_tx_meta = tx_meta
+                executed_tx_id = tx_id
+
+        return self._ceiling_loop_response(
+            user_id, last_observation_summary, executed_tx_id, executed_tx_meta, hops, traces, turn
+        )
 
     async def arun_autonomous_loop(
         self,
         user_id: UUID,
         prompt: str,
         max_turns: int = 3,
+        exclude_message_id: Optional[UUID] = None,
     ) -> Dict[str, Any]:
         """Closed-loop ReAct execution asynchronously: Prompt -> LLM -> Tool -> Observation -> LLM -> Final Answer."""
-        traces = []
+        traces: list[Dict[str, Any]] = []
         agent_to_use, is_custom = self._resolve_effective_agent(user_id)
-
         if not agent_to_use:
-            reply = (
-                "Konfigurasi profil atau kunci API AI kustom Anda tidak valid. Silakan periksa di menu Pengaturan."
-                if is_custom
-                else "Layanan AI belum terkonfigurasi."
-            )
-            return {
-                "reply": reply,
-                "transaction_id": None,
-                "transaction": None,
-                "telemetry": self._safe_get_telemetry(user_id),
-                "hops": 0,
-                "traces": traces,
-                "thought": None,
-            }
+            return self._no_agent_loop_response(user_id, is_custom)
 
-        runway_report = None
-        try:
-            runway_report = self.runway.calculate_runway(user_id)
-        except Exception:
-            pass
-
-        system_prompt = build_cognitive_system_prompt(runway_report)
-        history_context = f"{system_prompt}\n\nPENGGUNA: {prompt}"
-
-        executed_tx_meta = None
-        executed_tx_id = None
+        runway_report, history_context = self._prepare_autonomous_context(
+            user_id, prompt, exclude_message_id=exclude_message_id
+        )
+        executed_tx_meta: Optional[Dict[str, Any]] = None
+        executed_tx_id: Any = None
         last_observation_summary = ""
-
         hops = 0
-        turn = None
+        turn: Optional[AgentTurnResult] = None
+
         for hop in range(max_turns):
             hops += 1
+            trimmed_context = trim_history_context(history_context)
             if hasattr(agent_to_use, "aprocess_input"):
                 llm_res = await agent_to_use.aprocess_input(
                     user_id=user_id,
-                    text=history_context,
+                    text=trimmed_context,
                     user_context=runway_report,
                 )
             else:
                 llm_res = agent_to_use.process_input(
                     user_id=user_id,
-                    text=history_context,
+                    text=trimmed_context,
                     user_context=runway_report,
                 )
 
-            if isinstance(llm_res, dict) and llm_res.get("action") == "byok_error":
-                byok_res = self._execute_action(user_id, llm_res, prompt)
-                byok_res["hops"] = hops
-                byok_res["traces"] = traces
-                byok_res["thought"] = None
-                return byok_res
+            if isinstance(llm_res, dict) and llm_res.get("action") in ("byok_error", "context_overflow"):
+                err_res = self._execute_action(user_id, llm_res, prompt)
+                err_res["hops"] = hops
+                err_res["traces"] = traces
+                err_res["thought"] = None
+                return err_res
 
             raw_text = (
                 llm_res.get("raw")
                 or llm_res.get("message")
                 or (json.dumps(llm_res) if isinstance(llm_res, dict) else str(llm_res))
             )
-
             turn = parse_agent_turn(llm_res.get("raw") or llm_res.get("message") or llm_res)
 
             if not turn.is_tool_call or not turn.tool_name:
-                if turn.thought:
-                    traces.append({
-                        "hop": hop + 1,
-                        "thought": turn.thought,
-                        "tool_name": None,
-                        "tool_args": None,
-                        "observation": None,
-                    })
-                final_text = turn.final_response or raw_text
-                return {
-                    "reply": final_text,
-                    "transaction_id": executed_tx_id,
-                    "transaction": executed_tx_meta,
-                    "telemetry": self._safe_get_telemetry(user_id),
-                    "hops": hops,
-                    "traces": traces,
-                    "thought": turn.thought,
-                }
+                return self._finalize_loop_turn(
+                    user_id, turn, raw_text, hop, hops, traces, executed_tx_id, executed_tx_meta
+                )
 
-            observation = self.dispatcher.dispatch(
-                user_id=user_id,
-                tool_name=turn.tool_name,
-                arguments=turn.tool_args or {},
+            history_context, obs_str, tx_meta, tx_id = self._apply_tool_observation(
+                user_id, turn, hop, traces, history_context
             )
-
-            traces.append({
-                "hop": hop + 1,
-                "thought": turn.thought,
-                "tool_name": turn.tool_name,
-                "tool_args": turn.tool_args,
-                "observation": observation,
-            })
-
-            tx_meta, tx_id = _extract_executed_transaction(turn.tool_name, observation)
+            last_observation_summary = obs_str
             if tx_meta is not None:
                 executed_tx_meta = tx_meta
                 executed_tx_id = tx_id
 
-            obs_str = json.dumps(observation, default=str)
-            last_observation_summary = obs_str
-            action_desc = f"Memanggil alat '{turn.tool_name}'"
-            if turn.thought:
-                action_desc = f"Penalaran: {turn.thought}. {action_desc}"
-            history_context += (
-                f"\n\n[TINDAKAN ASISTEN]: {action_desc}\n"
-                f"[OBSERVASI DARI {turn.tool_name}]: {obs_str}\n"
-                "Sintesis jawaban akhir yang komprehensif, faktual, dan ramah untuk pengguna berdasarkan observasi di atas:"
-            )
-
-        safe_reply = (
-            f"Berikut ringkasan data yang kami temukan: {last_observation_summary}"
-            if last_observation_summary
-            else "Permintaan Anda telah kami proses."
+        return self._ceiling_loop_response(
+            user_id, last_observation_summary, executed_tx_id, executed_tx_meta, hops, traces, turn
         )
-        return {
-            "reply": safe_reply,
-            "transaction_id": executed_tx_id,
-            "transaction": executed_tx_meta,
-            "telemetry": self._safe_get_telemetry(user_id),
-            "hops": hops,
-            "traces": traces,
-            "thought": turn.thought if turn else None,
-        }
 
     _FAST_RUNWAY_COMMANDS = (
         "cek runway",
@@ -854,6 +867,7 @@ class AgentOrchestrator:
         text: str,
         image_bytes: Optional[bytes] = None,
         mime_type: Optional[str] = "image/jpeg",
+        exclude_message_id: Optional[UUID] = None,
     ) -> Dict[str, Any]:
         """Processes natural language or receipt input and returns reply with transaction/telemetry metadata."""
         if image_bytes is not None:
@@ -869,6 +883,13 @@ class AgentOrchestrator:
             entities = self._call_extract_entities_compat(text, image_bytes, user_id, mime_type)
             return self._build_message_meta(self._execute_action(user_id, entities, text), False)
 
+        if exclude_message_id is not None:
+            return self._build_message_meta(
+                self.run_autonomous_loop(
+                    user_id=user_id, prompt=text, exclude_message_id=exclude_message_id
+                ),
+                True,
+            )
         return self._build_message_meta(
             self.run_autonomous_loop(user_id=user_id, prompt=text), True
         )
@@ -1012,6 +1033,7 @@ class AgentOrchestrator:
         text: str,
         image_bytes: Optional[bytes] = None,
         mime_type: Optional[str] = "image/jpeg",
+        exclude_message_id: Optional[UUID] = None,
     ) -> Dict[str, Any]:
         """Asynchronously processes message/receipt and executes double-entry mutations."""
         # Fast path 1: Receipt image OCR
@@ -1038,6 +1060,13 @@ class AgentOrchestrator:
             )
             return self._execute_action(user_id, entities, text)
 
+        if exclude_message_id is not None:
+            return await asyncio.to_thread(
+                self.run_autonomous_loop,
+                user_id,
+                text,
+                exclude_message_id=exclude_message_id,
+            )
         return await asyncio.to_thread(self.run_autonomous_loop, user_id, text)
 
     async def handle_voice_async(
