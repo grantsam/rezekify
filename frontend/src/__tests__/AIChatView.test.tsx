@@ -310,10 +310,16 @@ describe('AIChatView Component', () => {
     fireEvent.click(backBtn);
     expect(handleNavigate).toHaveBeenCalledTimes(1);
 
-    // Verify glass cockpit container styling
+    // Verify glass cockpit container styling and centered reading/composer columns
     const rootDiv = container.firstChild as HTMLElement;
-    expect(rootDiv).toHaveClass('rounded-[28px]');
-    expect(rootDiv).toHaveClass('h-[calc(100vh-10rem)]');
+    expect(rootDiv).toHaveClass('rounded-[28px]', 'flex-1', 'min-h-0', 'h-full');
+    expect(rootDiv).not.toHaveClass('h-[calc(100vh-10rem)]');
+
+    const feedColumn = screen.getByTestId('chat-feed-column');
+    expect(feedColumn).toHaveClass('max-w-4xl', 'mx-auto', 'min-h-full', 'flex', 'flex-col');
+
+    const composerColumn = screen.getByTestId('chat-composer-column');
+    expect(composerColumn).toHaveClass('max-w-4xl', 'mx-auto', 'w-full');
   });
 
   it('loads available AI models and switches active model in-chat via HeroUI dropdown', async () => {
@@ -656,5 +662,43 @@ describe('AIChatView Component', () => {
 
     expect(screen.queryByText('Pesan Lama 0')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /muat pesan lebih lama/i })).not.toBeInTheDocument();
+  });
+
+  it('scrolls inside feedScrollRef instead of calling scrollIntoView when feed overflows', async () => {
+    const scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+    vi.mocked(apiClient.getChatMessages).mockResolvedValueOnce([]);
+    vi.mocked(apiClient.submitChatMessage).mockResolvedValueOnce({
+      message_id: 'msg-new',
+      reply: 'Siap dicatat!',
+      telemetry: {
+        operational_free_cash: 1500000,
+        daily_safe_runway: 100000,
+        days_remaining: 15,
+        health_status: 'HEALTHY',
+      },
+    });
+
+    render(<AIChatView onNavigateToLedger={vi.fn()} onDataMutated={vi.fn()} />);
+    const feedColumn = await screen.findByTestId('chat-feed-column');
+    const feedContainer = feedColumn.parentElement as HTMLDivElement;
+
+    Object.defineProperty(feedContainer, 'scrollHeight', { configurable: true, value: 960 });
+    Object.defineProperty(feedContainer, 'clientHeight', { configurable: true, value: 320 });
+    feedContainer.scrollTop = 0;
+
+    scrollIntoViewMock.mockClear();
+
+    const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i);
+    fireEvent.change(textarea, { target: { value: 'beli kopi 20rb' } });
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
+
+    await waitFor(() => {
+      expect(screen.getByText('Siap dicatat!')).toBeInTheDocument();
+    });
+
+    expect(feedContainer.scrollTop).toBe(960);
+    expect(scrollIntoViewMock).not.toHaveBeenCalled();
   });
 });

@@ -14,6 +14,12 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  [role="dialog"] input,
+  [role="dialog"] textarea,
+  [role="dialog"] select {
+    scroll-margin-bottom: 1rem;
+  }
 }
 
 ::-webkit-scrollbar {
@@ -55,5 +61,13 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']),
+  textarea,
+  select {
+    font-size: 16px !important;
   }
 }

@@ -3,7 +3,8 @@ import { Button, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from
 import { Plus, AlertCircle, PiggyBank, X, Sparkles } from 'lucide-react';
 import { Account, Vault } from '../types/api';
 import { VaultCard } from './VaultCard';
-import { MODAL_MOTION_PROPS, useHasBeenOpened, useLatchedValue } from '../utils/motion';
+import { useHasBeenOpened, useLatchedValue } from '../utils/motion';
+import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
 
 const DepositVaultModal = React.lazy(() => import('./DepositVaultModal').then(m => ({ default: m.DepositVaultModal })));
 const PayBillModal = React.lazy(() => import('./PayBillModal').then(m => ({ default: m.PayBillModal })));
@@ -280,13 +281,10 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
       <Modal
         isOpen={Boolean(vaultIdToDelete)}
         onClose={() => setVaultIdToDelete(null)}
-        backdrop="blur"
-        motionProps={MODAL_MOTION_PROPS}
-        classNames={{
+        {...APP_MODAL_PROPS}
+        classNames={mergeModalClassNames({
           base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white rounded-[28px] shadow-2xl',
-          backdrop: 'bg-black/60 backdrop-blur-md',
-          closeButton: 'hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl',
-        }}
+        })}
       >
         <ModalContent>
           {() => (

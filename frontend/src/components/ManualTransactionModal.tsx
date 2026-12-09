@@ -6,7 +6,8 @@ import { Account, Category, Transaction, TransactionCreateRequest, TransactionUp
 import { apiFetch, updateTransaction } from '../services/apiClient';
 import { useToast } from '../context/ToastContext';
 import { formatRupiah } from '../utils/formatters';
-import { MODAL_MOTION_PROPS, PILL_SPRING, TAUT_EASE, useHasBeenOpened, useLatchedValue } from '../utils/motion';
+import { PILL_SPRING, TAUT_EASE, useHasBeenOpened, useLatchedValue } from '../utils/motion';
+import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
 
 const FIELD_SWITCH_VARIANTS = {
   initial: { opacity: 0, y: 8 },
@@ -268,19 +269,17 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
       ref={dialogRef}
       isOpen={isOpen}
       onClose={onClose}
-      backdrop="blur"
-      motionProps={MODAL_MOTION_PROPS}
-      classNames={{
-        base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white rounded-[28px] shadow-2xl shadow-black/10 w-full max-w-lg text-left select-none',
-        backdrop: 'bg-black/60 backdrop-blur-md',
-        closeButton: 'hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl',
-      }}
+      {...APP_MODAL_PROPS}
+      classNames={mergeModalClassNames({
+        base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white rounded-[28px] shadow-2xl shadow-black/10 max-w-lg text-left select-none',
+      })}
     >
       <ModalContent>
         {() => (
           <form
             onSubmit={handleSubmit}
             noValidate
+            className="flex flex-col flex-1 min-h-0 overflow-hidden"
             ref={(el) => {
               el?.closest('[role="dialog"]')?.setAttribute('aria-labelledby', titleId);
             }}

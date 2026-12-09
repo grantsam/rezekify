@@ -32,7 +32,8 @@ import {
 import { Category, CategoryType } from '../types/api';
 import { apiClient } from '../services/apiClient';
 import { formatRupiah } from '../utils/formatters';
-import { MODAL_MOTION_PROPS, useHasBeenOpened } from '../utils/motion';
+import { useHasBeenOpened } from '../utils/motion';
+import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
 
 export interface CategoryManagerModalProps {
   isOpen: boolean;
@@ -285,17 +286,14 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       ref={dialogRef}
       isOpen={isOpen}
       onClose={onClose}
-      backdrop="blur"
-      motionProps={MODAL_MOTION_PROPS}
-      classNames={{
-        base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white max-w-xl max-h-[90vh] overflow-y-auto rounded-[28px] shadow-2xl shadow-black/10 text-left select-none',
-        backdrop: 'bg-black/60 backdrop-blur-md',
-        closeButton: 'hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl',
-      }}
+      {...APP_MODAL_PROPS}
+      classNames={mergeModalClassNames({
+        base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white max-w-xl rounded-[28px] shadow-2xl shadow-black/10 text-left select-none',
+      })}
     >
       <ModalContent>
         {() => (
-          <div>
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
             <ModalHeader>
               <div className="flex items-center justify-between w-full pr-6">
                 <div>
@@ -569,9 +567,9 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                       return (
                         <div
                           key={cat.id}
-                          className="flex items-center justify-between p-3 rounded-2xl bg-slate-50/80 dark:bg-zinc-900/60 border border-slate-200/80 dark:border-zinc-800/80 hover:border-zinc-700/60 transition-all"
+                          className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-slate-50/80 dark:bg-zinc-900/60 border border-slate-200/80 dark:border-zinc-800/80 hover:border-zinc-700/60 transition-all"
                         >
-                          <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
                             <div
                               className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border shadow-2xs"
                               style={{
@@ -612,7 +610,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
 
                           {/* Action Buttons / Confirm State */}
                           {isConfirmingDelete ? (
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <span className="text-xs text-rose-500 dark:text-rose-400 font-bold hidden sm:inline">
                                 Hapus kategori &quot;{cat.name}&quot;?
                               </span>

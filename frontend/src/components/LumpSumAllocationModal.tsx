@@ -25,7 +25,8 @@ import { Account, DistributionStrategy, Vault, VaultDistributeRequest } from '..
 import { distributeToVaults } from '../services/apiClient';
 import { useToast } from '../context/ToastContext';
 import { formatRupiah } from '../utils/formatters';
-import { MODAL_MOTION_PROPS, useHasBeenOpened } from '../utils/motion';
+import { useHasBeenOpened } from '../utils/motion';
+import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
 
 export interface LumpSumAllocationModalProps {
   isOpen: boolean;
@@ -349,14 +350,10 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      placement="center"
-      backdrop="blur"
-      motionProps={MODAL_MOTION_PROPS}
-      classNames={{
-        base: 'bg-white/95 dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 rounded-[32px] shadow-2xl p-6 sm:p-7 max-w-2xl w-full text-slate-900 dark:text-zinc-100 max-h-[90vh] flex flex-col',
-        backdrop: 'bg-black/60 backdrop-blur-md',
-        closeButton: 'hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl',
-      }}
+      {...APP_MODAL_PROPS}
+      classNames={mergeModalClassNames({
+        base: 'bg-white/95 dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 rounded-[32px] shadow-2xl p-6 sm:p-7 max-w-2xl text-slate-900 dark:text-zinc-100',
+      })}
     >
       <ModalContent>
         {() => (
@@ -366,14 +363,14 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
               el?.closest('[role="dialog"]')?.setAttribute('aria-labelledby', titleId);
             }}
             onSubmit={handleSubmit}
-            className="flex flex-col h-full space-y-5 overflow-hidden"
+            className="flex flex-col flex-1 min-h-0 space-y-5 overflow-hidden"
           >
             {/* Header */}
-            <ModalHeader className="p-0 flex items-center gap-3.5 shrink-0">
+            <ModalHeader className="p-0 flex items-center gap-3.5 shrink-0 pr-12">
               <div className="w-11 h-11 rounded-2xl bg-teal-500/10 border border-teal-500/30 flex items-center justify-center text-teal-600 dark:text-teal-400 shadow-sm shrink-0">
                 <Sparkles className="w-5 h-5" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h2 id={titleId} className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">
                   Bagi Dana ke Pos (Lump-Sum)
                 </h2>

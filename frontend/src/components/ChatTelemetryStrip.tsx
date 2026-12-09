@@ -33,82 +33,85 @@ export const ChatTelemetryStrip: React.FC<ChatTelemetryStripProps> = ({
   onNavigateToOverview,
 }) => {
   return (
-    <header className="sticky top-0 z-20 backdrop-blur-xl bg-white/80 dark:bg-[#141417]/90 border-b border-slate-200/80 dark:border-zinc-800/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-left select-none shadow-xs">
-      {onNavigateToOverview && (
-        <Button
-          size="sm"
-          variant="light"
-          onPress={onNavigateToOverview}
-          aria-label="Kembali ke Ringkasan"
-          startContent={<ArrowLeft className="w-4 h-4" />}
-          className="text-xs font-bold text-slate-700 dark:text-zinc-200 hover:text-emerald-500 min-h-[36px] px-3 rounded-xl bg-slate-100 dark:bg-zinc-800/80 mr-2 shrink-0"
-        >
-          Ringkasan
-        </Button>
-      )}
+    <header className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 sm:gap-4 text-left select-none">
+      <div className="flex items-center justify-between gap-2 sm:contents">
+        {onNavigateToOverview && (
+          <Button
+            size="sm"
+            variant="light"
+            onPress={onNavigateToOverview}
+            aria-label="Kembali ke Ringkasan"
+            startContent={<ArrowLeft className="w-4 h-4" />}
+            className="text-xs font-bold text-slate-700 dark:text-zinc-200 hover:text-emerald-500 min-h-[36px] px-2.5 sm:px-3 rounded-xl bg-slate-100 dark:bg-zinc-800/80 sm:mr-2 shrink-0 sm:order-1"
+          >
+            Ringkasan
+          </Button>
+        )}
+
+        {/* Provider Label & Reset Chat Button */}
+        <div className="flex items-center gap-2 ml-auto shrink-0 sm:order-3">
+          {providerLabel && (
+            <span
+              data-testid="active-model-badge"
+              className="inline-flex items-center px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold tracking-wide bg-teal-500/10 text-teal-700 dark:text-teal-400 border border-teal-500/30 max-w-[140px] sm:max-w-[220px] truncate"
+            >
+              {providerLabel}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={onResetChat}
+            disabled={isResetting}
+            aria-label="Bersihkan riwayat percakapan"
+            title="Bersihkan riwayat percakapan"
+            className="min-h-[36px] min-w-[36px] p-2 shrink-0 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 active:scale-95 transition-all border border-slate-200/80 dark:border-zinc-800/80 disabled:opacity-50 disabled:pointer-events-none bg-transparent"
+          >
+            {isResetting ? (
+              <Loader2 className="w-4 h-4 animate-spin text-[#10B981]" />
+            ) : (
+              <RotateCcw className="w-4 h-4" />
+            )}
+          </button>
+        </div>
+      </div>
+
       {telemetry ? (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,0.95fr)] gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-x-6 sm:gap-y-1 text-[11px] sm:text-xs sm:order-2">
           {/* Saldo Bebas */}
-          <div className="flex flex-col">
-            <span className="text-[10px] uppercase font-extrabold tracking-wider text-slate-400 dark:text-slate-400">Saldo Bebas</span>
-            <span className="font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">{formatCurrency(telemetry.operational_free_cash)}</span>
+          <div className="flex flex-col min-w-0">
+            <span className="text-[9px] sm:text-[10px] uppercase font-extrabold tracking-wider text-slate-400 dark:text-slate-400 truncate">Saldo Bebas</span>
+            <span className="font-extrabold font-mono tabular-nums text-slate-900 dark:text-white truncate">{formatCurrency(telemetry.operational_free_cash)}</span>
           </div>
 
           {/* Jatah Aman + Health Badge */}
-          <div className="flex flex-col">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] uppercase font-extrabold tracking-wider text-slate-400 dark:text-slate-400">Jatah Aman</span>
+          <div className="flex flex-col min-w-0">
+            <div className="flex items-center gap-1 min-w-0">
+              <span className="text-[9px] sm:text-[10px] uppercase font-extrabold tracking-wider text-slate-400 dark:text-slate-400 truncate">Jatah Aman</span>
               <span
-                className={`inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-extrabold border ${
+                className={`inline-flex items-center px-1 sm:px-1.5 py-0.5 rounded-md text-[8px] sm:text-[10px] font-extrabold border shrink-0 ${
                   HEALTH_BADGE_STYLES[telemetry.health_status] || HEALTH_BADGE_STYLES.HEALTHY
                 }`}
               >
                 {telemetry.health_status}
               </span>
             </div>
-            <span className="font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+            <span className="font-extrabold font-mono tabular-nums text-slate-900 dark:text-white truncate">
               {formatCurrency(telemetry.daily_safe_runway)} <span className="text-slate-400 dark:text-slate-400 font-medium font-sans">/ hari</span>
             </span>
           </div>
 
           {/* Sisa Siklus */}
-          <div className="flex flex-col">
-            <span className="text-[10px] uppercase font-extrabold tracking-wider text-slate-400 dark:text-slate-400">Sisa Siklus</span>
-            <span className="font-extrabold font-mono tabular-nums text-slate-700 dark:text-slate-200">{telemetry.days_remaining} hari tersisa</span>
+          <div className="flex flex-col min-w-0">
+            <span className="text-[9px] sm:text-[10px] uppercase font-extrabold tracking-wider text-slate-400 dark:text-slate-400 truncate">Sisa Siklus</span>
+            <span className="font-extrabold font-mono tabular-nums text-slate-700 dark:text-slate-200 truncate">{telemetry.days_remaining} hari tersisa</span>
           </div>
         </div>
       ) : (
-        <div className="flex items-center gap-2 text-xs font-bold text-slate-500 dark:text-slate-400">
+        <div className="flex items-center gap-2 text-xs font-bold text-slate-500 dark:text-slate-400 sm:order-2">
           <div className="w-2 h-2 rounded-full bg-teal-500 animate-pulse" />
           <span>Memuat data telemetri...</span>
         </div>
       )}
-
-      {/* Provider Label & Reset Chat Button */}
-      <div className="flex items-center gap-2 ml-auto">
-        {providerLabel && (
-          <span
-            data-testid="active-model-badge"
-            className="inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-extrabold tracking-wide bg-teal-500/10 text-teal-700 dark:text-teal-400 border border-teal-500/30 max-w-[220px] truncate"
-          >
-            {providerLabel}
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={onResetChat}
-          disabled={isResetting}
-          aria-label="Bersihkan riwayat percakapan"
-          title="Bersihkan riwayat percakapan"
-          className="min-h-[36px] min-w-[36px] p-2 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 active:scale-95 transition-all border border-slate-200/80 dark:border-zinc-800/80 disabled:opacity-50 disabled:pointer-events-none bg-transparent"
-        >
-          {isResetting ? (
-            <Loader2 className="w-4 h-4 animate-spin text-[#10B981]" />
-          ) : (
-            <RotateCcw className="w-4 h-4" />
-          )}
-        </button>
-      </div>
     </header>
   );
 };

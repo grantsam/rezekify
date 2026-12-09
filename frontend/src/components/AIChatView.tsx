@@ -116,6 +116,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
   const [isSwitchingModel, setIsSwitchingModel] = useState<boolean>(false);
   const [modelSwitchError, setModelSwitchError] = useState<string | null>(null);
 
+  const feedScrollRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const skipAutoScrollRef = useRef<boolean>(false);
   const historyEpochRef = useRef<number>(0);
@@ -186,7 +187,12 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
       skipAutoScrollRef.current = false;
       return;
     }
-    messagesEndRef.current?.scrollIntoView?.({ behavior: 'smooth' });
+    const feedEl = feedScrollRef.current;
+    if (feedEl && feedEl.scrollHeight > feedEl.clientHeight) {
+      feedEl.scrollTop = feedEl.scrollHeight;
+      return;
+    }
+    messagesEndRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
   }, [messages, isLoading]);
 
   const handleLoadOlderMessages = async () => {
@@ -412,9 +418,9 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
         : 'Memproses pesan...';
 
   return (
-    <div className="h-[calc(100vh-10rem)] min-h-[580px] flex flex-col min-w-0 bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-xl overflow-hidden relative">
-      {/* Sticky Telemetry Strip */}
-      <div className="sticky top-0 z-20 backdrop-blur-2xl bg-white/70 dark:bg-[#141417]/90 border-b border-slate-200/80 dark:border-zinc-800/80 shadow-xs">
+    <div className="flex-1 min-h-0 h-full w-full flex flex-col min-w-0 bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-xl overflow-hidden relative">
+      {/* Top Telemetry Strip */}
+      <div className="shrink-0 z-20 backdrop-blur-2xl bg-white/75 dark:bg-[#141417]/95 border-b border-slate-200/80 dark:border-zinc-800/80 shadow-xs">
         <ChatTelemetryStrip
           telemetry={telemetry}
           onResetChat={handleRequestResetChat}
@@ -428,7 +434,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
         <div
           role="region"
           aria-label="Konfirmasi hapus riwayat percakapan"
-          className="px-4 py-2.5 bg-rose-500/10 border-b border-rose-500/30 flex flex-wrap items-center justify-between gap-2 text-xs z-20"
+          className="shrink-0 px-4 sm:px-6 py-2.5 bg-rose-500/10 border-b border-rose-500/30 flex flex-wrap items-center justify-between gap-2 text-xs z-20"
         >
           <span className="font-bold text-rose-700 dark:text-rose-300">
             Hapus seluruh riwayat percakapan? Riwayat chat akan dihapus permanen, sedangkan transaksi di Buku Besar tetap tersimpan.
@@ -457,7 +463,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
       {clearChatError && (
         <div
           role="alert"
-          className="mx-4 mt-3 px-3.5 py-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-center justify-between gap-2"
+          className="shrink-0 mx-4 sm:mx-6 mt-3 px-3.5 py-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-center justify-between gap-2"
         >
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
@@ -475,52 +481,59 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
       )}
 
       {/* Middle Scrollable Feed */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
-        <ChatMessageList
-          messages={messages}
-          isAiLoading={isLoading}
-          loadingLabel={loadingLabel}
-          isHistoryLoading={isHistoryLoading}
-          hasOlderMessages={hasOlderMessages}
-          isLoadingOlder={isLoadingOlder}
-          loadOlderError={loadOlderError}
-          onLoadOlder={handleLoadOlderMessages}
-          onCancelTransaction={handleCancelTransaction}
-          onViewLedger={onNavigateToLedger}
-          onSelectPrompt={(prompt) => setActivePrompt(prompt)}
-        />
-        <div ref={messagesEndRef} />
+      <div
+        ref={feedScrollRef}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-8 py-4 sm:py-6"
+      >
+        <div data-testid="chat-feed-column" className="max-w-4xl mx-auto w-full min-h-full flex flex-col space-y-5">
+          <ChatMessageList
+            messages={messages}
+            isAiLoading={isLoading}
+            loadingLabel={loadingLabel}
+            isHistoryLoading={isHistoryLoading}
+            hasOlderMessages={hasOlderMessages}
+            isLoadingOlder={isLoadingOlder}
+            loadOlderError={loadOlderError}
+            onLoadOlder={handleLoadOlderMessages}
+            onCancelTransaction={handleCancelTransaction}
+            onViewLedger={onNavigateToLedger}
+            onSelectPrompt={(prompt) => setActivePrompt(prompt)}
+          />
+          <div ref={messagesEndRef} />
+        </div>
       </div>
 
       {/* Pinned Bottom Omni Input */}
-      <div className="p-3 sm:p-4 bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border-t border-slate-200/80 dark:border-zinc-800/80 shadow-lg relative z-20">
-        {modelSwitchError && (
-          <div
-            role="alert"
-            className="mb-2 px-3 py-2 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-center justify-between gap-2"
-          >
-            <span>{modelSwitchError}</span>
-            <button
-              type="button"
-              onClick={() => setModelSwitchError(null)}
-              aria-label="Tutup pesan kesalahan model"
-              className="text-rose-600 dark:text-rose-300 hover:text-rose-800 dark:hover:text-white p-0.5 rounded"
+      <div className="shrink-0 px-4 sm:px-8 py-3 sm:py-4 bg-white/85 dark:bg-[#141417]/95 backdrop-blur-2xl border-t border-slate-200/80 dark:border-zinc-800/80 shadow-lg relative z-20">
+        <div data-testid="chat-composer-column" className="max-w-4xl mx-auto w-full">
+          {modelSwitchError && (
+            <div
+              role="alert"
+              className="mb-2 px-3 py-2 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-center justify-between gap-2"
             >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-        <ChatOmniInput
-          onSubmit={handleSubmit}
-          onVoiceSubmit={handleVoiceSubmit}
-          isLoading={isLoading}
-          initialPrompt={activePrompt}
-          availableModels={availableModels}
-          activeModelKey={activeModelKey}
-          activeModelLabel={activeModelLabel}
-          isSwitchingModel={isSwitchingModel}
-          onSelectModel={handleSelectModel}
-        />
+              <span>{modelSwitchError}</span>
+              <button
+                type="button"
+                onClick={() => setModelSwitchError(null)}
+                aria-label="Tutup pesan kesalahan model"
+                className="text-rose-600 dark:text-rose-300 hover:text-rose-800 dark:hover:text-white p-0.5 rounded"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+          <ChatOmniInput
+            onSubmit={handleSubmit}
+            onVoiceSubmit={handleVoiceSubmit}
+            isLoading={isLoading}
+            initialPrompt={activePrompt}
+            availableModels={availableModels}
+            activeModelKey={activeModelKey}
+            activeModelLabel={activeModelLabel}
+            isSwitchingModel={isSwitchingModel}
+            onSelectModel={handleSelectModel}
+          />
+        </div>
       </div>
     </div>
   );

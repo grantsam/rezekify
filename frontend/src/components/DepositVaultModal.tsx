@@ -14,7 +14,8 @@ import { Account, Vault } from '../types/api';
 import { depositVault } from '../services/apiClient';
 import { useToast } from '../context/ToastContext';
 import { formatRupiah } from '../utils/formatters';
-import { MODAL_MOTION_PROPS, useHasBeenOpened, useLatchedValue } from '../utils/motion';
+import { useHasBeenOpened, useLatchedValue } from '../utils/motion';
+import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
 
 export interface DepositVaultModalProps {
   isOpen: boolean;
@@ -113,13 +114,10 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      placement="center"
-      backdrop="blur"
-      motionProps={MODAL_MOTION_PROPS}
-      classNames={{
-        base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 rounded-[32px] shadow-2xl p-6 max-w-md w-full text-slate-900 dark:text-zinc-100',
-        backdrop: 'bg-black/60 backdrop-blur-md',
-      }}
+      {...APP_MODAL_PROPS}
+      classNames={mergeModalClassNames({
+        base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 rounded-[32px] shadow-2xl p-6 max-w-md text-slate-900 dark:text-zinc-100',
+      })}
     >
       <ModalContent>
         {() => (
@@ -129,13 +127,13 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
               el?.closest('[role="dialog"]')?.setAttribute('aria-labelledby', titleId);
             }}
             onSubmit={handleSubmit}
-            className="space-y-5"
+            className="flex flex-col flex-1 min-h-0 overflow-hidden space-y-5"
           >
-            <ModalHeader className="p-0 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+            <ModalHeader className="p-0 flex items-center gap-3 pr-12">
+              <div className="w-10 h-10 shrink-0 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
                 <PiggyBank className="w-5 h-5" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h2 id={titleId} className="text-base font-extrabold text-slate-900 dark:text-white">
                   Nabung ke {activeVault.name}
                 </h2>

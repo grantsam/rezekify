@@ -40,7 +40,8 @@ import {
   AIProtocolType,
   BYOKProfileInput,
 } from '../types/api';
-import { MODAL_MOTION_PROPS, PILL_SPRING, TAUT_EASE, useHasBeenOpened } from '../utils/motion';
+import { PILL_SPRING, TAUT_EASE, useHasBeenOpened } from '../utils/motion';
+import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
 
 export interface SettingsModalProps {
   isOpen: boolean;
@@ -487,7 +488,7 @@ const BYOKModelsSection: React.FC<BYOKModelsSectionProps> = ({
           }
         }}
         placeholder={protocol === 'ANTHROPIC' ? 'claude-3-5-haiku-20241022' : 'gpt-4o-mini'}
-        className="flex-1 bg-white dark:bg-[#0c0c0e] border border-zinc-300 dark:border-zinc-800 focus:border-teal-600 dark:focus:border-teal-500 rounded-2xl px-4 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-500 outline-none font-medium min-h-[38px]"
+        className="flex-1 min-w-0 bg-white dark:bg-[#0c0c0e] border border-zinc-300 dark:border-zinc-800 focus:border-teal-600 dark:focus:border-teal-500 rounded-2xl px-4 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-500 outline-none font-medium min-h-[38px]"
       />
       <Button
         size="sm"
@@ -632,12 +633,12 @@ const BYOKKeysSection: React.FC<BYOKKeysSectionProps> = ({
           className="w-full bg-white dark:bg-[#0c0c0e] border border-zinc-300 dark:border-zinc-800 focus:border-teal-600 dark:focus:border-teal-500 rounded-2xl px-3.5 py-2 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-500 outline-none font-medium min-h-[38px]"
         />
       </div>
-      <div className="sm:col-span-2">
+      <div className="sm:col-span-2 min-w-0">
         <label htmlFor="api-key-input" className="block text-[11px] font-extrabold text-zinc-700 dark:text-zinc-300 mb-1">
           Kunci API (API Key)
         </label>
-        <div className="flex gap-2">
-          <div className="relative flex-1">
+        <div className="flex flex-col sm:flex-row gap-2 min-w-0">
+          <div className="relative flex-1 min-w-0">
             <input
               id="api-key-input"
               type={showKey ? 'text' : 'password'}
@@ -686,7 +687,7 @@ const BYOKKeysSection: React.FC<BYOKKeysSectionProps> = ({
           <ExternalLink className="w-2.5 h-2.5" />
         </a>
       ) : (
-        <span className="text-[11px] text-zinc-600 dark:text-zinc-400 font-medium inline-flex items-center gap-1">
+        <span className="text-[11px] text-zinc-600 dark:text-zinc-400 font-medium inline-flex flex-wrap items-center gap-x-1 gap-y-0.5 justify-end">
           Dapatkan API Key di penyedia endpoint Anda (mis.{' '}
           <a
             href="https://platform.openai.com/api-keys"
@@ -1200,19 +1201,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      backdrop="blur"
-      motionProps={MODAL_MOTION_PROPS}
-      classNames={{
-        base: 'bg-white dark:bg-[#141417] border border-zinc-200 dark:border-zinc-800/80 text-zinc-900 dark:text-zinc-100 max-w-2xl max-h-[90vh] overflow-y-auto rounded-[28px] shadow-2xl shadow-black/15 text-left select-none selection:bg-teal-500/30',
-        backdrop: 'bg-black/60 backdrop-blur-md',
-        closeButton: 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white rounded-xl',
-      }}
+      {...APP_MODAL_PROPS}
+      classNames={mergeModalClassNames({
+        base: 'bg-white dark:bg-[#141417] border border-zinc-200 dark:border-zinc-800/80 text-zinc-900 dark:text-zinc-100 max-w-2xl rounded-[28px] shadow-2xl shadow-black/15 text-left select-none selection:bg-teal-500/30',
+      })}
     >
       <ModalContent>
         {() => (
-          <div>
+          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
             <ModalHeader>
-              <div className="flex items-center justify-between w-full pr-6">
+              <div className="flex items-center justify-between w-full gap-2">
                 <div>
                   <h3 className="font-extrabold text-base sm:text-lg text-zinc-900 dark:text-white">
                     Pengaturan Akun &amp; Sistem
@@ -1259,7 +1257,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         type="button"
                         onClick={() => setActiveTab(tab.id)}
                         aria-pressed={isActive}
-                        className={`relative py-2 px-3 rounded-xl font-extrabold transition-colors flex items-center justify-center gap-2 min-h-[38px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/70 ${
+                        className={`relative py-2 px-1.5 sm:px-3 rounded-xl font-extrabold transition-colors flex items-center justify-center gap-2 min-h-[38px] min-w-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/70 ${
                           isActive
                             ? 'text-white'
                             : 'text-zinc-700 dark:text-zinc-400 hover:text-teal-700 dark:hover:text-teal-300 bg-transparent'

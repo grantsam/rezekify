@@ -173,7 +173,7 @@ export const DashboardPage = () => {
   };
 
   return (
-    <div className="relative min-h-screen bg-slate-50 dark:bg-[#0c0c0e] text-slate-900 dark:text-slate-100 transition-colors duration-300 overflow-x-clip">
+    <div className="relative min-h-[var(--vvh,100dvh)] bg-slate-50 dark:bg-[#0c0c0e] text-slate-900 dark:text-slate-100 transition-colors duration-300 overflow-x-clip">
       <AppLayout
         activeView={activeView}
         onViewChange={handleViewChange}
@@ -198,7 +198,7 @@ export const DashboardPage = () => {
         <main
           className={
             activeView === 'chat'
-              ? 'p-0 max-w-none w-full h-full flex flex-col'
+              ? 'max-w-6xl mx-auto w-full flex-1 min-h-0 flex flex-col overflow-clip px-3 sm:px-6 lg:px-8 py-3 sm:py-5 gap-3'
               : 'max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6 relative z-10'
           }
         >
@@ -207,9 +207,7 @@ export const DashboardPage = () => {
           {activeTxError && (
             <div
               role="alert"
-              className={`p-4 rounded-2xl border bg-rose-500/10 border-rose-500/30 dark:bg-rose-950/40 text-rose-600 dark:text-rose-300 backdrop-blur-xl flex items-start justify-between gap-3 text-sm shadow-lg ${
-                activeView === 'chat' ? 'm-4' : ''
-              }`}
+              className="p-4 rounded-2xl border bg-rose-500/10 border-rose-500/30 dark:bg-rose-950/40 text-rose-600 dark:text-rose-300 backdrop-blur-xl flex items-start justify-between gap-3 text-sm shadow-lg"
             >
               <div className="flex items-start gap-3">
                 <AlertCircle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
@@ -247,7 +245,7 @@ export const DashboardPage = () => {
               initial="initial"
               animate="enter"
               exit="exit"
-              className="w-full"
+              className={activeView === 'chat' ? 'w-full flex-1 min-h-0 flex flex-col' : 'w-full'}
             >
               {activeView === 'overview' && (
                 <OverviewView

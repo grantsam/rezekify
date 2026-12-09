@@ -326,7 +326,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
           </div>
         </div>
       ) : (
-        <div className="flex flex-col p-2.5 gap-2 text-left">
+        <div className="flex flex-col p-2.5 sm:p-3 gap-2 text-left">
           {/* Attached receipt / image chip preview */}
           {file && (
             <div className="flex items-center gap-2 self-start px-2.5 py-1 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-bold text-emerald-700 dark:text-emerald-400">
@@ -350,7 +350,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
             onChange={(e) => setText(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={isLoading}
-            placeholder={placeholder || 'Tanya atau catat keuangan... (Shift+Enter untuk baris baru)'}
+            placeholder={placeholder || 'Tanya atau catat keuangan...'}
             aria-label="Pesan chat keuangan"
             className="w-full bg-transparent text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 font-medium focus:outline-none resize-none min-h-[44px] max-h-[160px] py-1.5 px-2 overflow-y-auto leading-relaxed"
           />
@@ -398,7 +398,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
                       data-testid="in-chat-model-selector"
                       startContent={<Cpu className="w-3.5 h-3.5 shrink-0 text-teal-600 dark:text-teal-400" />}
                       endContent={<ChevronDown className="w-3.5 h-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />}
-                      className="min-h-[36px] h-9 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-zinc-900 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800 text-slate-800 dark:text-zinc-100 text-xs font-semibold max-w-[180px] sm:max-w-[240px]"
+                      className="min-h-[36px] h-9 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-zinc-900 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800 text-slate-800 dark:text-zinc-100 text-xs font-semibold max-w-[140px] sm:max-w-[240px]"
                     >
                       <span className="truncate">
                         {isSwitchingModel
@@ -440,7 +440,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
               onClick={handleSubmit}
               disabled={isSubmitDisabled}
               aria-label="Kirim pesan"
-              title="Kirim pesan (Enter)"
+              title="Kirim pesan (Enter, Shift+Enter untuk baris baru)"
               className="min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold active:scale-95 transition-all shadow-md shadow-emerald-900/20 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
             >
               {isLoading ? (

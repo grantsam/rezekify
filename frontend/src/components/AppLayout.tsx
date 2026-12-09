@@ -5,6 +5,7 @@ import { NotificationBell } from './NotificationBell';
 import { RefreshStatus } from './RefreshStatus';
 import { LogOut, User as UserIcon } from 'lucide-react';
 import { Account, UpcomingBill, User } from '../types/api';
+import { useVisualViewport } from '../hooks/useVisualViewport';
 
 export type DashboardView = 'overview' | 'ledger' | 'vaults' | 'chat' | 'settings';
 
@@ -56,10 +57,17 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   onRefreshData,
 }) => {
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const { isKeyboardOpen } = useVisualViewport();
   const upcomingBillsCount = upcomingBills.length;
 
   return (
-    <div className="min-h-screen w-full bg-slate-50 dark:bg-[#0c0c0e] text-slate-900 dark:text-slate-100 flex flex-col md:flex-row antialiased">
+    <div
+      className={`w-full bg-slate-50 dark:bg-[#0c0c0e] text-slate-900 dark:text-slate-100 flex flex-col md:flex-row antialiased ${
+        activeView === 'chat'
+          ? 'h-[var(--vvh,100dvh)] max-h-[var(--vvh,100dvh)] overflow-clip'
+          : 'min-h-[var(--vvh,100dvh)]'
+      }`}
+    >
       {/* Desktop Fixed Sidebar */}
       <Sidebar
         activeView={activeView}
@@ -80,12 +88,20 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 
       {/* Main Content Area */}
       <div
-        className={`flex-1 flex flex-col min-w-0 min-h-screen pb-20 md:pb-6 relative z-10 transition-[padding] duration-200 ease-out ${
-          isCollapsed ? 'md:pl-20' : 'md:pl-64'
-        }`}
+        className={`flex-1 flex flex-col min-w-0 min-h-0 relative z-10 transition-[padding] duration-200 ease-out ${
+          activeView === 'chat'
+            ? `h-full max-h-full overflow-clip ${
+                isKeyboardOpen ? 'pb-0 md:pb-0' : 'pb-16 md:pb-0'
+              }`
+            : 'min-h-[var(--vvh,100dvh)] pb-20 md:pb-6'
+        } ${isCollapsed ? 'md:pl-20' : 'md:pl-64'}`}
       >
         {/* Global Header Bar */}
-        <header className="sticky top-0 z-20 flex items-center justify-between px-4 sm:px-6 lg:px-8 py-3 bg-white/70 dark:bg-[#141417]/80 backdrop-blur-xl border-b border-slate-200/80 dark:border-zinc-800/80">
+        <header
+          className={`sticky top-0 z-20 ${
+            activeView === 'chat' && isKeyboardOpen ? 'hidden md:flex' : 'flex'
+          } items-center justify-between px-4 sm:px-6 lg:px-8 py-3 bg-white/70 dark:bg-[#141417]/80 backdrop-blur-xl border-b border-slate-200/80 dark:border-zinc-800/80`}
+        >
           <div className="flex items-center gap-2 md:hidden">
             <div className="relative flex items-center justify-center w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-500/30">
               <span className="font-mono font-bold text-slate-900 dark:text-white text-xs">R</span>
@@ -140,12 +156,14 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       </div>
 
       {/* Mobile Fixed Bottom Dock */}
-      <BottomDock
-        activeView={activeView}
-        onViewChange={onViewChange}
-        upcomingBillsCount={upcomingBillsCount}
-        onQuickCapturePress={onQuickCapturePress}
-      />
+      {!(activeView === 'chat' && isKeyboardOpen) && (
+        <BottomDock
+          activeView={activeView}
+          onViewChange={onViewChange}
+          upcomingBillsCount={upcomingBillsCount}
+          onQuickCapturePress={onQuickCapturePress}
+        />
+      )}
     </div>
   );
 };

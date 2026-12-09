@@ -3,7 +3,7 @@ import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Button } from
 import { User as UserIcon, Mail, Send, ShieldCheck, AlertCircle } from 'lucide-react';
 import { User } from '../types/api';
 import { useToast } from '../context/ToastContext';
-import { MODAL_MOTION_PROPS } from '../utils/motion';
+import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
 
 interface ProfileModalProps {
   isOpen: boolean;
@@ -59,13 +59,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      backdrop="blur"
-      motionProps={MODAL_MOTION_PROPS}
-      classNames={{
-        base: 'bg-white/95 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-2xl text-slate-900 dark:text-white max-w-md mx-4 select-none',
+      {...APP_MODAL_PROPS}
+      classNames={mergeModalClassNames({
+        base: 'bg-white/95 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-2xl text-slate-900 dark:text-white max-w-md select-none',
         header: 'border-b border-slate-200/80 dark:border-zinc-800/80 pb-4',
         footer: 'border-t border-slate-200/80 dark:border-zinc-800/80 pt-4',
-      }}
+      })}
     >
       <ModalContent>
         <ModalHeader className="flex items-center gap-3 text-left">

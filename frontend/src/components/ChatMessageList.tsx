@@ -126,12 +126,12 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                   key={prompt}
                   type="button"
                   onClick={() => onSelectPrompt(prompt)}
-                  className="group flex items-center justify-between p-3 rounded-2xl bg-white/80 dark:bg-[#141417]/90 hover:bg-zinc-800/50 border border-slate-200/80 dark:border-zinc-800/80 text-left transition-all active:scale-[0.98] min-h-[44px] shadow-xs"
+                  className="group flex items-center justify-between p-3 rounded-2xl bg-white/80 dark:bg-[#141417]/90 hover:bg-slate-100 dark:hover:bg-zinc-800/50 border border-slate-200/80 dark:border-zinc-800/80 text-left transition-all active:scale-[0.98] min-h-[44px] shadow-xs"
                 >
-                  <span className="text-xs font-bold text-slate-700 dark:text-slate-200 group-hover:text-emerald-500 dark:group-hover:text-emerald-400 line-clamp-2">
+                  <span className="text-xs font-bold text-slate-700 dark:text-slate-200 group-hover:text-emerald-700 dark:group-hover:text-emerald-400 line-clamp-2">
                     {prompt}
                   </span>
-                  <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-500 shrink-0 ml-2 transition-colors" />
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-400 shrink-0 ml-2 transition-colors" />
                 </button>
               ))}
             </div>
@@ -142,7 +142,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   }
 
   return (
-    <div role="log" aria-live="polite" className="space-y-4">
+    <div role="log" aria-live="polite" className="space-y-5">
       {hasOlderMessages && onLoadOlder && (
         <div className="flex flex-col items-center gap-2 pb-1">
           <button
@@ -178,11 +178,11 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
         if (isUser) {
           return (
             <div key={msg.id} className="flex flex-col items-end">
-              <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-tr-xs bg-zinc-800 text-white dark:bg-zinc-800 dark:text-zinc-100 px-4 py-3 text-xs sm:text-sm font-medium shadow-md shadow-zinc-900/10 leading-relaxed whitespace-pre-wrap break-words select-text">
+              <div className="max-w-[86%] sm:max-w-[75%] rounded-2xl rounded-tr-xs bg-zinc-800 text-white dark:bg-zinc-800 dark:text-zinc-100 px-4 py-3 text-xs sm:text-sm font-medium shadow-md shadow-zinc-900/10 leading-relaxed whitespace-pre-wrap break-words select-text">
                 {msg.content}
               </div>
               {formattedTime && (
-                <span className="text-[10px] text-slate-400 dark:text-zinc-400 font-semibold mt-1 mr-1">{formattedTime}</span>
+                <span className="text-[10px] text-slate-400 dark:text-zinc-400 font-semibold mt-1.5 px-1">{formattedTime}</span>
               )}
             </div>
           );
@@ -321,7 +321,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                 />
               )}
 
-              <div className="flex items-center gap-2 ml-1">
+              <div className="flex items-center gap-2 mt-1.5 px-1">
                 {formattedTime && (
                   <span className="text-[10px] text-slate-400 dark:text-zinc-400 font-semibold">{formattedTime}</span>
                 )}

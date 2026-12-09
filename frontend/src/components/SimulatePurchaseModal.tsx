@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Loader2, CheckCircle2, AlertTriangle, Calculator, TrendingDown } from 'lucide-react';
 import { Modal, ModalContent, ModalHeader, ModalBody, Button } from '@heroui/react';
 import { apiFetch } from '../services/apiClient';
-import { MODAL_MOTION_PROPS, useHasBeenOpened } from '../utils/motion';
+import { useHasBeenOpened } from '../utils/motion';
+import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
 
 export interface SimulatePurchaseResponse {
   current_daily_runway: number;
@@ -89,20 +90,18 @@ export const SimulatePurchaseModal: React.FC<SimulatePurchaseModalProps> = ({
       ref={dialogRef}
       isOpen={isOpen}
       onClose={handleClose}
-      backdrop="blur"
       size="lg"
-      motionProps={MODAL_MOTION_PROPS}
-      classNames={{
-        base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white rounded-[28px] shadow-2xl shadow-black/10 max-h-[90vh] text-left select-none',
-        backdrop: 'bg-black/60 backdrop-blur-md',
-        closeButton: 'hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl',
-      }}
+      {...APP_MODAL_PROPS}
+      classNames={mergeModalClassNames({
+        base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white rounded-[28px] shadow-2xl shadow-black/10 text-left select-none',
+      })}
     >
       <ModalContent>
         {() => (
           <form
             onSubmit={handleSimulate}
             noValidate
+            className="flex flex-col flex-1 min-h-0 overflow-hidden"
             ref={(el) => {
               el?.closest('[role="dialog"]')?.setAttribute('aria-labelledby', 'simulate-modal-title');
             }}

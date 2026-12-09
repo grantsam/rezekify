@@ -555,6 +555,33 @@ describe('DashboardPage Component', () => {
       expect(screen.getByTestId('logout-location')).toHaveTextContent('/login?reason=logged_out');
     });
   });
+
+  it('renders chat view inside framed main container with full-height flex chain instead of edge-to-edge p-0', async () => {
+    vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint: string) => {
+      if (endpoint === '/dashboard/summary') return mockSummary;
+      if (endpoint === '/accounts') return mockAccounts;
+      if (endpoint.startsWith('/analytics')) return null;
+      return [];
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={['/dashboard?view=chat']}>
+        <DashboardPage />
+      </MemoryRouter>
+    );
+
+    await screen.findByPlaceholderText(/tanya atau catat keuangan/i);
+
+    const root = container.firstElementChild as HTMLElement;
+    expect(root).toHaveClass('min-h-[var(--vvh,100dvh)]');
+
+    const main = screen.getByRole('main');
+    expect(main).toHaveClass('max-w-6xl', 'mx-auto', 'flex-1', 'min-h-0', 'px-3', 'sm:px-6', 'lg:px-8');
+    expect(main).not.toHaveClass('p-0', 'max-w-none');
+
+    const motionWrapper = main.querySelector('[data-testid="chat-feed-column"]')?.closest('.w-full.flex-1');
+    expect(motionWrapper).toHaveClass('flex-1', 'min-h-0', 'flex', 'flex-col');
+  });
 });
 
 describe('App Component Auth Gating', () => {

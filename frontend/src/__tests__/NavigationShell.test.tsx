@@ -1,5 +1,5 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { act, render, screen, fireEvent } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { Sidebar } from '../components/Sidebar';
 import { BottomDock } from '../components/BottomDock';
 import { AppLayout } from '../components/AppLayout';
@@ -300,6 +300,21 @@ describe('Navigation Shell Components', () => {
     expect(dot).toBeInTheDocument();
   });
 
+  const originalVisualViewportDescriptor = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+  const originalInnerHeightDescriptor = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+
+  afterEach(() => {
+    if (originalVisualViewportDescriptor) {
+      Object.defineProperty(window, 'visualViewport', originalVisualViewportDescriptor);
+    } else {
+      delete (window as unknown as { visualViewport?: VisualViewport }).visualViewport;
+    }
+
+    if (originalInnerHeightDescriptor) {
+      Object.defineProperty(window, 'innerHeight', originalInnerHeightDescriptor);
+    }
+  });
+
   it('does not apply animate-pulse to BottomDock AI Copilot Sparkles icon', () => {
     render(<BottomDock activeView="overview" onViewChange={vi.fn()} />);
 
@@ -307,5 +322,84 @@ describe('Navigation Shell Components', () => {
     const icon = copilotBtn.querySelector('svg');
     expect(icon).not.toBeNull();
     expect(icon).not.toHaveClass('animate-pulse');
+  });
+
+  it('hides BottomDock on chat view when mobile keyboard is open, while keeping it visible on overview or when closed', () => {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 });
+    const mockVV = new EventTarget() as EventTarget & { height: number; offsetTop: number };
+    mockVV.height = 844;
+    mockVV.offsetTop = 0;
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: mockVV });
+
+    const { container, rerender } = render(
+      <AppLayout
+        activeView="chat"
+        onViewChange={vi.fn()}
+        accounts={mockAccounts}
+        user={mockUser}
+        onLogout={vi.fn()}
+        onOpenCreateAccount={vi.fn()}
+      >
+        <div>Chat Content</div>
+      </AppLayout>
+    );
+
+    const rootEl = container.firstElementChild as HTMLElement;
+    const sidebar = container.querySelector('aside');
+    const contentWrapper = sidebar?.nextElementSibling as HTMLElement;
+    const globalHeader = contentWrapper.querySelector('header');
+    expect(rootEl).toHaveClass('h-[var(--vvh,100dvh)]', 'max-h-[var(--vvh,100dvh)]', 'overflow-clip');
+    expect(contentWrapper).toHaveClass('h-full', 'max-h-full', 'overflow-clip', 'pb-16', 'md:pb-0');
+    expect(globalHeader).toHaveClass('flex');
+    expect(globalHeader).not.toHaveClass('hidden');
+    expect(screen.getByRole('navigation', { name: /Navigasi Bawah/i })).toBeInTheDocument();
+
+    act(() => {
+      mockVV.height = 480;
+      mockVV.dispatchEvent(new Event('resize'));
+    });
+
+    expect(contentWrapper).toHaveClass('pb-0', 'md:pb-0');
+    expect(contentWrapper).not.toHaveClass('pb-16');
+    expect(globalHeader).toHaveClass('hidden', 'md:flex');
+    expect(screen.queryByRole('navigation', { name: /Navigasi Bawah/i })).not.toBeInTheDocument();
+
+    // Closing the keyboard on chat view restores the mobile global header and BottomDock
+    act(() => {
+      mockVV.height = 844;
+      mockVV.dispatchEvent(new Event('resize'));
+    });
+
+    expect(globalHeader).toHaveClass('flex');
+    expect(globalHeader).not.toHaveClass('hidden');
+    expect(contentWrapper).toHaveClass('pb-16', 'md:pb-0');
+    expect(screen.getByRole('navigation', { name: /Navigasi Bawah/i })).toBeInTheDocument();
+
+    // Re-open keyboard, then switch back to overview: BottomDock and global header remain visible
+    act(() => {
+      mockVV.height = 480;
+      mockVV.dispatchEvent(new Event('resize'));
+    });
+    expect(globalHeader).toHaveClass('hidden', 'md:flex');
+
+    rerender(
+      <AppLayout
+        activeView="overview"
+        onViewChange={vi.fn()}
+        accounts={mockAccounts}
+        user={mockUser}
+        onLogout={vi.fn()}
+        onOpenCreateAccount={vi.fn()}
+      >
+        <div>Overview Content</div>
+      </AppLayout>
+    );
+
+    expect(globalHeader).toHaveClass('flex');
+    expect(globalHeader).not.toHaveClass('hidden');
+    expect(contentWrapper).toHaveClass('min-h-[var(--vvh,100dvh)]', 'pb-20', 'md:pb-6');
+    expect(contentWrapper).not.toHaveClass('overflow-clip');
+    expect(contentWrapper).not.toHaveClass('overflow-hidden');
+    expect(screen.getByRole('navigation', { name: /Navigasi Bawah/i })).toBeInTheDocument();
   });
 });
