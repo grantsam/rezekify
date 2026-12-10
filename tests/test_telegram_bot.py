@@ -611,7 +611,7 @@ def test_telegram_model_command_lists_and_switches(db_session, sample_user):
     db_session.commit()
 
     list_reply = gateway.process_text_message(chat_id=777001, text="/model")
-    assert "[0] Shared Platform — Gemini 2.5 Flash ✅" in list_reply
+    assert "[0] Model Bawaan Platform — Auto (Rotasi Otomatis) ✅" in list_reply
     assert "[1] OpenRouter" in list_reply
     assert "gpt-4o" in list_reply
     assert "[2] OpenRouter" in list_reply
@@ -629,16 +629,17 @@ def test_telegram_model_command_lists_and_switches(db_session, sample_user):
     assert "<code>gpt-4o</code>" in switch_reply
 
     list_after_switch = gateway.process_text_message(chat_id=777001, text="/model")
-    assert "[0] Shared Platform — Gemini 2.5 Flash ✅" not in list_after_switch
+    assert "[0] Model Bawaan Platform — Auto (Rotasi Otomatis) ✅" not in list_after_switch
     assert "gpt-4o</code> ✅" in list_after_switch
 
-    # Switch back to [0] Shared Platform
+    # Switch back to [0] Model Bawaan Platform — Auto (Rotasi Otomatis)
     reset_reply = gateway.process_text_message(chat_id=777001, text="/model 0")
     db_session.refresh(user_settings)
     assert user_settings.is_custom_ai_enabled is False
     assert user_settings.ai_provider == AIProvider.SYSTEM
-    assert user_settings.ai_model == "gemini-2.5-flash"
-    assert "Shared Platform" in reset_reply
+    assert user_settings.shared_model_id is None
+    assert user_settings.ai_model == "auto"
+    assert "Auto (Rotasi Otomatis)" in reset_reply
     assert "<b>" in reset_reply
 
     # Invalid index -> clean HTML error

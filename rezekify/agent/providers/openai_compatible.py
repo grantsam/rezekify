@@ -13,9 +13,14 @@ from rezekify.agent.providers.base import (
 )
 from rezekify.services.media_security import audio_extension_for_mime
 
-# ponytail: transcription model pinned to whisper-1. Upgrade to a configurable STT
-# model field only if users need a non-default transcription model.
-_TRANSCRIBE_MODEL = "whisper-1"
+def _resolve_transcribe_model(base_url: str, model: str) -> str:
+    """Selects STT model: explicit whisper/transcribe model, Groq turbo, or whisper-1."""
+    lower_model = (model or "").lower()
+    if "whisper" in lower_model or "transcribe" in lower_model:
+        return model
+    if "groq.com" in (base_url or "").lower():
+        return "whisper-large-v3-turbo"
+    return "whisper-1"
 
 
 class OpenAICompatibleAdapter:
@@ -88,7 +93,7 @@ class OpenAICompatibleAdapter:
                 resp = client.post(
                     f"{self.config.base_url}/audio/transcriptions",
                     files={"file": (filename, audio_bytes, norm_mime)},
-                    data={"model": _TRANSCRIBE_MODEL},
+                    data={"model": _resolve_transcribe_model(self.config.base_url, self.config.model)},
                     headers={"Authorization": f"Bearer {self.config.api_key}"},
                 )
                 self._raise_for_http_error(resp)

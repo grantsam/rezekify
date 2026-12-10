@@ -191,6 +191,7 @@ export const DashboardPage = () => {
         onLogout={handleLogout}
         onOpenCreateAccount={modals.openCreateAccount}
         onOpenSettings={modals.openSettingsModal}
+        onOpenAdmin={() => navigate('/admin')}
         onQuickCapturePress={() => {
           setChatPrompt('');
           handleViewChange('chat');

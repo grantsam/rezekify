@@ -566,8 +566,10 @@ def test_put_multi_profile_byok_saves_sanitizes_and_preserves_existing_keys(api_
     avail = ai_data["available_models"]
     assert avail[0]["source"] == "SYSTEM"
     assert avail[0]["profile_id"] is None
-    assert avail[0]["profile_name"] == "Shared Platform"
-    assert avail[0]["model"] == "gemini-2.5-flash"
+    assert avail[0]["shared_model_id"] is None
+    assert avail[0]["profile_name"] == "Model Bawaan Platform"
+    assert avail[0]["model"] == "auto"
+    assert avail[0]["label"] == "Model Bawaan Platform: Auto (Rotasi Otomatis)"
     assert [(m["profile_id"], m["model"]) for m in avail[1:]] == [
         ("prof-openai", "gpt-4o-mini"),
         ("prof-openai", "gpt-4o"),

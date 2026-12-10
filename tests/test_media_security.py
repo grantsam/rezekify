@@ -440,6 +440,9 @@ def test_telegram_forwards_detected_mime_types_for_png_webp_and_voice(db_session
         assert reply == "OK"
         assert gateway.orchestrator.handle_message.call_args.kwargs["mime_type"] == expected_mime
 
+    from rezekify.core.rate_limit import RateLimiter
+    RateLimiter.reset_all()
+
     for audio_payload, expected_mime in [
         (b"RIFF\x24\x00\x00\x00WAVEfmt ", "audio/wav"),
         (b"\x1a\x45\xdf\xa3webm-voice", "audio/webm"),

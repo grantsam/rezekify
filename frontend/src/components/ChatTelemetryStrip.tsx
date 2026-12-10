@@ -1,13 +1,15 @@
 import React from 'react';
 import { Loader2, RotateCcw, ArrowLeft } from 'lucide-react';
 import { Button } from '@heroui/react';
-import { TelemetrySnapshot } from '../types/api';
+import { SharedQuotaStatus, TelemetrySnapshot } from '../types/api';
 
 export interface ChatTelemetryStripProps {
   telemetry: TelemetrySnapshot | null;
   onResetChat: () => Promise<void> | void;
   isResetting?: boolean;
   providerLabel?: string;
+  sharedQuota?: SharedQuotaStatus | null;
+  isCustomAiEnabled?: boolean;
   onNavigateToOverview?: () => void;
 }
 
@@ -31,13 +33,50 @@ const HEALTH_STATUS_LABELS: Record<string, string> = {
   CRITICAL: 'Hemat Ketat',
 };
 
+function resolveQuotaBadge(
+  sharedQuota?: SharedQuotaStatus | null,
+  isCustomAiEnabled?: boolean
+): { text: string; toneClass: string } | null {
+  if (isCustomAiEnabled) {
+    return {
+      text: 'Kunci Pribadi',
+      toneClass: 'bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/30',
+    };
+  }
+  if (!sharedQuota) {
+    return null;
+  }
+  if (sharedQuota.is_paused) {
+    return {
+      text: 'Shared AI Dijeda',
+      toneClass: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30',
+    };
+  }
+  if (sharedQuota.remaining_today <= 0 || sharedQuota.is_global_cap_reached) {
+    return {
+      text: 'Kuota Habis',
+      toneClass: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30',
+    };
+  }
+  const isLow = sharedQuota.remaining_today <= 5;
+  return {
+    text: `Kuota Harian: ${sharedQuota.remaining_today}/${sharedQuota.daily_limit}`,
+    toneClass: isLow
+      ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30'
+      : 'bg-slate-100 dark:bg-zinc-800/80 text-slate-700 dark:text-zinc-200 border-slate-200/80 dark:border-zinc-700/80',
+  };
+}
+
 export const ChatTelemetryStrip: React.FC<ChatTelemetryStripProps> = ({
   telemetry,
   onResetChat,
   isResetting = false,
   providerLabel,
+  sharedQuota,
+  isCustomAiEnabled = false,
   onNavigateToOverview,
 }) => {
+  const quotaBadge = resolveQuotaBadge(sharedQuota, isCustomAiEnabled);
   return (
     <header className="w-full px-4 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 sm:gap-4 text-left select-none">
       <div className="flex items-center justify-between gap-2 sm:contents">
@@ -54,8 +93,16 @@ export const ChatTelemetryStrip: React.FC<ChatTelemetryStripProps> = ({
           </Button>
         )}
 
-        {/* Provider Label & Reset Chat Button */}
-        <div className="flex items-center gap-2 ml-auto shrink-0 sm:order-3">
+        {/* Provider Label, Quota Badge & Reset Chat Button */}
+        <div className="flex flex-wrap items-center justify-end gap-2 ml-auto shrink-0 sm:order-3">
+          {quotaBadge && (
+            <span
+              data-testid="shared-quota-badge"
+              className={`inline-flex items-center px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold tracking-wide border tabular-nums ${quotaBadge.toneClass}`}
+            >
+              {quotaBadge.text}
+            </span>
+          )}
           {providerLabel && (
             <span
               data-testid="active-model-badge"

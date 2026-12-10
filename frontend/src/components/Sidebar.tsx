@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   Sparkles,
   ReceiptText,
+  Shield,
   ShieldCheck,
   Settings,
   ChevronLeft,
@@ -29,6 +30,7 @@ export interface SidebarProps {
   onLogout: () => void;
   onOpenCreateAccount?: () => void;
   onOpenSettings?: () => void;
+  onOpenAdmin?: () => void;
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
   isDarkMode?: boolean;
@@ -45,6 +47,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   user,
   onLogout,
   onOpenSettings,
+  onOpenAdmin,
   isCollapsed = false,
   onToggleCollapse,
   isDarkMode = true,
@@ -174,6 +177,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </Button>
             );
           })}
+          {user?.is_admin === true && (
+            <Button
+              variant="light"
+              onPress={() => {
+                if (onOpenAdmin) {
+                  onOpenAdmin();
+                  return;
+                }
+                if (typeof window !== 'undefined') {
+                  window.location.assign('/admin');
+                }
+              }}
+              title="Panel Admin"
+              className={`transition-all duration-200 font-bold ${
+                isCollapsed
+                  ? 'w-12 h-12 min-w-[48px] p-0 rounded-2xl flex items-center justify-center mx-auto'
+                  : 'w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl text-xs min-h-[42px] h-auto'
+              } text-slate-600 dark:text-zinc-400 hover:text-emerald-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-zinc-800/50 bg-transparent`}
+            >
+              <div className="flex items-center justify-center gap-3 truncate">
+                <Shield className="w-5 h-5 shrink-0 text-slate-600 dark:text-zinc-400" />
+                {!isCollapsed && <span className="truncate">Panel Admin</span>}
+              </div>
+            </Button>
+          )}
         </nav>
       </div>
 

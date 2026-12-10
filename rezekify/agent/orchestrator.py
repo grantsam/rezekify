@@ -4,7 +4,7 @@ import asyncio
 import json
 import re
 from decimal import Decimal
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -22,7 +22,13 @@ from rezekify.db.models import (
     AIProvider,
     Category,
     CategoryType,
+    PlatformAIConfig,
     UserSettings,
+)
+from rezekify.services.ai_guardrails import (
+    check_input_guardrail,
+    sanitize_agent_reply,
+    sanitize_trace_value,
 )
 from rezekify.services.chat_memory import (
     format_conversation_window,
@@ -32,10 +38,24 @@ from rezekify.services.chat_memory import (
 )
 from rezekify.services.ledger import LedgerService
 from rezekify.services.runway import RunwayService
+from rezekify.services.shared_ai import (
+    has_configured_shared_providers,
+    resolve_shared_execution_plan,
+)
 
 _CONTEXT_OVERFLOW_REPLY = (
     "Permintaan atau data terlalu panjang untuk kapasitas konteks model AI. "
     "Coba persempit rentang tanggal pertanyaan, bersihkan riwayat chat, atau pilih model dengan kapasitas konteks lebih besar."
+)
+_SHARED_MANUAL_ERROR_REPLY = (
+    "Model AI yang Anda pilih sedang tidak merespons atau mencapai batas layanan. "
+    "Data keuangan Anda tetap aman dan tidak ada perubahan yang disimpan. "
+    "Silakan ganti pilihan model Anda ke Auto (Rotasi Otomatis) di Pengaturan atau kirim ulang pesan beberapa saat lagi."
+)
+_SHARED_ALL_FAILED_REPLY = (
+    "Seluruh layanan AI platform sedang sibuk atau sementara tidak dapat dijangkau. "
+    "Data keuangan Anda tetap aman dan tidak ada transaksi yang berubah. "
+    "Silakan coba lagi beberapa saat atau gunakan Kunci API Pribadi (BYOK) di menu Pengaturan."
 )
 
 
@@ -159,6 +179,131 @@ class AgentOrchestrator:
             return resolved_agent, True
         return resolved_agent or self.agent, False
 
+    def _get_guardrail_mode(self) -> str:
+        """Reads configured guardrail_mode safely without side effects."""
+        try:
+            cfg = self.db.query(PlatformAIConfig).filter(PlatformAIConfig.id == 1).first()
+            if cfg and cfg.guardrail_mode:
+                return str(cfg.guardrail_mode)
+        except Exception:
+            pass
+        return "STRICT_FINANCE"
+
+    def _get_user_shared_model_id(self, user_id: Optional[UUID]) -> Optional[UUID]:
+        """Returns the user's selected shared_model_id (None means Auto mode)."""
+        if not user_id:
+            return None
+        rec = self.db.query(UserSettings).filter(UserSettings.user_id == user_id).first()
+        if rec is None or rec.shared_model_id is None:
+            return None
+        return rec.shared_model_id if isinstance(rec.shared_model_id, UUID) else UUID(str(rec.shared_model_id))
+
+    def _should_use_shared_db_runtime(self, is_custom: bool) -> bool:
+        """Uses DB-backed shared multi-provider runtime for SYSTEM users when providers exist."""
+        return (not is_custom) and has_configured_shared_providers(self.db)
+
+    def _shared_runner(self) -> ReActAgent:
+        """Returns a ReActAgent instance capable of executing shared provider plans."""
+        if isinstance(self.agent, ReActAgent):
+            return self.agent
+        return ReActAgent(gemini_pool=self.key_pool)
+
+    def _run_shared_input(
+        self,
+        user_id: Optional[UUID],
+        text: str,
+        image_bytes: Optional[bytes] = None,
+        mime_type: str = "image/jpeg",
+        user_context: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        modality: Literal["text", "vision"] = "vision" if image_bytes else "text"
+        shared_model_id = self._get_user_shared_model_id(user_id)
+        candidates = resolve_shared_execution_plan(
+            self.db, modality=modality, shared_model_id=shared_model_id
+        )
+        return self._shared_runner().execute_shared_input(
+            db=self.db,
+            candidates=candidates,
+            text=text,
+            image_bytes=image_bytes,
+            mime_type=mime_type,
+            user_context=user_context,
+            manual_selection=shared_model_id is not None,
+            guardrail_mode=self._get_guardrail_mode(),
+        )
+
+    async def _arun_shared_input(
+        self,
+        user_id: Optional[UUID],
+        text: str,
+        image_bytes: Optional[bytes] = None,
+        mime_type: str = "image/jpeg",
+        user_context: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        modality: Literal["text", "vision"] = "vision" if image_bytes else "text"
+        shared_model_id = self._get_user_shared_model_id(user_id)
+        candidates = resolve_shared_execution_plan(
+            self.db, modality=modality, shared_model_id=shared_model_id
+        )
+        return await self._shared_runner().aexecute_shared_input(
+            db=self.db,
+            candidates=candidates,
+            text=text,
+            image_bytes=image_bytes,
+            mime_type=mime_type,
+            user_context=user_context,
+            manual_selection=shared_model_id is not None,
+            guardrail_mode=self._get_guardrail_mode(),
+        )
+
+    def _run_shared_audio(
+        self,
+        user_id: UUID,
+        audio_bytes: bytes,
+        mime_type: str,
+        caption: Optional[str],
+    ) -> Dict[str, Any]:
+        shared_model_id = self._get_user_shared_model_id(user_id)
+        candidates = resolve_shared_execution_plan(
+            self.db, modality="audio", shared_model_id=shared_model_id
+        )
+        if not candidates and shared_model_id is None and self.agent and getattr(self.agent, "groq_pool", None):
+            return self.agent.process_audio(
+                audio_bytes=audio_bytes, mime_type=mime_type, text_context=caption
+            )
+        return self._shared_runner().execute_shared_audio(
+            db=self.db,
+            candidates=candidates,
+            audio_bytes=audio_bytes,
+            mime_type=mime_type,
+            text_context=caption,
+            manual_selection=shared_model_id is not None,
+        )
+
+    async def _arun_shared_audio(
+        self,
+        user_id: UUID,
+        audio_bytes: bytes,
+        mime_type: str,
+        caption: Optional[str],
+    ) -> Dict[str, Any]:
+        shared_model_id = self._get_user_shared_model_id(user_id)
+        candidates = resolve_shared_execution_plan(
+            self.db, modality="audio", shared_model_id=shared_model_id
+        )
+        if not candidates and shared_model_id is None and self.agent and getattr(self.agent, "groq_pool", None):
+            return await self.agent.aprocess_audio(
+                audio_bytes=audio_bytes, mime_type=mime_type, text_context=caption
+            )
+        return await self._shared_runner().aexecute_shared_audio(
+            db=self.db,
+            candidates=candidates,
+            audio_bytes=audio_bytes,
+            mime_type=mime_type,
+            text_context=caption,
+            manual_selection=shared_model_id is not None,
+        )
+
     def extract_entities(
         self,
         text: str,
@@ -178,6 +323,14 @@ class AgentOrchestrator:
                 "status_code": 401,
                 "detail": "Konfigurasi profil atau kunci API BYOK aktif tidak valid.",
             }
+
+        if self._should_use_shared_db_runtime(is_custom):
+            return self._run_shared_input(
+                user_id=user_id,
+                text=text,
+                image_bytes=image_bytes,
+                mime_type=mime_type or "image/jpeg",
+            )
 
         if agent_to_use:
             uid = user_id or UUID("00000000-0000-0000-0000-000000000000")
@@ -258,6 +411,21 @@ class AgentOrchestrator:
                 "telemetry": self._safe_get_telemetry(user_id),
             }
 
+        if action == "shared_error":
+            reply = (
+                _SHARED_MANUAL_ERROR_REPLY
+                if entities.get("manual_selection")
+                else _SHARED_ALL_FAILED_REPLY
+            )
+            return {
+                "reply": sanitize_agent_reply(reply),
+                "transaction_id": None,
+                "transaction": None,
+                "telemetry": self._safe_get_telemetry(user_id),
+                "is_infrastructure_failure": True,
+                "error_type": "shared_error",
+            }
+
         if action == "byok_error":
             reason = entities.get("reason")
             detail = entities.get("detail", "")
@@ -292,7 +460,7 @@ class AgentOrchestrator:
                     else:
                         reply = f"❌ Terjadi kendala pada endpoint AI kustom Anda (HTTP {status_code}). Silakan periksa di menu Pengaturan."
             return {
-                "reply": reply,
+                "reply": sanitize_agent_reply(reply),
                 "transaction_id": None,
                 "transaction": None,
                 "telemetry": self._safe_get_telemetry(user_id),
@@ -517,7 +685,7 @@ class AgentOrchestrator:
         raw_reply = entities.get("raw") or entities.get("message")
         if raw_reply and isinstance(raw_reply, str) and raw_reply.strip() and not raw_reply.strip().startswith("{"):
             return {
-                "reply": raw_reply.strip(),
+                "reply": sanitize_agent_reply(raw_reply.strip()),
                 "transaction_id": None,
                 "transaction": None,
                 "telemetry": self._safe_get_telemetry(user_id),
@@ -585,18 +753,21 @@ class AgentOrchestrator:
             tool_name=tool_name,
             arguments=turn.tool_args or {},
         )
+        safe_thought = sanitize_agent_reply(turn.thought) if turn.thought else turn.thought
+        safe_args = sanitize_trace_value(turn.tool_args)
+        safe_obs = sanitize_trace_value(observation)
         traces.append({
             "hop": hop + 1,
-            "thought": turn.thought,
+            "thought": safe_thought,
             "tool_name": tool_name,
-            "tool_args": turn.tool_args,
-            "observation": observation,
+            "tool_args": safe_args,
+            "observation": safe_obs,
         })
         tx_meta, tx_id = _extract_executed_transaction(tool_name, observation)
-        obs_str = truncate_tool_observation(observation)
+        obs_str = truncate_tool_observation(safe_obs)
         action_desc = f"Memanggil alat '{tool_name}'"
-        if turn.thought:
-            action_desc = f"Penalaran: {turn.thought}. {action_desc}"
+        if safe_thought:
+            action_desc = f"Penalaran: {safe_thought}. {action_desc}"
         updated_context = history_context + (
             f"\n\n[TINDAKAN ASISTEN]: {action_desc}\n"
             f"[OBSERVASI DARI {tool_name}]: {obs_str}\n"
@@ -616,22 +787,23 @@ class AgentOrchestrator:
         executed_tx_meta: Optional[Dict[str, Any]],
     ) -> Dict[str, Any]:
         """Builds final ReAct loop output when model stops calling tools."""
-        if turn.thought:
+        safe_thought = sanitize_agent_reply(turn.thought) if turn.thought else turn.thought
+        if safe_thought:
             traces.append({
                 "hop": hop + 1,
-                "thought": turn.thought,
+                "thought": safe_thought,
                 "tool_name": None,
                 "tool_args": None,
                 "observation": None,
             })
         return {
-            "reply": turn.final_response or raw_text,
+            "reply": sanitize_agent_reply(turn.final_response or raw_text),
             "transaction_id": executed_tx_id,
             "transaction": executed_tx_meta,
             "telemetry": self._safe_get_telemetry(user_id),
             "hops": hops,
-            "traces": traces,
-            "thought": turn.thought,
+            "traces": sanitize_trace_value(traces),
+            "thought": safe_thought,
         }
 
     def _ceiling_loop_response(
@@ -650,14 +822,17 @@ class AgentOrchestrator:
             if last_observation_summary
             else "Permintaan Anda telah kami proses."
         )
+        safe_thought = (
+            sanitize_agent_reply(turn.thought) if (turn and turn.thought) else (turn.thought if turn else None)
+        )
         return {
-            "reply": safe_reply,
+            "reply": sanitize_agent_reply(safe_reply),
             "transaction_id": executed_tx_id,
             "transaction": executed_tx_meta,
             "telemetry": self._safe_get_telemetry(user_id),
             "hops": hops,
-            "traces": traces,
-            "thought": turn.thought if turn else None,
+            "traces": sanitize_trace_value(traces),
+            "thought": safe_thought,
         }
 
     def run_autonomous_loop(
@@ -673,7 +848,8 @@ class AgentOrchestrator:
         """
         traces: list[Dict[str, Any]] = []
         agent_to_use, is_custom = self._resolve_effective_agent(user_id)
-        if not agent_to_use:
+        use_shared = self._should_use_shared_db_runtime(is_custom)
+        if not use_shared and not agent_to_use:
             return self._no_agent_loop_response(user_id, is_custom)
 
         runway_report, history_context = self._prepare_autonomous_context(
@@ -688,20 +864,28 @@ class AgentOrchestrator:
         for hop in range(max_turns):
             hops += 1
             trimmed_context = trim_history_context(history_context)
-            if hasattr(agent_to_use, "process_input"):
+            if use_shared:
+                llm_res = self._run_shared_input(
+                    user_id=user_id,
+                    text=trimmed_context,
+                    user_context=runway_report,
+                )
+            elif agent_to_use is None:
+                return self._no_agent_loop_response(user_id, is_custom)
+            elif hasattr(agent_to_use, "process_input"):
                 llm_res = agent_to_use.process_input(
                     user_id=user_id,
                     text=trimmed_context,
                     user_context=runway_report,
                 )
             else:
-                llm_res = agent_to_use.aprocess_input(
+                llm_res = agent_to_use.aprocess_input(  # type: ignore[assignment]
                     user_id=user_id,
                     text=trimmed_context,
                     user_context=runway_report,
                 )
 
-            if isinstance(llm_res, dict) and llm_res.get("action") in ("byok_error", "context_overflow"):
+            if isinstance(llm_res, dict) and llm_res.get("action") in ("byok_error", "context_overflow", "shared_error"):
                 err_res = self._execute_action(user_id, llm_res, prompt)
                 err_res["hops"] = hops
                 err_res["traces"] = traces
@@ -742,7 +926,8 @@ class AgentOrchestrator:
         """Closed-loop ReAct execution asynchronously: Prompt -> LLM -> Tool -> Observation -> LLM -> Final Answer."""
         traces: list[Dict[str, Any]] = []
         agent_to_use, is_custom = self._resolve_effective_agent(user_id)
-        if not agent_to_use:
+        use_shared = self._should_use_shared_db_runtime(is_custom)
+        if not use_shared and not agent_to_use:
             return self._no_agent_loop_response(user_id, is_custom)
 
         runway_report, history_context = self._prepare_autonomous_context(
@@ -757,7 +942,15 @@ class AgentOrchestrator:
         for hop in range(max_turns):
             hops += 1
             trimmed_context = trim_history_context(history_context)
-            if hasattr(agent_to_use, "aprocess_input"):
+            if use_shared:
+                llm_res = await self._arun_shared_input(
+                    user_id=user_id,
+                    text=trimmed_context,
+                    user_context=runway_report,
+                )
+            elif agent_to_use is None:
+                return self._no_agent_loop_response(user_id, is_custom)
+            elif hasattr(agent_to_use, "aprocess_input"):
                 llm_res = await agent_to_use.aprocess_input(
                     user_id=user_id,
                     text=trimmed_context,
@@ -770,7 +963,7 @@ class AgentOrchestrator:
                     user_context=runway_report,
                 )
 
-            if isinstance(llm_res, dict) and llm_res.get("action") in ("byok_error", "context_overflow"):
+            if isinstance(llm_res, dict) and llm_res.get("action") in ("byok_error", "context_overflow", "shared_error"):
                 err_res = self._execute_action(user_id, llm_res, prompt)
                 err_res["hops"] = hops
                 err_res["traces"] = traces
@@ -845,7 +1038,7 @@ class AgentOrchestrator:
         """Normalizes orchestrator execution result into structured metadata output."""
         if not isinstance(res, dict):
             return {
-                "reply": "" if res is None else str(res),
+                "reply": sanitize_agent_reply("" if res is None else str(res)),
                 "transaction_id": None,
                 "transaction": None,
                 "telemetry": None,
@@ -853,13 +1046,16 @@ class AgentOrchestrator:
             }
         raw_reply = res.get("reply", "")
         reply = raw_reply if isinstance(raw_reply, str) else ("" if raw_reply is None else str(raw_reply))
-        return {
-            "reply": reply,
+        meta = {
+            "reply": sanitize_agent_reply(reply),
             "transaction_id": res.get("transaction_id"),
             "transaction": res.get("transaction"),
             "telemetry": res.get("telemetry"),
             "is_autonomous": is_autonomous,
         }
+        if res.get("is_infrastructure_failure"):
+            meta["is_infrastructure_failure"] = True
+        return meta
 
     def handle_message_with_meta(
         self,
@@ -936,8 +1132,9 @@ class AgentOrchestrator:
             }
 
         active_agent, is_custom = self._resolve_effective_agent(user_id)
+        use_shared = self._should_use_shared_db_runtime(is_custom)
 
-        if not active_agent:
+        if not use_shared and not active_agent:
             reply = (
                 "❌ Konfigurasi profil atau kunci API AI kustom Anda tidak valid. Silakan periksa di menu Pengaturan."
                 if is_custom
@@ -953,11 +1150,19 @@ class AgentOrchestrator:
             }
 
         try:
-            parsed_result = active_agent.process_audio(
-                audio_bytes=audio_bytes,
-                mime_type=mime_type or "audio/webm",
-                text_context=caption,
-            )
+            if use_shared:
+                parsed_result = self._run_shared_audio(
+                    user_id=user_id,
+                    audio_bytes=audio_bytes,
+                    mime_type=mime_type or "audio/webm",
+                    caption=caption,
+                )
+            else:
+                parsed_result = active_agent.process_audio(
+                    audio_bytes=audio_bytes,
+                    mime_type=mime_type or "audio/webm",
+                    text_context=caption,
+                )
         except Exception as e:
             return {
                 "transcription": "",
@@ -981,21 +1186,36 @@ class AgentOrchestrator:
                 "telemetry": None,
             }
 
+        if transcription:
+            guard = check_input_guardrail(transcription, mode=self._get_guardrail_mode())
+            if not guard.allowed:
+                return {
+                    "transcription": sanitize_agent_reply(transcription),
+                    "reply": guard.refusal_message or "Permintaan di luar topik keuangan pribadi.",
+                    "success": False,
+                    "transaction_id": None,
+                    "transaction": None,
+                    "telemetry": self._safe_get_telemetry(user_id),
+                }
+
         res = self._execute_action(user_id, parsed_result, transcription or caption or "")
-        reply = res.get("reply", "") if isinstance(res, dict) else res
+        reply = sanitize_agent_reply(str(res.get("reply", "") if isinstance(res, dict) else res))
         tx_id = res.get("transaction_id") if isinstance(res, dict) else None
         tx = res.get("transaction") if isinstance(res, dict) else None
         telemetry = res.get("telemetry") if isinstance(res, dict) else None
 
-        return {
+        out = {
             "transcription": transcription,
             "reply": reply,
-            "success": action not in ("unknown", "byok_error"),
+            "success": action not in ("unknown", "byok_error", "shared_error"),
             "parsed_data": parsed_result,
             "transaction_id": tx_id,
             "transaction": tx,
             "telemetry": telemetry,
         }
+        if action == "shared_error":
+            out["is_infrastructure_failure"] = True
+        return out
 
     async def extract_entities_async(
         self,
@@ -1016,6 +1236,14 @@ class AgentOrchestrator:
                 "status_code": 401,
                 "detail": "Konfigurasi profil atau kunci API BYOK aktif tidak valid.",
             }
+
+        if self._should_use_shared_db_runtime(is_custom):
+            return await self._arun_shared_input(
+                user_id=user_id,
+                text=text,
+                image_bytes=image_bytes,
+                mime_type=mime_type or "image/jpeg",
+            )
 
         if agent_to_use:
             uid = user_id or UUID("00000000-0000-0000-0000-000000000000")
@@ -1098,8 +1326,9 @@ class AgentOrchestrator:
             }
 
         active_agent, is_custom = self._resolve_effective_agent(user_id)
+        use_shared = self._should_use_shared_db_runtime(is_custom)
 
-        if not active_agent:
+        if not use_shared and not active_agent:
             reply = (
                 "❌ Konfigurasi profil atau kunci API AI kustom Anda tidak valid. Silakan periksa di menu Pengaturan."
                 if is_custom
@@ -1115,11 +1344,19 @@ class AgentOrchestrator:
             }
 
         try:
-            parsed_result = await active_agent.aprocess_audio(
-                audio_bytes=audio_bytes,
-                mime_type=mime_type or "audio/webm",
-                text_context=caption,
-            )
+            if use_shared:
+                parsed_result = await self._arun_shared_audio(
+                    user_id=user_id,
+                    audio_bytes=audio_bytes,
+                    mime_type=mime_type or "audio/webm",
+                    caption=caption,
+                )
+            else:
+                parsed_result = await active_agent.aprocess_audio(
+                    audio_bytes=audio_bytes,
+                    mime_type=mime_type or "audio/webm",
+                    text_context=caption,
+                )
         except Exception as e:
             return {
                 "transcription": "",
@@ -1143,21 +1380,36 @@ class AgentOrchestrator:
                 "telemetry": None,
             }
 
+        if transcription:
+            guard = check_input_guardrail(transcription, mode=self._get_guardrail_mode())
+            if not guard.allowed:
+                return {
+                    "transcription": sanitize_agent_reply(transcription),
+                    "reply": guard.refusal_message or "Permintaan di luar topik keuangan pribadi.",
+                    "success": False,
+                    "transaction_id": None,
+                    "transaction": None,
+                    "telemetry": self._safe_get_telemetry(user_id),
+                }
+
         res = self._execute_action(user_id, parsed_result, transcription or caption or "")
-        reply = res.get("reply", "") if isinstance(res, dict) else res
+        reply = sanitize_agent_reply(str(res.get("reply", "") if isinstance(res, dict) else res))
         tx_id = res.get("transaction_id") if isinstance(res, dict) else None
         tx = res.get("transaction") if isinstance(res, dict) else None
         telemetry = res.get("telemetry") if isinstance(res, dict) else None
 
-        return {
+        out = {
             "transcription": transcription,
             "reply": reply,
-            "success": action not in ("unknown", "byok_error"),
+            "success": action not in ("unknown", "byok_error", "shared_error"),
             "parsed_data": parsed_result,
             "transaction_id": tx_id,
             "transaction": tx,
             "telemetry": telemetry,
         }
+        if action == "shared_error":
+            out["is_infrastructure_failure"] = True
+        return out
 
 
 _ORIGINAL_EXTRACT_ENTITIES = AgentOrchestrator.extract_entities

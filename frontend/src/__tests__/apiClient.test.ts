@@ -41,6 +41,24 @@ import {
   apiClient,
 } from '../services/apiClient';
 import {
+  getAdminOverview,
+  listSharedProviders,
+  createSharedProvider,
+  updateSharedProvider,
+  deleteSharedProvider,
+  addSharedKey,
+  updateSharedKey,
+  deleteSharedKey,
+  addSharedModel,
+  updateSharedModel,
+  deleteSharedModel,
+  testSharedProvider,
+  getPlatformConfig,
+  updatePlatformConfig,
+  listAdminUsers,
+  updateAdminUserQuota,
+} from '../services/adminApi';
+import {
   Account,
   AccountUpdateRequest,
   Transaction,
@@ -1767,6 +1785,61 @@ describe('Google OAuth API client helpers', () => {
 
   it('getGoogleOAuthStartUrl returns backend Google OAuth start endpoint', () => {
     expect(getGoogleOAuthStartUrl()).toBe('http://localhost:8000/api/v1/auth/google/start');
+  });
+});
+
+describe('adminApi wrappers', () => {
+  beforeEach(() => {
+    setAuthToken('admin-token');
+  });
+
+  it('calls all /admin/* endpoints with expected HTTP methods, paths, and payloads', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: true }),
+    });
+    global.fetch = fetchMock;
+
+    await getAdminOverview();
+    await listSharedProviders();
+    await createSharedProvider({ name: 'Gemini', protocol: 'GEMINI', priority: 10, is_enabled: true });
+    await updateSharedProvider('p1', { is_enabled: false });
+    await deleteSharedProvider('p1');
+    await addSharedKey('p1', { label: 'K1', api_key: 'AIzaTest1234', is_enabled: true });
+    await updateSharedKey('k1', { reset_cooldown: true });
+    await deleteSharedKey('k1');
+    await addSharedModel('p1', { model_name: 'gemini-2.5-flash', display_name: 'Flash' });
+    await updateSharedModel('m1', { is_user_selectable: false });
+    await deleteSharedModel('m1');
+    await testSharedProvider('p1', { key_id: 'k1' });
+    await getPlatformConfig();
+    await updatePlatformConfig({ is_shared_ai_paused: true });
+    await listAdminUsers('budi@rezekify.id');
+    await updateAdminUserQuota('u1', { bonus_delta: 10 });
+
+    const calls = fetchMock.mock.calls.map(([url, init]) => ({
+      url: String(url),
+      method: (init as RequestInit)?.method ?? 'GET',
+    }));
+
+    expect(calls).toEqual([
+      { url: 'http://localhost:8000/api/v1/admin/overview', method: 'GET' },
+      { url: 'http://localhost:8000/api/v1/admin/providers', method: 'GET' },
+      { url: 'http://localhost:8000/api/v1/admin/providers', method: 'POST' },
+      { url: 'http://localhost:8000/api/v1/admin/providers/p1', method: 'PUT' },
+      { url: 'http://localhost:8000/api/v1/admin/providers/p1', method: 'DELETE' },
+      { url: 'http://localhost:8000/api/v1/admin/providers/p1/keys', method: 'POST' },
+      { url: 'http://localhost:8000/api/v1/admin/keys/k1', method: 'PUT' },
+      { url: 'http://localhost:8000/api/v1/admin/keys/k1', method: 'DELETE' },
+      { url: 'http://localhost:8000/api/v1/admin/providers/p1/models', method: 'POST' },
+      { url: 'http://localhost:8000/api/v1/admin/models/m1', method: 'PUT' },
+      { url: 'http://localhost:8000/api/v1/admin/models/m1', method: 'DELETE' },
+      { url: 'http://localhost:8000/api/v1/admin/providers/p1/test', method: 'POST' },
+      { url: 'http://localhost:8000/api/v1/admin/config', method: 'GET' },
+      { url: 'http://localhost:8000/api/v1/admin/config', method: 'PUT' },
+      { url: 'http://localhost:8000/api/v1/admin/users?search=budi%40rezekify.id', method: 'GET' },
+      { url: 'http://localhost:8000/api/v1/admin/users/u1/quota', method: 'POST' },
+    ]);
   });
 });
 

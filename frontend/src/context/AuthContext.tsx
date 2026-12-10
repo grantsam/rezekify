@@ -7,6 +7,7 @@ export interface UserProfile {
   email: string;
   full_name: string;
   telegram_chat_id?: number | null;
+  is_admin?: boolean;
 }
 
 export interface AuthContextType {

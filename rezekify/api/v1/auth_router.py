@@ -10,7 +10,7 @@ from jose import JWTError, jwt
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy.orm import Session
 
-from rezekify.api.deps import get_current_user, get_db
+from rezekify.api.deps import extract_token_version, get_current_user, get_db
 from rezekify.core.config import settings
 from rezekify.core.rate_limit import RateLimiter
 from rezekify.core.security import create_access_token, create_refresh_token, verify_password
@@ -76,6 +76,7 @@ class UserResponse(BaseModel):
     email: str
     full_name: str
     telegram_chat_id: Optional[int] = None
+    is_admin: bool = False
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -128,14 +129,20 @@ def _oauth_error_redirect(code: str) -> RedirectResponse:
     return response
 
 
+def _build_token_claims(user: User) -> dict[str, object]:
+    """Builds JWT claims binding tokens to the user's current token_version."""
+    return {"sub": str(user.id), "email": user.email, "tv": int(user.token_version or 0)}
+
+
 @auth_router.post("/register", response_model=RegisterResponse, dependencies=[Depends(auth_limiter)])
 def register(req: RegisterRequest, response: Response, db: Session = Depends(get_db)):
     """Registers a new user and sets HttpOnly refresh cookie."""
     auth = AuthService(db)
     try:
         user = auth.register(email=req.email, password=req.password, full_name=req.full_name)
-        access_token = create_access_token({"sub": str(user.id), "email": user.email})
-        refresh_token = create_refresh_token({"sub": str(user.id), "email": user.email})
+        claims = _build_token_claims(user)
+        access_token = create_access_token(claims)
+        refresh_token = create_refresh_token(claims)
         set_refresh_cookie(response, refresh_token)
         return RegisterResponse(
             access_token=access_token,
@@ -144,6 +151,7 @@ def register(req: RegisterRequest, response: Response, db: Session = Depends(get
                 email=user.email,
                 full_name=user.full_name,
                 telegram_chat_id=user.telegram_chat_id,
+                is_admin=bool(user.is_admin),
             ),
         )
     except ValueError as e:
@@ -157,8 +165,9 @@ def login(req: LoginRequest, response: Response, db: Session = Depends(get_db)):
         user = db.query(User).filter_by(email=req.email.lower().strip()).first()
         if not user or not verify_password(req.password, user.password_hash):
             raise ValueError("Email atau kata sandi salah. Periksa kembali lalu coba masuk lagi.")
-        access_token = create_access_token({"sub": str(user.id), "email": user.email})
-        refresh_token = create_refresh_token({"sub": str(user.id), "email": user.email})
+        claims = _build_token_claims(user)
+        access_token = create_access_token(claims)
+        refresh_token = create_refresh_token(claims)
         set_refresh_cookie(response, refresh_token)
         return TokenResponse(access_token=access_token)
     except ValueError as e:
@@ -180,17 +189,25 @@ def refresh_token_endpoint(request: Request, response: Response, db: Session = D
         if not isinstance(user_id_str, str) or not user_id_str:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token sesi tidak valid. Silakan masuk kembali.")
         user_id = UUID(user_id_str)
+        token_tv_int = extract_token_version(payload)
     except HTTPException:
         raise
     except (JWTError, ValueError, TypeError):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sesi Anda telah berakhir. Silakan masuk kembali.")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sesi Anda tidak valid atau telah berakhir. Silakan masuk kembali.",
+        )
 
-    user = db.query(User).filter_by(id=user_id).first()
-    if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sesi Anda telah berakhir. Silakan masuk kembali.")
+    user = db.query(User).filter_by(id=user_id).populate_existing().first()
+    if not user or token_tv_int != int(user.token_version or 0):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sesi Anda tidak valid atau telah berakhir. Silakan masuk kembali.",
+        )
 
-    new_access_token = create_access_token({"sub": str(user.id), "email": user.email})
-    new_refresh_token = create_refresh_token({"sub": str(user.id), "email": user.email})
+    claims = _build_token_claims(user)
+    new_access_token = create_access_token(claims)
+    new_refresh_token = create_refresh_token(claims)
     set_refresh_cookie(response, new_refresh_token)
 
     return TokenResponse(access_token=new_access_token)
@@ -211,6 +228,7 @@ def get_me(current_user: User = Depends(get_current_user)):
         email=current_user.email,
         full_name=current_user.full_name,
         telegram_chat_id=current_user.telegram_chat_id,
+        is_admin=bool(current_user.is_admin),
     )
 
 
@@ -323,7 +341,7 @@ async def google_oauth_callback(
     except GoogleOAuthError as exc:
         return _oauth_error_redirect(exc.code)
 
-    refresh_token = create_refresh_token({"sub": str(user.id), "email": user.email})
+    refresh_token = create_refresh_token(_build_token_claims(user))
     response = RedirectResponse(
         url=f"{settings.resolved_frontend_url}/login?oauth=google_success",
         status_code=302,

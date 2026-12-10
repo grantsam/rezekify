@@ -1187,7 +1187,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           is_custom_ai_enabled: false,
           provider: 'SYSTEM',
           active_profile_id: null,
-          model: 'gemini-2.5-flash',
+          model: 'auto',
           profiles: toProfileInputs(preservableProfiles),
         });
         setFeedbackMsg({ isError: false, text: 'Pengaturan AI berhasil disimpan.' });
@@ -1456,6 +1456,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </p>
                     </Button>
                   </div>
+
+                  {/* Shared Platform Quota Status */}
+                  {!isCustomAi && settings?.ai.shared_quota && (
+                    <div
+                      data-testid="settings-shared-quota-card"
+                      className={`p-3.5 rounded-2xl border text-xs font-semibold flex flex-wrap items-center justify-between gap-2 ${
+                        settings.ai.shared_quota.is_paused ||
+                        settings.ai.shared_quota.remaining_today <= 0 ||
+                        settings.ai.shared_quota.is_global_cap_reached
+                          ? 'bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300'
+                          : 'bg-slate-50 dark:bg-zinc-900/60 border-slate-200 dark:border-zinc-800/80 text-slate-700 dark:text-zinc-200'
+                      }`}
+                    >
+                      <span>
+                        {settings.ai.shared_quota.is_paused
+                          ? 'Shared AI Dijeda sementara oleh admin. Anda tetap dapat memakai Kunci API Pribadi.'
+                          : settings.ai.shared_quota.remaining_today <= 0 ||
+                              settings.ai.shared_quota.is_global_cap_reached
+                            ? 'Kuota Habis untuk layanan bersama hari ini. Gunakan Kunci API Pribadi atau coba lagi besok pukul 00.00 WIB.'
+                            : `Kuota Harian: ${settings.ai.shared_quota.remaining_today}/${settings.ai.shared_quota.daily_limit} tersisa`}
+                      </span>
+                      <span className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium">
+                        Reset harian pukul 00.00 WIB
+                      </span>
+                    </div>
+                  )}
 
                   {isCustomAi && (
                     <div className="space-y-4 p-4 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800/80 rounded-2xl">

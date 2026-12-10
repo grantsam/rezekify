@@ -3,6 +3,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HeroUIWrapper } from '../components/HeroUIWrapper';
 import { AccountModal } from '../components/AccountModal';
+import { ProviderModal } from '../components/admin/ProviderModal';
 import { CategoryManagerModal } from '../components/CategoryManagerModal';
 import { DepositVaultModal } from '../components/DepositVaultModal';
 import { LumpSumAllocationModal } from '../components/LumpSumAllocationModal';
@@ -427,6 +428,13 @@ describe('MobileModalViewport', () => {
         openModal: () => {
           fireEvent.click(screen.getAllByRole('button', { name: 'Hapus transaksi' })[0]);
         },
+      },
+      {
+        name: 'ProviderModal',
+        usesExternalOnClose: true,
+        renderModal: (onClose) => (
+          <ProviderModal isOpen={true} onClose={onClose} onSaved={vi.fn()} />
+        ),
       },
       {
         name: 'VaultsView delete modal',

@@ -352,4 +352,93 @@ def test_migration_010_google_oauth_and_downgrade_with_null_password(tmp_path: P
     engine.dispose()
 
 
+def test_migration_011_admin_shared_ai_quota_and_clean_downgrade_with_rows(tmp_path: Path):
+    """011 upgrades users/user_settings + creates 7 new tables, downgrades cleanly to base & re-upgrades with existing rows."""
+    db_path = tmp_path / "test_011.db"
+    db_url = f"sqlite:///{db_path.as_posix()}"
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", db_url)
+
+    # Seed existing users & user_settings at 010 before running 011
+    command.upgrade(cfg, "010")
+    engine = sa.create_engine(db_url)
+    with engine.begin() as conn:
+        conn.execute(sa.text(
+            "INSERT INTO users (id, email, password_hash, full_name, monthly_cycle_day, currency) "
+            "VALUES ('u-011', 'existing011@rezekify.id', 'hashed', 'Existing 011', 1, 'IDR')"
+        ))
+        conn.execute(sa.text(
+            "INSERT INTO user_settings (id, user_id, ai_provider, ai_model, is_custom_ai_enabled, created_at, updated_at) "
+            "VALUES ('s-011', 'u-011', 'SYSTEM', 'gemini-2.5-flash', 0, '2026-12-01', '2026-12-01')"
+        ))
+
+    # Upgrade to head (011)
+    command.upgrade(cfg, "head")
+
+    inspector = sa.inspect(engine)
+    table_names = set(inspector.get_table_names())
+    new_tables = {
+        "platform_ai_configs",
+        "shared_ai_providers",
+        "shared_ai_keys",
+        "shared_ai_models",
+        "user_daily_ai_usages",
+        "platform_daily_ai_usages",
+        "admin_audit_logs",
+    }
+    assert new_tables.issubset(table_names), f"Missing tables: {new_tables - table_names}"
+
+    users_cols = {c["name"]: c for c in inspector.get_columns("users")}
+    assert "is_admin" in users_cols
+    assert users_cols["is_admin"]["nullable"] is False
+    assert "custom_daily_ai_limit" in users_cols
+    assert users_cols["custom_daily_ai_limit"]["nullable"] is True
+    assert "token_version" in users_cols
+    assert users_cols["token_version"]["nullable"] is False
+
+    settings_cols = {c["name"]: c for c in inspector.get_columns("user_settings")}
+    assert "shared_model_id" in settings_cols
+    assert settings_cols["shared_model_id"]["nullable"] is True
+
+    with engine.connect() as conn:
+        row = conn.execute(sa.text(
+            "SELECT u.is_admin, u.custom_daily_ai_limit, u.token_version, s.shared_model_id "
+            "FROM users u JOIN user_settings s ON s.user_id = u.id WHERE u.id = 'u-011'"
+        )).fetchone()
+        assert row is not None
+        assert row[0] in (0, False)
+        assert row[1] is None
+        assert row[2] == 0
+        assert row[3] is None
+
+    # Verify unique constraint on user_daily_ai_usages(user_id, usage_date)
+    uqs = {uq["name"]: uq for uq in inspector.get_unique_constraints("user_daily_ai_usages")}
+    assert "uq_user_daily_ai_usage" in uqs
+    assert uqs["uq_user_daily_ai_usage"]["column_names"] == ["user_id", "usage_date"]
+
+    # Downgrade 011 -> 010 drops token_version and 011 tables cleanly while preserving rows
+    command.downgrade(cfg, "010")
+    inspector_010 = sa.inspect(engine)
+    users_cols_010 = {c["name"] for c in inspector_010.get_columns("users")}
+    assert "token_version" not in users_cols_010
+    assert "is_admin" not in users_cols_010
+    assert "custom_daily_ai_limit" not in users_cols_010
+    assert new_tables.isdisjoint(set(inspector_010.get_table_names()))
+
+    # Re-upgrade to head, then downgrade cleanly to base even with existing rows, then re-upgrade to head
+    command.upgrade(cfg, "head")
+    command.downgrade(cfg, "base")
+    inspector_base = sa.inspect(engine)
+    remaining_tables = set(inspector_base.get_table_names())
+    assert new_tables.isdisjoint(remaining_tables)
+    assert "users" not in remaining_tables
+    assert "user_settings" not in remaining_tables
+
+    command.upgrade(cfg, "head")
+    inspector_reup = sa.inspect(engine)
+    assert new_tables.issubset(set(inspector_reup.get_table_names()))
+    engine.dispose()
+
+
+
 

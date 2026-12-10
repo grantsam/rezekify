@@ -9,6 +9,7 @@ from fastapi import BackgroundTasks
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from rezekify.core.config import settings
 from rezekify.core.security import (
     create_access_token,
     generate_pairing_code,
@@ -49,7 +50,7 @@ class AuthService:
         user = self.db.query(User).filter_by(email=email.lower().strip()).first()
         if not user or not verify_password(password, user.password_hash):
             raise ValueError("Email atau kata sandi salah. Periksa kembali lalu coba masuk lagi.")
-        return create_access_token({"sub": str(user.id), "email": user.email})
+        return create_access_token({"sub": str(user.id), "email": user.email, "tv": int(user.token_version or 0)})
 
     def generate_telegram_pairing_code(self, user_id: UUID) -> str:
         """Generates a 15-minute expiring pairing code for Telegram linking."""
@@ -173,6 +174,7 @@ class AuthService:
             raise ValueError(f"Kode verifikasi salah. Sisa percobaan: {attempts_remaining}.")
 
         user.password_hash = hash_password(new_password)
+        user.token_version = int(user.token_version or 0) + 1
         user.password_reset_otp_hash = None
         user.password_reset_expires_at = None
         user.password_reset_attempts = 0
@@ -190,6 +192,29 @@ class AuthService:
             self.db.refresh(existing)
         return existing
 
+    def _promote_verified_google_admin(
+        self,
+        user: User,
+        email_clean: str,
+        *,
+        clear_unlinked_password: bool = False,
+    ) -> User:
+        if not _is_configured_admin_email(email_clean):
+            return user
+        changed = False
+        if clear_unlinked_password and user.password_hash is not None:
+            # Neutralize unverified password signup and invalidate any pre-hijacked tokens before promoting.
+            user.password_hash = None
+            user.token_version = int(user.token_version or 0) + 1
+            changed = True
+        if not user.is_admin:
+            user.is_admin = True
+            changed = True
+        if changed:
+            self.db.commit()
+            self.db.refresh(user)
+        return user
+
     def authenticate_google_user(
         self,
         *,
@@ -202,23 +227,31 @@ class AuthService:
         if not email_verified:
             raise GoogleOAuthError("unverified_email")
 
+        cleaned_email = email.lower().strip()
         existing_by_sub = self._find_user_by_google_sub(google_sub)
         if existing_by_sub:
-            return existing_by_sub
+            return self._promote_verified_google_admin(existing_by_sub, cleaned_email)
 
-        cleaned_email = email.lower().strip()
         stripped_name = full_name.strip()[:100]
         cleaned_name = stripped_name if len(stripped_name) >= 2 else "Pengguna Google"
 
         existing_by_email = self.db.query(User).filter_by(email=cleaned_email).first()
         if existing_by_email:
-            return self._resolve_existing_email_user(existing_by_email, google_sub)
+            was_unlinked = not existing_by_email.google_sub
+            was_non_admin = not existing_by_email.is_admin
+            linked = self._resolve_existing_email_user(existing_by_email, google_sub)
+            return self._promote_verified_google_admin(
+                linked,
+                cleaned_email,
+                clear_unlinked_password=was_unlinked and was_non_admin,
+            )
 
         user = User(
             email=cleaned_email,
             password_hash=None,
             full_name=cleaned_name,
             google_sub=google_sub,
+            is_admin=_is_configured_admin_email(cleaned_email),
         )
         self.db.add(user)
         try:
@@ -229,8 +262,41 @@ class AuthService:
             self.db.rollback()
             raced_by_sub = self._find_user_by_google_sub(google_sub)
             if raced_by_sub:
-                return raced_by_sub
+                return self._promote_verified_google_admin(raced_by_sub, cleaned_email)
             raced_by_email = self.db.query(User).filter_by(email=cleaned_email).first()
             if raced_by_email:
-                return self._resolve_existing_email_user(raced_by_email, google_sub)
+                was_unlinked = not raced_by_email.google_sub
+                was_non_admin = not raced_by_email.is_admin
+                linked = self._resolve_existing_email_user(raced_by_email, google_sub)
+                return self._promote_verified_google_admin(
+                    linked,
+                    cleaned_email,
+                    clear_unlinked_password=was_unlinked and was_non_admin,
+                )
             raise
+
+
+def _is_configured_admin_email(email_clean: str) -> bool:
+    admin_emails = {
+        e.strip().lower()
+        for e in settings.ADMIN_EMAILS
+        if isinstance(e, str) and e.strip()
+    }
+    return email_clean in admin_emails
+
+
+def set_user_admin_status(db: Session, email: str, is_admin: bool) -> User:
+    """Promotes or revokes administrator privileges for an existing user by email."""
+    cleaned_email = (email or "").strip().lower()
+    if not cleaned_email:
+        raise ValueError("Email pengguna wajib diisi.")
+    user = db.query(User).filter_by(email=cleaned_email).first()
+    if user is None:
+        raise ValueError(f"Pengguna dengan email '{cleaned_email}' tidak ditemukan.")
+    was_admin = bool(user.is_admin)
+    user.is_admin = bool(is_admin)
+    if was_admin and not user.is_admin:
+        user.token_version = int(user.token_version or 0) + 1
+    db.commit()
+    db.refresh(user)
+    return user

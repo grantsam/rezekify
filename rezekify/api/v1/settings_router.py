@@ -7,13 +7,19 @@ import uuid
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from rezekify.api.deps import get_current_user, get_db
 from rezekify.core.config import settings as app_settings
 from rezekify.core.crypto import decrypt_key, encrypt_key, mask_key
 from rezekify.core.rate_limit import RateLimiter
-from rezekify.db.models import AIProtocol, AIProvider, User, UserSettings
+from rezekify.db.models import (
+    AIProtocol,
+    AIProvider,
+    SharedAIModel,
+    User,
+    UserSettings,
+)
 from rezekify.schemas.settings import (
     ActiveModelSwitchRequest,
     AIKeyValidateRequest,
@@ -26,11 +32,17 @@ from rezekify.schemas.settings import (
     BYOKProfileInput,
     BYOKProfileResponse,
     SettingsResponse,
+    SharedQuotaStatusSchema,
     TelegramSettingsResponse,
     TelegramUnlinkResponse,
     UserProfileResponse,
     UserProfileUpdateRequest,
     validate_ai_credentials,
+)
+from rezekify.services.ai_quota import get_user_shared_quota_status
+from rezekify.services.shared_ai import (
+    build_shared_model_options,
+    default_auto_model_option,
 )
 
 settings_router = APIRouter()
@@ -173,17 +185,11 @@ def _merge_profiles_payload(
     return merged_profiles
 
 
-def _build_available_models(profiles: List[Dict[str, Any]]) -> List[AvailableModelOption]:
-    """Builds the ordered list of Shared Platform and saved BYOK model options."""
-    options = [
-        AvailableModelOption(
-            source=AIProvider.SYSTEM,
-            profile_id=None,
-            profile_name="Shared Platform",
-            model="gemini-2.5-flash",
-            label="Shared Platform (Gemini 2.5 Flash)",
-        )
-    ]
+def _build_available_models(
+    profiles: List[Dict[str, Any]], db: Optional[Session] = None
+) -> List[AvailableModelOption]:
+    """Builds the ordered list of Shared Platform (Auto + selectable models) and saved BYOK options."""
+    options = build_shared_model_options(db) if db is not None else [default_auto_model_option()]
     for p in profiles:
         pid, pname = p["id"], p["name"]
         for m in p.get("models", []):
@@ -191,9 +197,11 @@ def _build_available_models(profiles: List[Dict[str, Any]]) -> List[AvailableMod
                 AvailableModelOption(
                     source=AIProvider.CUSTOM,
                     profile_id=pid,
+                    shared_model_id=None,
                     profile_name=pname,
                     model=m,
                     label=f"{pname} · {m}",
+                    capabilities=[],
                 )
             )
     return options
@@ -204,21 +212,24 @@ def _sync_legacy_ai_columns(
     is_custom: bool,
     model: str,
     active_profile: Optional[Dict[str, Any]] = None,
+    shared_model_id: Optional[UUID] = None,
 ) -> None:
     """Keeps legacy single-profile UserSettings columns synchronized with active profile."""
     if not is_custom or active_profile is None:
         settings_rec.is_custom_ai_enabled = False
         settings_rec.ai_provider = AIProvider.SYSTEM
         settings_rec.active_profile_id = None
+        settings_rec.shared_model_id = shared_model_id
         settings_rec.ai_protocol = None
         settings_rec.ai_base_url = None
-        settings_rec.ai_model = model or "gemini-2.5-flash"
+        settings_rec.ai_model = model or "auto"
         return
     active_kid = active_profile.get("active_key_id")
     active_key = next((k for k in active_profile.get("keys", []) if k.get("id") == active_kid), None)
     settings_rec.is_custom_ai_enabled = True
     settings_rec.ai_provider = AIProvider.CUSTOM
     settings_rec.active_profile_id = active_profile["id"]
+    settings_rec.shared_model_id = None
     settings_rec.ai_protocol = AIProtocol(active_profile["protocol"])
     settings_rec.ai_base_url = active_profile["base_url"]
     settings_rec.ai_model = model
@@ -250,12 +261,39 @@ def _to_profile_response(profile: Dict[str, Any]) -> BYOKProfileResponse:
     )
 
 
-def _build_ai_settings_response(settings_rec: UserSettings) -> AISettingsResponse:
+def _build_shared_quota_schema(
+    db: Optional[Session], user_id: Any, user: Optional[User] = None
+) -> Optional[SharedQuotaStatusSchema]:
+    """Builds SharedQuotaStatusSchema when a database session and user exist."""
+    if db is None:
+        return None
+    target_user = user or db.query(User).filter(User.id == user_id).first()
+    if target_user is None:
+        return None
+    status_obj = get_user_shared_quota_status(db, target_user)
+    return SharedQuotaStatusSchema(
+        daily_limit=status_obj.daily_limit,
+        used_today=status_obj.used_today,
+        bonus_today=status_obj.bonus_today,
+        remaining_today=status_obj.remaining_today,
+        is_paused=status_obj.is_paused,
+        is_global_cap_reached=status_obj.is_global_cap_reached,
+    )
+
+
+def _build_ai_settings_response(
+    settings_rec: UserSettings,
+    db: Optional[Session] = None,
+    user: Optional[User] = None,
+) -> AISettingsResponse:
     """Serializes UserSettings into AISettingsResponse without exposing raw or encrypted keys."""
     profiles = _load_byok_profiles(settings_rec)
     active_pid = None
+    active_shared_id = None
     if settings_rec.is_custom_ai_enabled and settings_rec.ai_provider == AIProvider.CUSTOM:
         active_pid = settings_rec.active_profile_id or (profiles[0]["id"] if len(profiles) == 1 else None)
+    elif settings_rec.shared_model_id is not None:
+        active_shared_id = str(settings_rec.shared_model_id)
     return AISettingsResponse(
         is_custom_ai_enabled=settings_rec.is_custom_ai_enabled,
         provider=settings_rec.ai_provider,
@@ -265,9 +303,40 @@ def _build_ai_settings_response(settings_rec: UserSettings) -> AISettingsRespons
         has_api_key=bool(settings_rec.encrypted_api_key),
         key_hint=settings_rec.key_hint,
         active_profile_id=active_pid,
+        active_shared_model_id=active_shared_id,
+        shared_quota=_build_shared_quota_schema(db, settings_rec.user_id, user=user),
         profiles=[_to_profile_response(p) for p in profiles],
-        available_models=_build_available_models(profiles),
+        available_models=_build_available_models(profiles, db=db),
     )
+
+
+def _resolve_shared_model_for_switch(db: Session, shared_model_id: str) -> SharedAIModel:
+    """Validates target SharedAIModel exists, is enabled, selectable, and under an enabled provider."""
+    try:
+        parsed_id = UUID(str(shared_model_id))
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ID model Shared Platform tidak valid.",
+        ) from exc
+    model_obj = (
+        db.query(SharedAIModel)
+        .options(selectinload(SharedAIModel.provider))
+        .filter(SharedAIModel.id == parsed_id)
+        .first()
+    )
+    if (
+        not model_obj
+        or not model_obj.is_enabled
+        or not model_obj.is_user_selectable
+        or not model_obj.provider
+        or not model_obj.provider.is_enabled
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Model Shared Platform tidak tersedia atau tidak aktif.",
+        )
+    return model_obj
 
 
 def _resolve_profile_for_switch(
@@ -292,6 +361,7 @@ def switch_user_active_model(
     provider: AIProvider,
     model: str,
     profile_id: Optional[str] = None,
+    shared_model_id: Optional[str] = None,
 ) -> UserSettings:
     """Switches active AI provider/profile/model while preserving saved BYOK profiles."""
     settings_rec = _get_or_create_settings(db, user_id)
@@ -299,12 +369,21 @@ def switch_user_active_model(
     if not model_name:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Nama model wajib diisi.")
     if provider == AIProvider.SYSTEM:
-        if model_name != "gemini-2.5-flash":
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Model Shared Platform tidak valid.")
-        _sync_legacy_ai_columns(settings_rec, False, model_name)
+        if shared_model_id:
+            shared_model = _resolve_shared_model_for_switch(db, shared_model_id)
+            _sync_legacy_ai_columns(
+                settings_rec, False, shared_model.model_name, shared_model_id=shared_model.id
+            )
+        else:
+            if model_name not in ("auto", "gemini-2.5-flash"):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Model Shared Platform tidak valid.",
+                )
+            _sync_legacy_ai_columns(settings_rec, False, model_name, shared_model_id=None)
     else:
         profile = _resolve_profile_for_switch(settings_rec, profile_id, model_name)
-        _sync_legacy_ai_columns(settings_rec, True, model_name, profile)
+        _sync_legacy_ai_columns(settings_rec, True, model_name, profile, shared_model_id=None)
     db.commit()
     db.refresh(settings_rec)
     return settings_rec
@@ -325,7 +404,7 @@ def get_settings(
         bot_username=app_settings.TELEGRAM_BOT_USERNAME,
     )
 
-    ai_resp = _build_ai_settings_response(settings_rec)
+    ai_resp = _build_ai_settings_response(settings_rec, db=db, user=current_user)
 
     threshold = (
         current_user.safe_runway_threshold
@@ -338,6 +417,7 @@ def get_settings(
         full_name=current_user.full_name,
         monthly_cycle_day=current_user.monthly_cycle_day,
         safe_runway_threshold=threshold,
+        is_admin=bool(getattr(current_user, "is_admin", False)),
     )
 
     return SettingsResponse(telegram=telegram_resp, ai=ai_resp, profile=profile_resp)
@@ -393,6 +473,7 @@ def update_user_profile(
         full_name=user.full_name,
         monthly_cycle_day=user.monthly_cycle_day,
         safe_runway_threshold=user.safe_runway_threshold,
+        is_admin=bool(getattr(user, "is_admin", False)),
     )
 
 
@@ -583,7 +664,7 @@ def update_ai_settings(
         _apply_legacy_ai_update(settings_rec, payload)
     db.commit()
     db.refresh(settings_rec)
-    return _build_ai_settings_response(settings_rec)
+    return _build_ai_settings_response(settings_rec, db=db, user=current_user)
 
 
 @settings_router.put("/ai/active-model", response_model=AISettingsResponse)
@@ -599,8 +680,9 @@ def switch_active_model(
         provider=payload.provider,
         model=payload.model,
         profile_id=payload.profile_id,
+        shared_model_id=payload.shared_model_id,
     )
-    return _build_ai_settings_response(settings_rec)
+    return _build_ai_settings_response(settings_rec, db=db, user=current_user)
 
 
 @settings_router.post("/telegram/unlink", response_model=TelegramUnlinkResponse)

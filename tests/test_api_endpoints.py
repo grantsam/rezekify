@@ -422,8 +422,8 @@ def test_ai_chat_rate_limiting():
     token = res.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
-    # Fire 15 requests to verify all succeed (200)
-    for _ in range(15):
+    # Fire 10 requests (dynamic PlatformAIConfig.burst_chat_per_minute default) to verify all succeed (200)
+    for _ in range(10):
         chat_res = client.post(
             "/api/v1/dashboard/ai-chat",
             json={"message": "cek runway"},
@@ -431,7 +431,7 @@ def test_ai_chat_rate_limiting():
         )
         assert chat_res.status_code == 200
 
-    # 16th request must trigger HTTP 429
+    # 11th request must trigger HTTP 429
     limited_res = client.post(
         "/api/v1/dashboard/ai-chat",
         json={"message": "cek runway"},
@@ -439,7 +439,7 @@ def test_ai_chat_rate_limiting():
     )
     assert limited_res.status_code == 429
     assert "Retry-After" in limited_res.headers
-    assert "Batas permintaan tercapai" in limited_res.json()["detail"]
+    assert "terlalu cepat" in limited_res.json()["detail"].lower()
 
 
 def test_analytics_spending_breakdown_full_payload(sample_user, db_session):

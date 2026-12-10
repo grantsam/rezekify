@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from rezekify.api.deps import get_db
 from rezekify.api.v1.accounts_router import accounts_router
+from rezekify.api.v1.admin_router import admin_router
 from rezekify.api.v1.auth_router import auth_router
 from rezekify.api.v1.categories_router import categories_router
 from rezekify.api.v1.dashboard_router import analytics_router, dashboard_router
@@ -84,6 +85,7 @@ app.include_router(categories_router, prefix="/api/v1/categories", tags=["Catego
 app.include_router(vaults_router, prefix="/api/v1/vaults", tags=["Vaults"])
 app.include_router(gateway_router, prefix="/api/v1/gateway", tags=["Gateway"])
 app.include_router(settings_router, prefix="/api/v1/settings", tags=["Settings"])
+app.include_router(admin_router, prefix="/api/v1/admin", tags=["Admin"])
 
 
 @app.get("/healthz", tags=["Health"])

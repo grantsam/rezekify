@@ -21,6 +21,7 @@ export interface User {
   email: string;
   full_name: string;
   telegram_chat_id?: number | null;
+  is_admin?: boolean;
 }
 
 export type UserProfile = User;
@@ -313,9 +314,22 @@ export interface BYOKProfile {
 export interface AvailableAIModel {
   source: AIProviderType;
   profile_id?: string | null;
+  shared_model_id?: string | null;
   profile_name: string;
   model: string;
   label: string;
+  capabilities?: string[];
+}
+
+export type AvailableModelOption = AvailableAIModel;
+
+export interface SharedQuotaStatus {
+  daily_limit: number;
+  used_today: number;
+  bonus_today: number;
+  remaining_today: number;
+  is_paused: boolean;
+  is_global_cap_reached: boolean;
 }
 
 export interface BYOKKeyInput {
@@ -344,6 +358,8 @@ export interface AISettingsResponse {
   has_api_key: boolean;
   key_hint?: string | null;
   active_profile_id?: string | null;
+  active_shared_model_id?: string | null;
+  shared_quota?: SharedQuotaStatus | null;
   profiles?: BYOKProfile[];
   available_models?: AvailableAIModel[];
 }
@@ -354,6 +370,7 @@ export interface UserProfileResponse {
   full_name: string;
   monthly_cycle_day: number;
   safe_runway_threshold: number;
+  is_admin?: boolean;
 }
 
 export interface UserProfileUpdateRequest {
@@ -385,6 +402,7 @@ export interface AIKeyValidateResponse {
 export interface ActiveModelSwitchRequest {
   provider: AIProviderType;
   profile_id?: string | null;
+  shared_model_id?: string | null;
   model: string;
 }
 
@@ -457,6 +475,209 @@ export interface ResetPasswordRequest {
 
 export interface GenericMessageResponse {
   message: string;
+}
+
+export type SharedAIProtocol = 'OPENAI' | 'ANTHROPIC' | 'GEMINI';
+export type GuardrailMode = 'STRICT_FINANCE' | 'APP_ONLY';
+
+export interface AdminActionResponse {
+  success: boolean;
+  message: string;
+}
+
+export interface SharedKeyCreateRequest {
+  label?: string;
+  api_key: string;
+  is_enabled?: boolean;
+}
+
+export interface SharedKeyUpdateRequest {
+  label?: string;
+  is_enabled?: boolean;
+  reset_cooldown?: boolean;
+  api_key?: string;
+}
+
+export interface SharedKeyResponse {
+  id: string;
+  provider_id: string;
+  label: string;
+  key_hint: string;
+  is_enabled: boolean;
+  is_in_cooldown: boolean;
+  cooldown_remaining_seconds: number;
+  cooldown_until?: string | null;
+  failure_count: number;
+  last_error?: string | null;
+  last_used_at?: string | null;
+  created_at: string;
+}
+
+export interface SharedModelCreateRequest {
+  model_name: string;
+  display_name: string;
+  supports_text?: boolean;
+  supports_vision?: boolean;
+  supports_audio?: boolean;
+  priority?: number;
+  is_enabled?: boolean;
+  is_user_selectable?: boolean;
+}
+
+export interface SharedModelUpdateRequest {
+  model_name?: string;
+  display_name?: string;
+  supports_text?: boolean;
+  supports_vision?: boolean;
+  supports_audio?: boolean;
+  priority?: number;
+  is_enabled?: boolean;
+  is_user_selectable?: boolean;
+}
+
+export interface SharedModelResponse {
+  id: string;
+  provider_id: string;
+  model_name: string;
+  display_name: string;
+  supports_text: boolean;
+  supports_vision: boolean;
+  supports_audio: boolean;
+  priority: number;
+  is_enabled: boolean;
+  is_user_selectable: boolean;
+  created_at: string;
+}
+
+export interface SharedProviderCreateRequest {
+  name: string;
+  protocol: SharedAIProtocol;
+  base_url?: string | null;
+  priority?: number;
+  is_enabled?: boolean;
+}
+
+export interface SharedProviderUpdateRequest {
+  name?: string;
+  protocol?: SharedAIProtocol;
+  base_url?: string | null;
+  priority?: number;
+  is_enabled?: boolean;
+}
+
+export interface SharedProviderResponse {
+  id: string;
+  name: string;
+  protocol: SharedAIProtocol;
+  base_url?: string | null;
+  priority: number;
+  is_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+  keys: SharedKeyResponse[];
+  models: SharedModelResponse[];
+}
+
+export interface SharedProviderTestRequest {
+  key_id?: string | null;
+  model_id?: string | null;
+  model_name?: string | null;
+}
+
+export interface SharedProviderTestResponse {
+  valid: boolean;
+  message: string;
+  provider_id: string;
+  key_id?: string | null;
+  model_name?: string | null;
+}
+
+export interface PlatformAIConfigResponse {
+  is_shared_ai_paused: boolean;
+  user_daily_shared_quota: number;
+  global_daily_shared_cap: number;
+  burst_chat_per_minute: number;
+  burst_media_per_minute: number;
+  burst_byok_per_minute: number;
+  guardrail_mode: GuardrailMode;
+  updated_at: string;
+}
+
+export interface PlatformAIConfigUpdateRequest {
+  is_shared_ai_paused?: boolean;
+  user_daily_shared_quota?: number;
+  global_daily_shared_cap?: number;
+  burst_chat_per_minute?: number;
+  burst_media_per_minute?: number;
+  burst_byok_per_minute?: number;
+  guardrail_mode?: GuardrailMode;
+}
+
+export interface ProviderHealthSummary {
+  id: string;
+  name: string;
+  protocol: SharedAIProtocol;
+  priority: number;
+  is_enabled: boolean;
+  healthy_keys_count: number;
+  cooldown_keys_count: number;
+  disabled_keys_count: number;
+  enabled_models_count: number;
+  total_models_count: number;
+  max_cooldown_remaining_seconds: number;
+}
+
+export interface AdminAuditLogItem {
+  id: string;
+  admin_user_id?: string | null;
+  admin_email?: string | null;
+  action: string;
+  target_type?: string | null;
+  target_id?: string | null;
+  details?: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface AdminOverviewResponse {
+  usage_date: string;
+  is_shared_ai_paused: boolean;
+  requests_today: number;
+  global_daily_cap: number;
+  guardrail_blocked_today: number;
+  rate_limited_today: number;
+  healthy_keys_count: number;
+  cooldown_keys_count: number;
+  disabled_keys_count: number;
+  providers: ProviderHealthSummary[];
+  admin_audit_logs: AdminAuditLogItem[];
+}
+
+export interface AdminUserItemResponse {
+  id: string;
+  email: string;
+  full_name: string;
+  is_admin: boolean;
+  custom_daily_ai_limit?: number | null;
+  used_today: number;
+  bonus_today: number;
+  effective_limit: number;
+  remaining_today: number;
+  guardrail_blocked_today: number;
+  rate_limited_today: number;
+  created_at?: string | null;
+}
+
+export interface AdminUsersListResponse {
+  items: AdminUserItemResponse[];
+  total: number;
+  usage_date: string;
+}
+
+export interface AdminUserQuotaUpdateRequest {
+  bonus_delta?: number | null;
+  reset_today_usage?: boolean;
+  custom_daily_ai_limit?: number | null;
+  is_admin?: boolean | null;
 }
 
 

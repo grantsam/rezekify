@@ -616,4 +616,31 @@ describe('SettingsModal Component', () => {
       expect(screen.queryByRole('button', { name: /Profil AI 2/i })).not.toBeInTheDocument();
     });
   });
+
+  it('displays Shared Platform daily quota status in AI tab when using platform default', async () => {
+    vi.spyOn(apiClient, 'getSettings').mockResolvedValue({
+      ...mockSettings,
+      ai: {
+        ...mockSettings.ai,
+        model: 'auto',
+        shared_quota: {
+          daily_limit: 30,
+          used_today: 5,
+          bonus_today: 0,
+          remaining_today: 25,
+          is_paused: false,
+          is_global_cap_reached: false,
+        },
+      },
+    });
+
+    render(<SettingsModal isOpen={true} onClose={vi.fn()} />);
+
+    const aiBtn = await screen.findByRole('button', { name: /Asisten AI & Kunci Pribadi/i });
+    fireEvent.click(aiBtn);
+
+    expect(await screen.findByTestId('settings-shared-quota-card')).toHaveTextContent(
+      'Kuota Harian: 25/30 tersisa'
+    );
+  });
 });

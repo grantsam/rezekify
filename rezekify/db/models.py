@@ -7,7 +7,8 @@ import uuid
 
 from sqlalchemy import (
     BigInteger, Boolean, Column, Date, DateTime,
-    Enum as SQLEnum, ForeignKey, Index, Integer, Numeric, String, Text
+    Enum as SQLEnum, ForeignKey, Index, Integer, Numeric, String, Text,
+    UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import declarative_base, relationship
@@ -77,6 +78,12 @@ class AIProtocol(str, Enum):
     ANTHROPIC = "ANTHROPIC"
 
 
+class SharedAIProtocol(str, Enum):
+    OPENAI = "OPENAI"
+    ANTHROPIC = "ANTHROPIC"
+    GEMINI = "GEMINI"
+
+
 def utc_now():
     return datetime.now(timezone.utc)
 
@@ -97,6 +104,9 @@ class User(Base):
     password_reset_otp_hash = Column(String(255), nullable=True)
     password_reset_expires_at = Column(DateTime(timezone=True), nullable=True)
     password_reset_attempts = Column(Integer, nullable=False, default=0)
+    is_admin = Column(Boolean, nullable=False, default=False)
+    custom_daily_ai_limit = Column(Integer, nullable=True)
+    token_version = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), default=utc_now)
 
     accounts = relationship("Account", back_populates="user", cascade="all, delete-orphan")
@@ -218,6 +228,11 @@ class UserSettings(Base):
     is_custom_ai_enabled = Column(Boolean, nullable=False, default=False)
     active_profile_id = Column(String(64), nullable=True)
     byok_profiles_json = Column(Text, nullable=True)
+    shared_model_id = Column(
+        GUID,
+        ForeignKey("shared_ai_models.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     created_at = Column(DateTime(timezone=True), default=utc_now)
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 
@@ -250,5 +265,147 @@ class ChatMessage(Base):
 
     user = relationship("User", back_populates="chat_messages")
     transaction = relationship("Transaction", back_populates="chat_message")
+
+
+class PlatformAIConfig(Base):
+    """Singleton platform-wide AI quota, burst rate limit, pause, and guardrail configuration."""
+
+    __tablename__ = "platform_ai_configs"
+
+    id = Column(Integer, primary_key=True, default=1)
+    is_shared_ai_paused = Column(Boolean, nullable=False, default=False)
+    user_daily_shared_quota = Column(Integer, nullable=False, default=30)
+    global_daily_shared_cap = Column(Integer, nullable=False, default=2000)
+    burst_chat_per_minute = Column(Integer, nullable=False, default=10)
+    burst_media_per_minute = Column(Integer, nullable=False, default=3)
+    burst_byok_per_minute = Column(Integer, nullable=False, default=20)
+    guardrail_mode = Column(String(32), nullable=False, default="STRICT_FINANCE")
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+
+class SharedAIProvider(Base):
+    """Admin-managed Shared AI provider endpoint and priority."""
+
+    __tablename__ = "shared_ai_providers"
+
+    id = Column(GUID, primary_key=True, default=uuid.uuid4)
+    name = Column(String(100), nullable=False)
+    protocol = Column(SQLEnum(SharedAIProtocol, native_enum=False), nullable=False)
+    base_url = Column(String(512), nullable=True)
+    priority = Column(Integer, nullable=False, default=100, index=True)
+    is_enabled = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+    keys = relationship("SharedAIKey", back_populates="provider", cascade="all, delete-orphan")
+    models = relationship("SharedAIModel", back_populates="provider", cascade="all, delete-orphan")
+
+
+class SharedAIKey(Base):
+    """Fernet-encrypted API key belonging to a SharedAIProvider with cooldown tracking."""
+
+    __tablename__ = "shared_ai_keys"
+
+    id = Column(GUID, primary_key=True, default=uuid.uuid4)
+    provider_id = Column(
+        GUID,
+        ForeignKey("shared_ai_providers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    label = Column(String(100), nullable=False, default="API Key")
+    encrypted_key = Column(Text, nullable=False)
+    key_hint = Column(String(16), nullable=False, default="")
+    is_enabled = Column(Boolean, nullable=False, default=True)
+    cooldown_until = Column(DateTime(timezone=True), nullable=True)
+    failure_count = Column(Integer, nullable=False, default=0)
+    last_error = Column(String(120), nullable=True)
+    last_used_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+    provider = relationship("SharedAIProvider", back_populates="keys")
+
+
+class SharedAIModel(Base):
+    """Model entry under a SharedAIProvider with capability flags and rotation priority."""
+
+    __tablename__ = "shared_ai_models"
+
+    id = Column(GUID, primary_key=True, default=uuid.uuid4)
+    provider_id = Column(
+        GUID,
+        ForeignKey("shared_ai_providers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    model_name = Column(String(120), nullable=False)
+    display_name = Column(String(120), nullable=False)
+    supports_text = Column(Boolean, nullable=False, default=True)
+    supports_vision = Column(Boolean, nullable=False, default=False)
+    supports_audio = Column(Boolean, nullable=False, default=False)
+    priority = Column(Integer, nullable=False, default=100, index=True)
+    is_enabled = Column(Boolean, nullable=False, default=True)
+    is_user_selectable = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+    provider = relationship("SharedAIProvider", back_populates="models")
+
+
+class UserDailyAIUsage(Base):
+    """Per-user WIB daily Shared AI request counter, bonus quota, and guardrail/rate metrics."""
+
+    __tablename__ = "user_daily_ai_usages"
+    __table_args__ = (
+        UniqueConstraint("user_id", "usage_date", name="uq_user_daily_ai_usage"),
+    )
+
+    id = Column(GUID, primary_key=True, default=uuid.uuid4)
+    user_id = Column(
+        GUID,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    usage_date = Column(Date, nullable=False, index=True)
+    request_count = Column(Integer, nullable=False, default=0)
+    bonus_quota = Column(Integer, nullable=False, default=0)
+    guardrail_blocked_count = Column(Integer, nullable=False, default=0)
+    rate_limited_count = Column(Integer, nullable=False, default=0)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+
+class PlatformDailyAIUsage(Base):
+    """Global WIB daily Shared AI usage and safety counter."""
+
+    __tablename__ = "platform_daily_ai_usages"
+
+    usage_date = Column(Date, primary_key=True)
+    request_count = Column(Integer, nullable=False, default=0)
+    guardrail_blocked_count = Column(Integer, nullable=False, default=0)
+    rate_limited_count = Column(Integer, nullable=False, default=0)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+
+class AdminAuditLog(Base):
+    """Audit trail of administrative actions on Shared AI, quotas, and user privileges."""
+
+    __tablename__ = "admin_audit_logs"
+
+    id = Column(GUID, primary_key=True, default=uuid.uuid4)
+    admin_user_id = Column(
+        GUID,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    action = Column(String(80), nullable=False, index=True)
+    target_type = Column(String(60), nullable=True)
+    target_id = Column(String(64), nullable=True)
+    details_json = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, index=True)
+
 
 

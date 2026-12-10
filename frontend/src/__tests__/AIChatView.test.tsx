@@ -393,7 +393,9 @@ describe('AIChatView Component', () => {
 
     const selectorBtn = await screen.findByRole('button', { name: /Pilih model AI/i });
     expect(selectorBtn).toHaveTextContent('Model Bawaan Platform (Gemini 2.5 Flash)');
-    expect(screen.getByTestId('active-model-badge')).toHaveTextContent('Model Bawaan Platform (Gemini 2.5 Flash)');
+    expect(screen.getByTestId('active-model-badge')).toHaveTextContent(
+      'Model Bawaan Platform (Gemini 2.5 Flash)'
+    );
 
     fireEvent.click(selectorBtn);
 
@@ -404,6 +406,7 @@ describe('AIChatView Component', () => {
       expect(apiClient.switchActiveAIModel).toHaveBeenCalledWith({
         provider: 'CUSTOM',
         profile_id: 'prof-1',
+        shared_model_id: null,
         model: 'gpt-4o-mini',
       });
       expect(onModelChanged).toHaveBeenCalledTimes(1);
@@ -426,8 +429,10 @@ describe('AIChatView Component', () => {
     );
 
     const selectorBtn = await screen.findByRole('button', { name: /Pilih model AI/i });
-    expect(selectorBtn).toHaveTextContent('Model Bawaan Platform (Gemini 2.5 Flash)');
-    expect(screen.getByTestId('active-model-badge')).toHaveTextContent('Model Bawaan Platform (Gemini 2.5 Flash)');
+    expect(selectorBtn).toHaveTextContent('Model Bawaan Platform: Auto (Rotasi Otomatis)');
+    expect(screen.getByTestId('active-model-badge')).toHaveTextContent(
+      'Model Bawaan Platform: Auto (Rotasi Otomatis)'
+    );
 
     vi.mocked(apiClient.getSettings).mockResolvedValueOnce({
       telegram: { is_connected: false, telegram_chat_id: null, bot_username: 'RezekifyBot' },
@@ -704,5 +709,137 @@ describe('AIChatView Component', () => {
 
     expect(feedContainer.scrollTop).toBe(960);
     expect(scrollIntoViewMock).not.toHaveBeenCalled();
+  });
+
+  it('forwards shared_model_id when switching between Auto and specific Shared Model and refreshes quota live after chat turn', async () => {
+    const sharedModels = [
+      {
+        source: 'SYSTEM' as const,
+        profile_id: null,
+        shared_model_id: null,
+        profile_name: 'Model Bawaan Platform',
+        model: 'auto',
+        label: 'Model Bawaan Platform: Auto (Rotasi Otomatis)',
+        capabilities: ['text', 'vision', 'audio'],
+      },
+      {
+        source: 'SYSTEM' as const,
+        profile_id: null,
+        shared_model_id: 'shared-model-1',
+        profile_name: 'OpenAI Shared',
+        model: 'gpt-4o-mini',
+        label: 'OpenAI Shared · GPT-4o Mini',
+        capabilities: ['text', 'vision'],
+      },
+    ];
+
+    vi.mocked(apiClient.getChatMessages).mockResolvedValue([]);
+    vi.mocked(apiClient.getSettings)
+      .mockResolvedValueOnce({
+        telegram: { is_connected: false, telegram_chat_id: null, bot_username: 'RezekifyBot' },
+        ai: {
+          is_custom_ai_enabled: false,
+          provider: 'SYSTEM',
+          protocol: null,
+          base_url: null,
+          model: 'auto',
+          has_api_key: false,
+          key_hint: null,
+          active_profile_id: null,
+          active_shared_model_id: null,
+          shared_quota: {
+            daily_limit: 30,
+            used_today: 3,
+            bonus_today: 0,
+            remaining_today: 27,
+            is_paused: false,
+            is_global_cap_reached: false,
+          },
+          profiles: [],
+          available_models: sharedModels,
+        },
+      })
+      .mockResolvedValueOnce({
+        telegram: { is_connected: false, telegram_chat_id: null, bot_username: 'RezekifyBot' },
+        ai: {
+          is_custom_ai_enabled: false,
+          provider: 'SYSTEM',
+          protocol: null,
+          base_url: null,
+          model: 'gpt-4o-mini',
+          has_api_key: false,
+          key_hint: null,
+          active_profile_id: null,
+          active_shared_model_id: 'shared-model-1',
+          shared_quota: {
+            daily_limit: 30,
+            used_today: 4,
+            bonus_today: 0,
+            remaining_today: 26,
+            is_paused: false,
+            is_global_cap_reached: false,
+          },
+          profiles: [],
+          available_models: sharedModels,
+        },
+      });
+
+    vi.mocked(apiClient.switchActiveAIModel).mockResolvedValue({
+      is_custom_ai_enabled: false,
+      provider: 'SYSTEM',
+      protocol: null,
+      base_url: null,
+      model: 'gpt-4o-mini',
+      has_api_key: false,
+      key_hint: null,
+      active_profile_id: null,
+      active_shared_model_id: 'shared-model-1',
+      shared_quota: {
+        daily_limit: 30,
+        used_today: 3,
+        bonus_today: 0,
+        remaining_today: 27,
+        is_paused: false,
+        is_global_cap_reached: false,
+      },
+      profiles: [],
+      available_models: sharedModels,
+    });
+
+    vi.mocked(apiClient.submitChatMessage).mockResolvedValue({
+      reply: 'Saldo Anda aman.',
+      message_id: 'msg-q1',
+    });
+
+    render(
+      <ToastProvider>
+        <AIChatView onNavigateToLedger={vi.fn()} onDataMutated={vi.fn()} />
+      </ToastProvider>
+    );
+
+    expect(await screen.findByTestId('shared-quota-badge')).toHaveTextContent('Kuota Harian: 27/30');
+
+    const selectorBtn = screen.getByRole('button', { name: /Pilih model AI/i });
+    fireEvent.click(selectorBtn);
+    const sharedModelItem = await screen.findByRole('menuitemradio', { name: /OpenAI Shared · GPT-4o Mini/i });
+    fireEvent.click(sharedModelItem);
+
+    await waitFor(() => {
+      expect(apiClient.switchActiveAIModel).toHaveBeenCalledWith({
+        provider: 'SYSTEM',
+        profile_id: null,
+        shared_model_id: 'shared-model-1',
+        model: 'gpt-4o-mini',
+      });
+      expect(screen.getByTestId('active-model-badge')).toHaveTextContent('OpenAI Shared · GPT-4o Mini');
+    });
+
+    const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i);
+    fireEvent.change(textarea, { target: { value: 'cek saldo' } });
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('shared-quota-badge')).toHaveTextContent('Kuota Harian: 26/30');
+    });
   });
 });

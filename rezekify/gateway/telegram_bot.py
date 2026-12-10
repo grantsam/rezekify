@@ -21,8 +21,19 @@ from rezekify.api.v1.settings_router import (
     switch_user_active_model,
 )
 from rezekify.core.config import settings
-from rezekify.db.models import AIProvider, User, UserSettings
+from rezekify.db.models import AIProvider, User, UserSettings, Vault
 from rezekify.db.session import SessionLocal
+from rezekify.services.ai_guardrails import check_input_guardrail, sanitize_agent_reply
+from rezekify.services.ai_quota import (
+    check_burst_rate_limit,
+    format_burst_limit_message,
+    get_or_create_platform_config,
+    is_user_using_byok,
+    record_guardrail_block,
+    record_rate_limit_hit,
+    refund_shared_quota,
+    reserve_shared_quota,
+)
 from rezekify.services.auth import AuthService
 from rezekify.services.chat_memory import recycle_chat_storage
 from rezekify.services.media_security import (
@@ -171,7 +182,10 @@ def _is_model_option_active(
 ) -> bool:
     """Checks whether an AvailableModelOption matches the user's currently active AI config."""
     if not settings_rec.is_custom_ai_enabled or settings_rec.ai_provider == AIProvider.SYSTEM:
-        return opt.source == AIProvider.SYSTEM
+        if opt.source != AIProvider.SYSTEM:
+            return False
+        active_shared_id = str(settings_rec.shared_model_id) if settings_rec.shared_model_id else None
+        return getattr(opt, "shared_model_id", None) == active_shared_id
     active_pid = settings_rec.active_profile_id or (
         profiles[0]["id"] if len(profiles) == 1 else None
     )
@@ -186,7 +200,11 @@ def _format_model_option_line(idx: int, opt: Any, is_active: bool) -> str:
     """Formats a single numbered AI model entry for Telegram /model listing."""
     badge = " ✅" if is_active else ""
     if opt.source == AIProvider.SYSTEM:
-        return f"[{idx}] Shared Platform — Gemini 2.5 Flash{badge}"
+        if getattr(opt, "shared_model_id", None) is None:
+            return f"[{idx}] Model Bawaan Platform — Auto (Rotasi Otomatis){badge}"
+        pname = html.escape(opt.profile_name, quote=False)
+        model_name = html.escape(opt.model, quote=False)
+        return f"[{idx}] {pname} — <code>{model_name}</code>{badge}"
     pname = html.escape(opt.profile_name, quote=False)
     model_name = html.escape(opt.model, quote=False)
     return f"[{idx}] {pname} — <code>{model_name}</code>{badge}"
@@ -315,6 +333,7 @@ class TelegramGateway:
         text: str,
         image_bytes: Optional[bytes] = None,
         mime_type: Optional[str] = None,
+        reserved_shared: bool = False,
     ) -> str:
         """Invokes orchestrator and formats response as Telegram HTML with optional tx card."""
         call_kwargs: dict[str, Any] = {}
@@ -322,16 +341,91 @@ class TelegramGateway:
             call_kwargs["image_bytes"] = image_bytes
             if mime_type and mime_type != "image/jpeg":
                 call_kwargs["mime_type"] = mime_type
-        if not self._should_use_meta_handler():
-            raw = self.orchestrator.handle_message(user_id, text, **call_kwargs)
-            return format_telegram_html(str(raw or ""))
-        meta = self.orchestrator.handle_message_with_meta(user_id, text, **call_kwargs)
-        reply_html = format_telegram_html(str(meta.get("reply") or ""))
+        try:
+            if not self._should_use_meta_handler():
+                raw = self.orchestrator.handle_message(user_id, text, **call_kwargs)
+                return format_telegram_html(sanitize_agent_reply(str(raw or "")))
+            meta = self.orchestrator.handle_message_with_meta(user_id, text, **call_kwargs)
+        except Exception:
+            if reserved_shared:
+                refund_shared_quota(self.db, user_id)
+            raise
+        if reserved_shared and isinstance(meta, dict) and meta.get("is_infrastructure_failure"):
+            refund_shared_quota(self.db, user_id)
+        reply_html = format_telegram_html(sanitize_agent_reply(str(meta.get("reply") or "")))
         tx = meta.get("transaction")
         if meta.get("is_autonomous") and isinstance(tx, dict):
             card = format_transaction_confirmation_html(tx, meta.get("telemetry"))
             return f"{reply_html}\n\n{card}" if reply_html else card
         return reply_html
+
+    def _guard_ai_request(
+        self,
+        user: User,
+        *,
+        is_media: bool,
+        text: Optional[str],
+    ) -> tuple[Optional[str], bool]:
+        """Enforces cross-channel burst limit, Layer 1 guardrail, and Shared daily quota."""
+        config = get_or_create_platform_config(self.db)
+        is_byok = is_user_using_byok(self.db, user.id)
+        retry_after = check_burst_rate_limit(
+            user.id, is_media=is_media, is_byok=is_byok, config=config
+        )
+        if retry_after > 0:
+            record_rate_limit_hit(self.db, user.id)
+            return format_telegram_html(format_burst_limit_message(retry_after, is_media)), False
+
+        decision = check_input_guardrail(text, mode=config.guardrail_mode)
+        if not decision.allowed:
+            record_guardrail_block(self.db, user.id)
+            refusal = decision.refusal_message or "Permintaan di luar topik keuangan pribadi."
+            return format_telegram_html(refusal), False
+
+        if is_byok:
+            return None, False
+
+        allowed, msg, _ = reserve_shared_quota(self.db, user, config)
+        if not allowed:
+            return format_telegram_html(msg or ""), False
+        return None, True
+
+    def handle_vaults_inquiry(self, user_id: Any) -> str:
+        """Answers deterministic /vaults command without consuming AI quota."""
+        vaults = (
+            self.db.query(Vault)
+            .filter(Vault.user_id == user_id)
+            .order_by(Vault.name.asc())
+            .all()
+        )
+        if not vaults:
+            return (
+                "💼 <b>Pos Dana (Vaults)</b>\n\n"
+                "Anda belum memiliki Pos Dana aktif. Buat Pos Dana di Dashboard Web untuk mengamankan tabungan dan tagihan."
+            )
+        lines = ["💼 <b>Daftar Pos Dana (Vaults)</b>\n"]
+        for v in vaults:
+            lock_label = "Terkunci" if v.is_locked else "Aktif"
+            lines.append(
+                f"• <b>{html.escape(v.name, quote=False)}</b> ({lock_label}): "
+                f"<code>{_format_rp(v.allocated_amount)}</code> / <code>{_format_rp(v.target_amount)}</code>"
+            )
+        return "\n".join(lines)
+
+    @staticmethod
+    def _handle_help_command() -> str:
+        """Returns deterministic Telegram bot command guide without consuming AI quota."""
+        return (
+            "📘 <b>Panduan Perintah Bot Rezekify</b>\n\n"
+            "Perintah cepat (bebas kuota AI):\n"
+            "• <code>/runway</code> atau <code>/saldo</code> — Cek Batas Aman Harian\n"
+            "• <code>/tagihan</code> — Daftar tagihan jatuh tempo (H-7)\n"
+            "• <code>/vaults</code> — Daftar Pos Dana Anda\n"
+            "• <code>/model</code> — Pilih model AI aktif\n"
+            "• <code>/help</code> — Tampilkan panduan ini\n\n"
+            "Anda juga bisa langsung mengetik transaksi (misal: <i>makan siang 25rb pake GoPay</i>), "
+            "mengirim foto struk belanja, atau mengirim pesan suara."
+        )
 
     def _render_model_list(
         self, settings_rec: UserSettings, profiles: list[dict[str, Any]], options: list[Any]
@@ -348,7 +442,7 @@ class TelegramGateway:
         """Lists saved AI models or switches the user's active model via /model."""
         settings_rec = _get_or_create_settings(self.db, user.id)
         profiles = _load_byok_profiles(settings_rec)
-        options = _build_available_models(profiles)
+        options = _build_available_models(profiles, db=self.db)
         if not args:
             return self._render_model_list(settings_rec, profiles, options)
         if len(args) != 1 or not args[0].isascii() or not args[0].isdigit():
@@ -357,15 +451,20 @@ class TelegramGateway:
         if idx < 0 or idx >= len(options):
             return f"❌ Pilihan model <code>{idx}</code> tidak ditemukan (tersedia 0–{len(options) - 1})."
         chosen = options[idx]
+        chosen_shared_id = getattr(chosen, "shared_model_id", None)
         try:
             switch_user_active_model(
-                db=self.db, user_id=user.id, provider=chosen.source,
-                model=chosen.model, profile_id=chosen.profile_id,
+                db=self.db,
+                user_id=user.id,
+                provider=chosen.source,
+                model=chosen.model,
+                profile_id=chosen.profile_id,
+                shared_model_id=chosen_shared_id,
             )
         except HTTPException as exc:
             return f"❌ Gagal mengganti model: {html.escape(str(exc.detail), quote=False)}"
-        if chosen.source == AIProvider.SYSTEM:
-            return "✅ Model AI aktif diubah ke <b>Shared Platform — Gemini 2.5 Flash</b>."
+        if chosen.source == AIProvider.SYSTEM and chosen_shared_id is None:
+            return "✅ Model AI aktif diubah ke <b>Model Bawaan Platform — Auto (Rotasi Otomatis)</b>."
         return (
             f"✅ Model AI aktif diubah ke <b>{html.escape(chosen.profile_name, quote=False)}</b> "
             f"(<code>{html.escape(chosen.model, quote=False)}</code>)."
@@ -390,9 +489,21 @@ class TelegramGateway:
             return self._dispatch_orchestrator(user.id, "cek runway")
         if cmd in ("/tagihan", "/bills"):
             return self.handle_upcoming_bills_inquiry(user.id)
+        if cmd == "/vaults":
+            return self.handle_vaults_inquiry(user.id)
+        if cmd == "/help":
+            return self._handle_help_command()
         if cmd == "/model":
             return self._handle_model_command(user, parts[1:])
-        return self._dispatch_orchestrator(user.id, cleaned_text)
+
+        blocked_reply, reserved_shared = self._guard_ai_request(
+            user, is_media=False, text=cleaned_text
+        )
+        if blocked_reply is not None:
+            return blocked_reply
+        return self._dispatch_orchestrator(
+            user.id, cleaned_text, reserved_shared=reserved_shared
+        )
 
     def handle_upcoming_bills_inquiry(self, user_id: Any) -> str:
         """Answers on-demand inquiry for upcoming commitments due within 7 days."""
@@ -417,11 +528,19 @@ class TelegramGateway:
             )
         except ValueError as exc:
             return format_telegram_html(str(exc))
+
+        blocked_reply, reserved_shared = self._guard_ai_request(
+            user, is_media=True, text=caption
+        )
+        if blocked_reply is not None:
+            return blocked_reply
+
         return self._dispatch_orchestrator(
             user.id,
             caption or "struk belanja",
             image_bytes=clean_bytes,
             mime_type=normalized_mime,
+            reserved_shared=reserved_shared,
         )
 
     def process_voice_message(
@@ -448,17 +567,32 @@ class TelegramGateway:
         except ValueError as exc:
             return format_telegram_html(str(exc))
 
-        result = self.orchestrator.handle_voice(
-            user_id=user.id,
-            audio_bytes=audio_bytes,
-            caption=caption,
-            mime_type=normalized_mime,
+        blocked_reply, reserved_shared = self._guard_ai_request(
+            user, is_media=True, text=caption
         )
+        if blocked_reply is not None:
+            return blocked_reply
+
+        try:
+            result = self.orchestrator.handle_voice(
+                user_id=user.id,
+                audio_bytes=audio_bytes,
+                caption=caption,
+                mime_type=normalized_mime,
+            )
+        except Exception:
+            if reserved_shared:
+                refund_shared_quota(self.db, user.id)
+            raise
+        if reserved_shared and isinstance(result, dict) and result.get("is_infrastructure_failure"):
+            refund_shared_quota(self.db, user.id)
         if not result.get("success") or not result.get("transcription"):
-            return format_telegram_html(str(result.get("reply") or "Gagal memproses pesan suara."))
+            return format_telegram_html(
+                sanitize_agent_reply(str(result.get("reply") or "Gagal memproses pesan suara."))
+            )
 
         escaped_tx = html.escape(str(result["transcription"]), quote=False)
-        formatted_reply = format_telegram_html(str(result.get("reply") or ""))
+        formatted_reply = format_telegram_html(sanitize_agent_reply(str(result.get("reply") or "")))
         return f'<b>🎙️ Transkripsi: "{escaped_tx}"</b>\n\n{formatted_reply}'
 
     @classmethod

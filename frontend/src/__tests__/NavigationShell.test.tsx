@@ -434,4 +434,34 @@ describe('Navigation Shell Components', () => {
     expect(contentWrapper).not.toHaveClass('overflow-hidden');
     expect(screen.getByRole('navigation', { name: /Navigasi Bawah/i })).toBeInTheDocument();
   });
+
+  it('renders Panel Admin button in Sidebar only when user.is_admin is true', () => {
+    const handleOpenAdmin = vi.fn();
+    const { rerender } = render(
+      <Sidebar
+        activeView="overview"
+        onViewChange={vi.fn()}
+        accounts={mockAccounts}
+        user={{ ...mockUser, is_admin: false }}
+        onLogout={vi.fn()}
+        onOpenAdmin={handleOpenAdmin}
+      />
+    );
+    expect(screen.queryByRole('button', { name: /Panel Admin/i })).not.toBeInTheDocument();
+
+    rerender(
+      <Sidebar
+        activeView="overview"
+        onViewChange={vi.fn()}
+        accounts={mockAccounts}
+        user={{ ...mockUser, is_admin: true }}
+        onLogout={vi.fn()}
+        onOpenAdmin={handleOpenAdmin}
+      />
+    );
+    const adminBtn = screen.getByRole('button', { name: /Panel Admin/i });
+    expect(adminBtn).toBeInTheDocument();
+    fireEvent.click(adminBtn);
+    expect(handleOpenAdmin).toHaveBeenCalledTimes(1);
+  });
 });

@@ -13,6 +13,15 @@ import {
 } from '../utils/mediaValidation';
 
 export function getModelOptionKey(option: AvailableAIModel): string {
+  if (option.source === 'SYSTEM') {
+    if (option.shared_model_id) {
+      return `SYSTEM:${option.shared_model_id}`;
+    }
+    if (!option.model || option.model === 'auto' || option.model === 'gemini-2.5-flash') {
+      return 'SYSTEM:__auto__';
+    }
+    return `SYSTEM:${option.model}`;
+  }
   return `${option.source}:${option.profile_id || 'system'}:${option.model}`;
 }
 
@@ -20,9 +29,28 @@ function formatModelDisplayLabel(option: AvailableAIModel): string {
   if (option.source === 'SYSTEM') {
     return option.label
       ? option.label.replace(/^Shared Platform/i, 'Model Bawaan Platform')
-      : 'Model Bawaan Platform (Gemini 2.5 Flash)';
+      : 'Model Bawaan Platform: Auto (Rotasi Otomatis)';
   }
   return option.label;
+}
+
+const CAPABILITY_LABELS: Record<string, string> = {
+  text: 'Teks',
+  vision: 'Visi',
+  audio: 'Suara',
+};
+
+function formatModelDescription(option: AvailableAIModel): string {
+  if (option.source !== 'SYSTEM') {
+    return option.profile_name;
+  }
+  const caps = (option.capabilities || [])
+    .map((cap) => CAPABILITY_LABELS[cap] || cap)
+    .filter(Boolean);
+  if (!option.shared_model_id) {
+    return 'Rotasi key & model otomatis';
+  }
+  return caps.length > 0 ? `${option.profile_name} · ${caps.join(', ')}` : option.profile_name;
 }
 
 export interface ChatOmniInputProps {
@@ -491,7 +519,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
                         <DropdownItem
                           key={getModelOptionKey(opt)}
                           textValue={displayLabel}
-                          description={opt.source === 'SYSTEM' ? 'Model bawaan platform' : opt.profile_name}
+                          description={formatModelDescription(opt)}
                         >
                           {displayLabel}
                         </DropdownItem>

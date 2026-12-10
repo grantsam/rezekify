@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ChatOmniInput } from '../components/ChatOmniInput';
+import { ChatOmniInput, getModelOptionKey } from '../components/ChatOmniInput';
 import * as imageCompression from '../utils/imageCompression';
 
 describe('ChatOmniInput Component', () => {
@@ -344,5 +344,49 @@ describe('ChatOmniInput Component', () => {
       expect(handleSubmit).toHaveBeenCalledWith('', expect.any(File));
     });
     expect(screen.queryByText('Rekaman suara siap dikirim ulang')).not.toBeInTheDocument();
+  });
+
+  it('builds unique keys for Auto, specific shared_model_id, legacy fallback, and BYOK models', () => {
+    expect(
+      getModelOptionKey({
+        source: 'SYSTEM',
+        profile_id: null,
+        shared_model_id: null,
+        profile_name: 'Model Bawaan Platform',
+        model: 'auto',
+        label: 'Model Bawaan Platform: Auto (Rotasi Otomatis)',
+      })
+    ).toBe('SYSTEM:__auto__');
+
+    expect(
+      getModelOptionKey({
+        source: 'SYSTEM',
+        profile_id: null,
+        shared_model_id: 'shared-123',
+        profile_name: 'Gemini Utama',
+        model: 'gemini-2.5-flash',
+        label: 'Gemini Utama · Gemini 2.5 Flash',
+      })
+    ).toBe('SYSTEM:shared-123');
+
+    expect(
+      getModelOptionKey({
+        source: 'SYSTEM',
+        profile_id: null,
+        profile_name: 'Model Bawaan Platform',
+        model: 'gemini-2.5-flash',
+        label: 'Model Bawaan Platform (Gemini 2.5 Flash)',
+      })
+    ).toBe('SYSTEM:__auto__');
+
+    expect(
+      getModelOptionKey({
+        source: 'CUSTOM',
+        profile_id: 'prof-1',
+        profile_name: 'OpenAI',
+        model: 'gpt-4o-mini',
+        label: 'OpenAI · gpt-4o-mini',
+      })
+    ).toBe('CUSTOM:prof-1:gpt-4o-mini');
   });
 });

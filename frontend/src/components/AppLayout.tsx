@@ -30,6 +30,7 @@ export interface AppLayoutProps {
   onLogout: () => void;
   onOpenCreateAccount: () => void;
   onOpenSettings?: () => void;
+  onOpenAdmin?: () => void;
   onQuickCapturePress?: () => void;
   isDarkMode?: boolean;
   onToggleTheme?: () => void;
@@ -51,6 +52,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   onLogout,
   onOpenCreateAccount,
   onOpenSettings,
+  onOpenAdmin,
   onQuickCapturePress,
   isDarkMode,
   onToggleTheme,
@@ -84,6 +86,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         onLogout={onLogout}
         onOpenCreateAccount={onOpenCreateAccount}
         onOpenSettings={onOpenSettings}
+        onOpenAdmin={onOpenAdmin}
         isCollapsed={isCollapsed}
         onToggleCollapse={() => setIsCollapsed(!isCollapsed)}
         isDarkMode={isDarkMode}

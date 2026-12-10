@@ -1,6 +1,6 @@
 """FastAPI dependencies for database session and JWT authentication."""
 
-from typing import Optional
+from typing import Any, Optional
 from uuid import UUID
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
@@ -34,6 +34,16 @@ def reset_gemini_key_pool() -> None:
     _gemini_key_pool = None
 
 
+def extract_token_version(payload: dict[str, Any]) -> int:
+    """Parses JWT 'tv' claim safely; defaults None to 0 for legacy tokens and rejects invalid types."""
+    token_tv = payload.get("tv")
+    if token_tv is None:
+        return 0
+    if isinstance(token_tv, bool) or not isinstance(token_tv, (int, str)):
+        raise ValueError("Invalid token version type")
+    return int(token_tv)
+
+
 def get_current_user(
     token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)
 ) -> User:
@@ -58,12 +68,27 @@ def get_current_user(
         if user_id_str is None:
             raise credentials_exception
         user_id = UUID(user_id_str)
+        token_tv_int = extract_token_version(payload)
     except HTTPException:
         raise
-    except (JWTError, ValueError):
+    except (JWTError, ValueError, TypeError):
         raise credentials_exception
 
-    user = db.query(User).filter_by(id=user_id).first()
-    if user is None:
+    user = db.query(User).filter_by(id=user_id).populate_existing().first()
+    if user is None or token_tv_int != int(user.token_version or 0):
         raise credentials_exception
     return user
+
+
+def require_admin(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> User:
+    """Enforces administrator privileges using live database state."""
+    fresh_user = db.query(User).filter_by(id=current_user.id).populate_existing().first()
+    if fresh_user is None or not bool(fresh_user.is_admin):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ditolak. Halaman ini hanya tersedia untuk administrator.",
+        )
+    return fresh_user

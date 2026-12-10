@@ -3,7 +3,7 @@
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 import json
-from typing import Annotated, Any, List, Literal, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field, PlainSerializer
@@ -14,12 +14,27 @@ from rezekify.agent.key_pool import RotaryKeyPool
 from rezekify.agent.orchestrator import AgentOrchestrator, strip_markdown_for_plain_text
 from rezekify.api.deps import get_current_user, get_db, get_gemini_key_pool
 from rezekify.core.rate_limit import RateLimiter
-from rezekify.db.models import Account, Category, ChatMessage, EntryType, Transaction, User
+from rezekify.db.models import Account, Category, ChatMessage, EntryType, PlatformAIConfig, Transaction, User
 from rezekify.schemas.chat import (
     ChatMessageResponse,
     EnrichedChatResponse,
     TelemetrySnapshot,
     TransactionSummary,
+)
+from rezekify.services.ai_guardrails import (
+    check_input_guardrail,
+    sanitize_agent_reply,
+    sanitize_trace_value,
+)
+from rezekify.services.ai_quota import (
+    check_burst_rate_limit,
+    format_burst_limit_message,
+    get_or_create_platform_config,
+    is_user_using_byok,
+    record_guardrail_block,
+    record_rate_limit_hit,
+    refund_shared_quota,
+    reserve_shared_quota,
 )
 from rezekify.services.media_security import (
     ALLOWED_RECEIPT_MIMES as ALLOWED_RECEIPT_MIMES,
@@ -341,6 +356,23 @@ def _next_chat_timestamp(db: Session, user_id: UUID) -> datetime:
     return now
 
 
+def _sanitize_thought_and_traces(
+    res: Any,
+) -> tuple[Optional[str], Optional[List[Dict[str, Any]]]]:
+    """Sanitizes optional thought and trace payloads before persisting or returning to clients."""
+    if not isinstance(res, dict):
+        return None, None
+    raw_thought = res.get("thought")
+    thought = (
+        sanitize_agent_reply(raw_thought)
+        if isinstance(raw_thought, str) and raw_thought
+        else None
+    )
+    raw_traces = res.get("traces")
+    traces = sanitize_trace_value(raw_traces) if isinstance(raw_traces, list) else None
+    return thought, traces
+
+
 def _persist_assistant_chat_message(
     db: Session,
     user_id: UUID,
@@ -364,15 +396,16 @@ def _persist_assistant_chat_message(
         except Exception:
             telemetry_dict = None
 
+    safe_thought, safe_traces = _sanitize_thought_and_traces(res)
     meta_to_store: dict[str, Any] = {}
     if tx_dict:
         meta_to_store["transaction"] = json.loads(json.dumps(tx_dict, default=str))
     if telemetry_dict:
         meta_to_store["telemetry"] = json.loads(json.dumps(telemetry_dict, default=str))
-    if isinstance(res, dict) and res.get("traces"):
-        meta_to_store["traces"] = json.loads(json.dumps(res.get("traces"), default=str))
-    if isinstance(res, dict) and res.get("thought"):
-        meta_to_store["thought"] = res.get("thought")
+    if safe_traces:
+        meta_to_store["traces"] = json.loads(json.dumps(safe_traces, default=str))
+    if safe_thought:
+        meta_to_store["thought"] = safe_thought
 
     assistant_msg = ChatMessage(
         user_id=user_id,
@@ -391,7 +424,82 @@ def _persist_assistant_chat_message(
     return assistant_msg, tx_summary, telemetry_snap
 
 
-@dashboard_router.post("/ai-chat", response_model=EnrichedChatResponse, dependencies=[Depends(ai_chat_limiter)])
+def _check_ai_burst_or_raise(
+    db: Session, user_id: UUID, is_media: bool, is_byok: bool, config: PlatformAIConfig
+) -> None:
+    """Enforces dynamic cross-channel burst rate limit and records hits on rejection."""
+    retry_after = check_burst_rate_limit(user_id, is_media=is_media, is_byok=is_byok, config=config)
+    if retry_after > 0:
+        record_rate_limit_hit(db, user_id)
+        raise HTTPException(
+            status_code=429,
+            detail=format_burst_limit_message(retry_after, is_media),
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+def _run_layer1_guardrail(
+    db: Session, user_id: UUID, text: Optional[str], mode: str
+) -> Optional[str]:
+    """Runs Layer 1 input pre-filter; records block metric and returns refusal if blocked."""
+    decision = check_input_guardrail(text, mode=mode)
+    if not decision.allowed:
+        record_guardrail_block(db, user_id)
+        return decision.refusal_message or "Permintaan di luar topik keuangan pribadi tidak dapat diproses."
+    return None
+
+
+def _reserve_quota_if_shared(
+    db: Session, user: User, is_byok: bool, config: PlatformAIConfig
+) -> bool:
+    """Reserves 1 Shared daily quota unit when user is on SYSTEM; raises 429/503 if denied."""
+    if is_byok:
+        return False
+    allowed, msg, status_code = reserve_shared_quota(db, user, config)
+    if not allowed:
+        raise HTTPException(status_code=status_code, detail=msg)
+    return True
+
+
+def _refund_if_shared_failed(
+    db: Session, user_id: UUID, reserved_shared: bool, res: Any
+) -> None:
+    """Refunds 1 Shared quota unit when all shared providers fail technically."""
+    if not reserved_shared:
+        return
+    if isinstance(res, dict) and (res.get("is_infrastructure_failure") or res.get("action") == "shared_error"):
+        refund_shared_quota(db, user_id)
+
+
+def _persist_guardrail_refusal(
+    db: Session,
+    user_id: UUID,
+    user_content: str,
+    refusal: str,
+    user_meta: Optional[dict[str, Any]] = None,
+) -> EnrichedChatResponse:
+    """Saves user turn and Layer 1 refusal reply without invoking LLM or consuming quota."""
+    user_msg = ChatMessage(
+        user_id=user_id,
+        role="user",
+        content=user_content,
+        metadata_json=json.dumps(user_meta) if user_meta else None,
+        created_at=_next_chat_timestamp(db, user_id),
+    )
+    db.add(user_msg)
+    db.commit()
+    assistant_msg, _, telemetry_snap = _persist_assistant_chat_message(
+        db=db, user_id=user_id, res={}, reply=refusal
+    )
+    return EnrichedChatResponse(
+        reply=refusal,
+        message_id=assistant_msg.id,
+        transaction=None,
+        telemetry=telemetry_snap,
+    )
+
+
+@dashboard_router.post("/ai-chat", response_model=EnrichedChatResponse)
 async def ai_chat_omni_input(
     req: ChatRequest,
     current_user: User = Depends(get_current_user),
@@ -399,6 +507,16 @@ async def ai_chat_omni_input(
     key_pool: RotaryKeyPool = Depends(get_gemini_key_pool),
 ) -> EnrichedChatResponse:
     """Processes natural language omni-input into ledger mutations and persists conversation history."""
+    config = get_or_create_platform_config(db)
+    is_byok = is_user_using_byok(db, current_user.id)
+    _check_ai_burst_or_raise(db, current_user.id, is_media=False, is_byok=is_byok, config=config)
+
+    refusal = _run_layer1_guardrail(db, current_user.id, req.message, config.guardrail_mode)
+    if refusal is not None:
+        return _persist_guardrail_refusal(db, current_user.id, req.message, refusal)
+
+    reserved_shared = _reserve_quota_if_shared(db, current_user, is_byok, config)
+
     user_msg = ChatMessage(
         user_id=current_user.id,
         role="user",
@@ -409,29 +527,36 @@ async def ai_chat_omni_input(
     db.commit()
 
     orchestrator = AgentOrchestrator(db=db, key_pool=key_pool)
-    res = await orchestrator.handle_message_async(
-        user_id=current_user.id,
-        text=req.message,
-        exclude_message_id=user_msg.id,
-    )
+    try:
+        res = await orchestrator.handle_message_async(
+            user_id=current_user.id,
+            text=req.message,
+            exclude_message_id=user_msg.id,
+        )
+    except Exception:
+        if reserved_shared:
+            refund_shared_quota(db, current_user.id)
+        raise
 
+    _refund_if_shared_failed(db, current_user.id, reserved_shared, res)
     raw_reply = res["reply"] if isinstance(res, dict) else str(res)
-    reply = strip_markdown_for_plain_text(raw_reply)
+    reply = sanitize_agent_reply(strip_markdown_for_plain_text(raw_reply))
     assistant_msg, tx_summary, telemetry_snap = _persist_assistant_chat_message(
         db=db, user_id=current_user.id, res=res, reply=reply
     )
 
+    safe_thought, safe_traces = _sanitize_thought_and_traces(res)
     return EnrichedChatResponse(
         reply=reply,
         message_id=assistant_msg.id,
         transaction=tx_summary,
         telemetry=telemetry_snap,
-        traces=res.get("traces") if isinstance(res, dict) else None,
-        thought=res.get("thought") if isinstance(res, dict) else None,
+        traces=safe_traces,
+        thought=safe_thought,
     )
 
 
-@dashboard_router.post("/ai-receipt", response_model=EnrichedChatResponse, dependencies=[Depends(ai_receipt_limiter)])
+@dashboard_router.post("/ai-receipt", response_model=EnrichedChatResponse)
 async def ai_receipt_upload(
     file: UploadFile = File(...),
     message: Optional[str] = Form(None),
@@ -455,8 +580,24 @@ async def ai_receipt_upload(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    config = get_or_create_platform_config(db)
+    is_byok = is_user_using_byok(db, current_user.id)
+    _check_ai_burst_or_raise(db, current_user.id, is_media=True, is_byok=is_byok, config=config)
+
     safe_filename = sanitize_filename(file.filename, default="struk")
     prompt_text = (message or "").strip() or "Foto struk kasir"
+    refusal = _run_layer1_guardrail(db, current_user.id, message, config.guardrail_mode)
+    if refusal is not None:
+        return _persist_guardrail_refusal(
+            db,
+            current_user.id,
+            prompt_text,
+            refusal,
+            user_meta={"type": "receipt", "filename": safe_filename},
+        )
+
+    reserved_shared = _reserve_quota_if_shared(db, current_user, is_byok, config)
+
     user_msg = ChatMessage(
         user_id=current_user.id,
         role="user",
@@ -468,25 +609,33 @@ async def ai_receipt_upload(
     db.commit()
 
     orchestrator = AgentOrchestrator(db=db, key_pool=key_pool)
-    res = await orchestrator.handle_message_async(
-        user_id=current_user.id,
-        text=prompt_text,
-        image_bytes=clean_bytes,
-        mime_type=normalized_mime,
-    )
+    try:
+        res = await orchestrator.handle_message_async(
+            user_id=current_user.id,
+            text=prompt_text,
+            image_bytes=clean_bytes,
+            mime_type=normalized_mime,
+        )
+    except Exception:
+        if reserved_shared:
+            refund_shared_quota(db, current_user.id)
+        raise
+
+    _refund_if_shared_failed(db, current_user.id, reserved_shared, res)
     raw_reply = res["reply"] if isinstance(res, dict) else str(res)
-    reply = strip_markdown_for_plain_text(raw_reply)
+    reply = sanitize_agent_reply(strip_markdown_for_plain_text(raw_reply))
     assistant_msg, tx_summary, telemetry_snap = _persist_assistant_chat_message(
         db=db, user_id=current_user.id, res=res, reply=reply
     )
 
+    safe_thought, safe_traces = _sanitize_thought_and_traces(res)
     return EnrichedChatResponse(
         reply=reply,
         message_id=assistant_msg.id,
         transaction=tx_summary,
         telemetry=telemetry_snap,
-        traces=res.get("traces") if isinstance(res, dict) else None,
-        thought=res.get("thought") if isinstance(res, dict) else None,
+        traces=safe_traces,
+        thought=safe_thought,
     )
 
 
@@ -514,17 +663,40 @@ async def ai_voice_endpoint(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    orchestrator = AgentOrchestrator(db=db, key_pool=key_pool)
-    result = await orchestrator.handle_voice_async(
-        user_id=current_user.id,
-        audio_bytes=content,
-        caption=(message or "").strip() or None,
-        mime_type=normalized_mime,
-    )
+    config = get_or_create_platform_config(db)
+    is_byok = is_user_using_byok(db, current_user.id)
+    _check_ai_burst_or_raise(db, current_user.id, is_media=True, is_byok=is_byok, config=config)
 
+    refusal = _run_layer1_guardrail(db, current_user.id, message, config.guardrail_mode)
+    if refusal is not None:
+        return _persist_guardrail_refusal(
+            db,
+            current_user.id,
+            (message or "").strip() or "Pesan Suara",
+            refusal,
+            user_meta={"type": "voice", "transcription": ""},
+        )
+
+    reserved_shared = _reserve_quota_if_shared(db, current_user, is_byok, config)
+
+    orchestrator = AgentOrchestrator(db=db, key_pool=key_pool)
+    try:
+        result = await orchestrator.handle_voice_async(
+            user_id=current_user.id,
+            audio_bytes=content,
+            caption=(message or "").strip() or None,
+            mime_type=normalized_mime,
+        )
+    except Exception:
+        if reserved_shared:
+            refund_shared_quota(db, current_user.id)
+        raise
+
+    _refund_if_shared_failed(db, current_user.id, reserved_shared, result)
     raw_reply = result.get("reply", "") if isinstance(result, dict) else str(result)
-    reply = strip_markdown_for_plain_text(raw_reply)
-    transcription = result.get("transcription", "") if isinstance(result, dict) else ""
+    reply = sanitize_agent_reply(strip_markdown_for_plain_text(raw_reply))
+    raw_transcription = result.get("transcription", "") if isinstance(result, dict) else ""
+    transcription = sanitize_agent_reply(raw_transcription) if raw_transcription else ""
 
     user_content = (message or "").strip() or transcription or "Pesan Suara"
     user_msg = ChatMessage(
@@ -540,6 +712,7 @@ async def ai_voice_endpoint(
     assistant_msg, tx_summary, telemetry_snap = _persist_assistant_chat_message(
         db=db, user_id=current_user.id, res=result, reply=reply
     )
+    safe_thought, safe_traces = _sanitize_thought_and_traces(result)
 
     return EnrichedChatResponse(
         reply=reply,
@@ -547,8 +720,8 @@ async def ai_voice_endpoint(
         transaction=tx_summary,
         telemetry=telemetry_snap,
         transcription=transcription,
-        traces=result.get("traces") if isinstance(result, dict) else None,
-        thought=result.get("thought") if isinstance(result, dict) else None,
+        traces=safe_traces,
+        thought=safe_thought,
     )
 
 

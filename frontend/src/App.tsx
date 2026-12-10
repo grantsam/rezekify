@@ -9,6 +9,7 @@ import LandingPage from './pages/LandingPage';
 const AuthPage = React.lazy(() => import('./pages/AuthPage').then(m => ({ default: m.AuthPage })));
 const HeroUIWrapper = React.lazy(() => import('./components/HeroUIWrapper'));
 const DashboardPage = React.lazy(() => import('./pages/DashboardPage').then(m => ({ default: m.DashboardPage })));
+const AdminPage = React.lazy(() => import('./pages/AdminPage').then(m => ({ default: m.AdminPage })));
 
 const AppLoadingSpinner: React.FC = () => (
   <div
@@ -31,6 +32,24 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
+  }
+
+  return <>{children}</>;
+};
+
+export const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isAuthenticated, isLoading, user } = useAuth();
+
+  if (isLoading) {
+    return <AppLoadingSpinner />;
+  }
+
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (!user?.is_admin) {
+    return <Navigate to="/dashboard" replace />;
   }
 
   return <>{children}</>;
@@ -67,6 +86,16 @@ const AppContent: React.FC = () => {
                   <HeroUIWrapper><DashboardPage /></HeroUIWrapper>
                 </div>
               </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <AdminRoute>
+                <div className="min-h-[var(--vvh,100dvh)] bg-slate-50 dark:bg-[#0c0c0e] text-slate-900 dark:text-zinc-100 selection:bg-emerald-500/30">
+                  <HeroUIWrapper><AdminPage /></HeroUIWrapper>
+                </div>
+              </AdminRoute>
             }
           />
           <Route path="*" element={<Navigate to="/" replace />} />

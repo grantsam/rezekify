@@ -49,6 +49,28 @@ class RateLimiter:
 
         self._last_sweep = time.monotonic()
 
+    def check_key(self, key: str, max_requests: int | None = None) -> int:
+        """Checks and records one hit for ``key``; returns 0 if allowed or retry_after seconds."""
+        limit = self.max_requests if max_requests is None else max_requests
+        if limit <= 0:
+            return self.window_seconds
+        now = time.monotonic()
+        boundary = now - self.window_seconds
+
+        if len(self._history) > self.max_tracked_keys or (now - self._last_sweep > self.window_seconds):
+            self._sweep_expired(boundary)
+
+        q = self._history[key]
+        while q and q[0] <= boundary:
+            q.popleft()
+
+        if len(q) >= limit:
+            oldest = q[0]
+            return max(1, math.ceil(self.window_seconds - (now - oldest)))
+
+        q.append(now)
+        return 0
+
     def __call__(self, request: Request) -> None:
         key = None
         auth_header = request.headers.get("Authorization")
@@ -68,25 +90,10 @@ class RateLimiter:
             host = request.client.host if request.client else "unknown"
             key = f"ip:{host}"
 
-        now = time.monotonic()
-        boundary = now - self.window_seconds
-
-        # Amortized periodic sweep: run at most once per window or when capacity is exceeded
-        if len(self._history) > self.max_tracked_keys or (now - self._last_sweep > self.window_seconds):
-            self._sweep_expired(boundary)
-
-        # O(1) Pruning on current active key only
-        q = self._history[key]
-        while q and q[0] <= boundary:
-            q.popleft()
-
-        if len(q) >= self.max_requests:
-            oldest = q[0]
-            retry_after = max(1, math.ceil(self.window_seconds - (now - oldest)))
+        retry_after = self.check_key(key)
+        if retry_after > 0:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail=f"Batas permintaan tercapai. Silakan coba lagi dalam {retry_after} detik.",
                 headers={"Retry-After": str(retry_after)},
             )
-
-        q.append(now)

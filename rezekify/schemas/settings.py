@@ -45,9 +45,11 @@ class BYOKProfileResponse(BaseModel):
 class AvailableModelOption(BaseModel):
     source: AIProvider
     profile_id: Optional[str] = None
+    shared_model_id: Optional[str] = None
     profile_name: str
     model: str
     label: str
+    capabilities: List[str] = Field(default_factory=list)
 
 
 class BYOKKeyInput(BaseModel):
@@ -98,6 +100,15 @@ class BYOKProfileInput(BaseModel):
         return list(dict.fromkeys(m.strip() for m in v if m and m.strip()))
 
 
+class SharedQuotaStatusSchema(BaseModel):
+    daily_limit: int
+    used_today: int
+    bonus_today: int
+    remaining_today: int
+    is_paused: bool
+    is_global_cap_reached: bool
+
+
 class AISettingsResponse(BaseModel):
     is_custom_ai_enabled: bool
     provider: AIProvider
@@ -107,6 +118,8 @@ class AISettingsResponse(BaseModel):
     has_api_key: bool
     key_hint: Optional[str] = None
     active_profile_id: Optional[str] = None
+    active_shared_model_id: Optional[str] = None
+    shared_quota: Optional[SharedQuotaStatusSchema] = None
     profiles: List[BYOKProfileResponse] = Field(default_factory=list)
     available_models: List[AvailableModelOption] = Field(default_factory=list)
 
@@ -117,6 +130,7 @@ class UserProfileResponse(BaseModel):
     full_name: str
     monthly_cycle_day: int
     safe_runway_threshold: Decimal
+    is_admin: bool = False
 
 
 class UserProfileUpdateRequest(BaseModel):
@@ -168,6 +182,7 @@ class AIKeyValidateResponse(BaseModel):
 class ActiveModelSwitchRequest(BaseModel):
     provider: AIProvider
     profile_id: Optional[str] = None
+    shared_model_id: Optional[str] = None
     model: str = Field(..., min_length=1)
 
     @field_validator("model")

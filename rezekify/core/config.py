@@ -85,6 +85,28 @@ class Settings(BaseSettings):
     # Security & Encryption
     ENCRYPTION_KEY: Optional[str] = None
     GATEWAY_SECRET: str = ""
+    ADMIN_EMAILS: Annotated[List[str], NoDecode] = []
+
+    @field_validator("ADMIN_EMAILS", mode="before")
+    @classmethod
+    def parse_admin_emails(cls, v: Union[str, List[str], None]) -> List[str]:
+        if v is None:
+            return []
+        if isinstance(v, str):
+            v_stripped = v.strip()
+            if not v_stripped:
+                return []
+            if v_stripped.startswith("[") and v_stripped.endswith("]"):
+                try:
+                    parsed = json.loads(v_stripped)
+                    if isinstance(parsed, list):
+                        return [str(e).strip().lower() for e in parsed if str(e).strip()]
+                except (json.JSONDecodeError, ValueError):
+                    pass
+            return [e.strip().lower() for e in v.split(",") if e.strip()]
+        if isinstance(v, list):
+            return [str(e).strip().lower() for e in v if str(e).strip()]
+        return v
 
     # Google OAuth 2.0 (Authorization Code + PKCE)
     GOOGLE_CLIENT_ID: str = ""

@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { AlertCircle, X } from 'lucide-react';
 import {
   TelemetrySnapshot,
   ChatMessageItem,
   AvailableAIModel,
   AISettingsResponse,
+  SharedQuotaStatus,
 } from '../types/api';
 import * as apiClient from '../services/apiClient';
 import { useToast } from '../context/ToastContext';
@@ -16,9 +17,11 @@ import { ChatOmniInput, getModelOptionKey } from './ChatOmniInput';
 const DEFAULT_SYSTEM_MODEL: AvailableAIModel = {
   source: 'SYSTEM',
   profile_id: null,
+  shared_model_id: null,
   profile_name: 'Model Bawaan Platform',
-  model: 'gemini-2.5-flash',
-  label: 'Model Bawaan Platform (Gemini 2.5 Flash)',
+  model: 'auto',
+  label: 'Model Bawaan Platform: Auto (Rotasi Otomatis)',
+  capabilities: ['text', 'vision', 'audio'],
 };
 
 function normalizeModelOption(opt: AvailableAIModel): AvailableAIModel {
@@ -28,7 +31,7 @@ function normalizeModelOption(opt: AvailableAIModel): AvailableAIModel {
       : DEFAULT_SYSTEM_MODEL.label;
     return {
       ...opt,
-      profile_name: 'Model Bawaan Platform',
+      profile_name: opt.profile_name?.replace(/^Shared Platform/i, 'Model Bawaan Platform') || 'Model Bawaan Platform',
       label: normalizedLabel,
     };
   }
@@ -79,8 +82,25 @@ function resolveActiveModelState(
     };
   }
 
+  if (ai.active_shared_model_id) {
+    const sharedMatched = models.find(
+      (opt) => opt.source === 'SYSTEM' && opt.shared_model_id === ai.active_shared_model_id
+    );
+    if (sharedMatched) {
+      return { models, activeKey: getModelOptionKey(sharedMatched), activeLabel: sharedMatched.label };
+    }
+  }
+
+  const targetModel = ai.model || 'auto';
   const systemMatched =
-    models.find((opt) => opt.source === 'SYSTEM' && opt.model === (ai.model || 'gemini-2.5-flash')) ||
+    models.find(
+      (opt) =>
+        opt.source === 'SYSTEM' &&
+        !opt.shared_model_id &&
+        (opt.model === targetModel || (targetModel === 'gemini-2.5-flash' && opt.model === 'auto'))
+    ) ||
+    models.find((opt) => opt.source === 'SYSTEM' && opt.model === targetModel) ||
+    models.find((opt) => opt.source === 'SYSTEM' && opt.model === 'auto') ||
     models.find((opt) => opt.source === 'SYSTEM') ||
     DEFAULT_SYSTEM_MODEL;
 
@@ -130,11 +150,14 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
   const [activeModelLabel, setActiveModelLabel] = useState<string>(DEFAULT_SYSTEM_MODEL.label);
   const [isSwitchingModel, setIsSwitchingModel] = useState<boolean>(false);
   const [modelSwitchError, setModelSwitchError] = useState<string | null>(null);
+  const [sharedQuota, setSharedQuota] = useState<SharedQuotaStatus | null>(null);
+  const [isCustomAiEnabled, setIsCustomAiEnabled] = useState<boolean>(false);
 
   const feedScrollRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const skipAutoScrollRef = useRef<boolean>(false);
   const historyEpochRef = useRef<number>(0);
+  const isMountedRef = useRef<boolean>(true);
 
   // Sync initialPrompt prop if it changes
   useEffect(() => {
@@ -175,26 +198,36 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
     };
   }, []);
 
+  const applyAiSettingsState = useCallback((ai: AISettingsResponse, fallback?: AvailableAIModel[]) => {
+    const resolved = resolveActiveModelState(ai, fallback);
+    setAvailableModels(resolved.models);
+    setActiveModelKey(resolved.activeKey);
+    setActiveModelLabel(resolved.activeLabel);
+    setSharedQuota(ai.shared_quota ?? null);
+    setIsCustomAiEnabled(Boolean(ai.is_custom_ai_enabled && ai.provider === 'CUSTOM'));
+  }, []);
+
+  const refreshModelSettings = useCallback(async () => {
+    try {
+      const settings = await apiClient.getSettings?.();
+      if (!isMountedRef.current || !settings?.ai) return;
+      applyAiSettingsState(settings.ai);
+    } catch {
+      // Keep default Shared Platform fallback if settings fail or are unmocked in tests
+    }
+  }, [applyAiSettingsState]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   // Load available AI models and active model from settings (syncs on settingsVersion)
   useEffect(() => {
-    let isMounted = true;
-    const loadModelSettings = async () => {
-      try {
-        const settings = await apiClient.getSettings?.();
-        if (!isMounted || !settings?.ai) return;
-        const resolved = resolveActiveModelState(settings.ai);
-        setAvailableModels(resolved.models);
-        setActiveModelKey(resolved.activeKey);
-        setActiveModelLabel(resolved.activeLabel);
-      } catch {
-        // Keep default Shared Platform fallback if settings fail or are unmocked in tests
-      }
-    };
-    loadModelSettings();
-    return () => {
-      isMounted = false;
-    };
-  }, [settingsVersion]);
+    void refreshModelSettings();
+  }, [settingsVersion, refreshModelSettings]);
 
   // Smooth scroll to latest message (skipped when prepending older history)
   useEffect(() => {
@@ -310,6 +343,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
     } finally {
       setIsLoading(false);
       setLoadingMode(null);
+      void refreshModelSettings();
     }
   };
 
@@ -368,6 +402,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
     } finally {
       setIsLoading(false);
       setLoadingMode(null);
+      void refreshModelSettings();
     }
   };
 
@@ -419,16 +454,15 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
       const updated = await apiClient.switchActiveAIModel({
         provider: option.source,
         profile_id: option.profile_id ?? null,
+        shared_model_id: option.source === 'SYSTEM' ? (option.shared_model_id ?? null) : null,
         model: option.model,
       });
       if (updated) {
-        const resolved = resolveActiveModelState(updated, availableModels);
-        setAvailableModels(resolved.models);
-        setActiveModelKey(resolved.activeKey);
-        setActiveModelLabel(resolved.activeLabel);
+        applyAiSettingsState(updated, availableModels);
       } else {
         setActiveModelKey(targetKey);
         setActiveModelLabel(option.label);
+        setIsCustomAiEnabled(option.source === 'CUSTOM');
       }
       await onModelChanged?.();
       showToast({ type: 'success', message: 'Model AI aktif berhasil diubah.' });
@@ -461,6 +495,8 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
           onResetChat={handleRequestResetChat}
           isResetting={isResetting}
           providerLabel={effectiveProviderLabel}
+          sharedQuota={sharedQuota}
+          isCustomAiEnabled={isCustomAiEnabled}
           onNavigateToOverview={onNavigateToOverview}
         />
       </div>

@@ -84,4 +84,71 @@ describe('ChatTelemetryStrip Component', () => {
     render(<ChatTelemetryStrip telemetry={sampleTelemetry} onResetChat={vi.fn()} />);
     expect(screen.queryByRole('button', { name: /kembali ke ringkasan/i })).not.toBeInTheDocument();
   });
+
+  it('renders Shared Quota badge states for active quota, paused, exhausted, and BYOK custom key', () => {
+    const { rerender } = render(
+      <ChatTelemetryStrip
+        telemetry={sampleTelemetry}
+        onResetChat={vi.fn()}
+        sharedQuota={{
+          daily_limit: 30,
+          used_today: 3,
+          bonus_today: 0,
+          remaining_today: 27,
+          is_paused: false,
+          is_global_cap_reached: false,
+        }}
+      />
+    );
+    expect(screen.getByTestId('shared-quota-badge')).toHaveTextContent('Kuota Harian: 27/30');
+
+    rerender(
+      <ChatTelemetryStrip
+        telemetry={sampleTelemetry}
+        onResetChat={vi.fn()}
+        sharedQuota={{
+          daily_limit: 30,
+          used_today: 3,
+          bonus_today: 0,
+          remaining_today: 27,
+          is_paused: true,
+          is_global_cap_reached: false,
+        }}
+      />
+    );
+    expect(screen.getByTestId('shared-quota-badge')).toHaveTextContent('Shared AI Dijeda');
+
+    rerender(
+      <ChatTelemetryStrip
+        telemetry={sampleTelemetry}
+        onResetChat={vi.fn()}
+        sharedQuota={{
+          daily_limit: 30,
+          used_today: 30,
+          bonus_today: 0,
+          remaining_today: 0,
+          is_paused: false,
+          is_global_cap_reached: false,
+        }}
+      />
+    );
+    expect(screen.getByTestId('shared-quota-badge')).toHaveTextContent('Kuota Habis');
+
+    rerender(
+      <ChatTelemetryStrip
+        telemetry={sampleTelemetry}
+        onResetChat={vi.fn()}
+        isCustomAiEnabled={true}
+        sharedQuota={{
+          daily_limit: 30,
+          used_today: 30,
+          bonus_today: 0,
+          remaining_today: 0,
+          is_paused: true,
+          is_global_cap_reached: true,
+        }}
+      />
+    );
+    expect(screen.getByTestId('shared-quota-badge')).toHaveTextContent('Kunci Pribadi');
+  });
 });
