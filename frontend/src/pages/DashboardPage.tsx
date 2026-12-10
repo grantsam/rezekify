@@ -206,7 +206,7 @@ export const DashboardPage = () => {
         <main
           className={
             activeView === 'chat'
-              ? 'max-w-6xl mx-auto w-full flex-1 min-h-0 flex flex-col overflow-clip px-3 sm:px-6 lg:px-8 py-3 sm:py-5 gap-3'
+              ? 'max-w-7xl mx-auto w-full flex-1 min-h-0 flex flex-col overflow-clip px-4 sm:px-6 lg:px-8 py-3 sm:py-5 gap-3'
               : 'max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6 relative z-10'
           }
         >

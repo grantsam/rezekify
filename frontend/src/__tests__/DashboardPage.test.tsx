@@ -581,7 +581,7 @@ describe('DashboardPage Component', () => {
     expect(root).toHaveClass('min-h-[var(--vvh,100dvh)]');
 
     const main = screen.getByRole('main');
-    expect(main).toHaveClass('max-w-6xl', 'mx-auto', 'flex-1', 'min-h-0', 'px-3', 'sm:px-6', 'lg:px-8');
+    expect(main).toHaveClass('max-w-7xl', 'mx-auto', 'flex-1', 'min-h-0', 'px-4', 'sm:px-6', 'lg:px-8');
     expect(main).not.toHaveClass('p-0', 'max-w-none');
 
     const motionWrapper = main.querySelector('[data-testid="chat-feed-column"]')?.closest('.w-full.flex-1');
