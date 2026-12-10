@@ -14,10 +14,12 @@ import type {
   SharedKeyCreateRequest,
   SharedKeyResponse,
   SharedKeyUpdateRequest,
+  SharedModelBatchCreateResponse,
   SharedModelCreateRequest,
   SharedModelResponse,
   SharedModelUpdateRequest,
   SharedProviderCreateRequest,
+  SharedProviderDiscoverResponse,
   SharedProviderResponse,
   SharedProviderTestRequest,
   SharedProviderTestResponse,
@@ -116,6 +118,26 @@ export async function testSharedProvider(
   return apiFetch<SharedProviderTestResponse>(`/admin/providers/${providerId}/test`, {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+export async function discoverProviderModels(
+  providerId: string,
+  keyId?: string | null
+): Promise<SharedProviderDiscoverResponse> {
+  return apiFetch<SharedProviderDiscoverResponse>(`/admin/providers/${providerId}/discover-models`, {
+    method: 'POST',
+    body: JSON.stringify(keyId ? { key_id: keyId } : {}),
+  });
+}
+
+export async function batchAddSharedModels(
+  providerId: string,
+  models: SharedModelCreateRequest[]
+): Promise<SharedModelBatchCreateResponse> {
+  return apiFetch<SharedModelBatchCreateResponse>(`/admin/providers/${providerId}/models/batch`, {
+    method: 'POST',
+    body: JSON.stringify({ models }),
   });
 }
 

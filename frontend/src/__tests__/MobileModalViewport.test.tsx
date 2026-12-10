@@ -3,6 +3,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HeroUIWrapper } from '../components/HeroUIWrapper';
 import { AccountModal } from '../components/AccountModal';
+import { DiscoverModelsModal } from '../components/admin/DiscoverModelsModal';
 import { ProviderModal } from '../components/admin/ProviderModal';
 import { CategoryManagerModal } from '../components/CategoryManagerModal';
 import { DepositVaultModal } from '../components/DepositVaultModal';
@@ -18,7 +19,8 @@ import { VaultsView } from '../components/VaultsView';
 import { useVisualViewport } from '../hooks/useVisualViewport';
 import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
 import * as apiClient from '../services/apiClient';
-import { Account, Transaction, User, Vault } from '../types/api';
+import * as adminApi from '../services/adminApi';
+import { Account, SharedProviderResponse, Transaction, User, Vault } from '../types/api';
 
 type MockVisualViewport = EventTarget & {
   height: number;
@@ -92,10 +94,30 @@ describe('MobileModalViewport', () => {
     category_name: 'Konsumsi',
   };
 
+  const mockProvider: SharedProviderResponse = {
+    id: 'prov-1',
+    name: 'OpenRouter',
+    protocol: 'OPENAI',
+    base_url: 'https://openrouter.ai/api/v1',
+    priority: 10,
+    is_enabled: true,
+    created_at: '2026-12-10T01:00:00Z',
+    updated_at: '2026-12-10T01:00:00Z',
+    keys: [],
+    models: [],
+  };
+
   beforeEach(() => {
     vi.restoreAllMocks();
     document.documentElement.style.removeProperty('--vvh');
     document.documentElement.style.removeProperty('--vvt');
+
+    vi.spyOn(adminApi, 'discoverProviderModels').mockResolvedValue({
+      provider_id: 'prov-1',
+      protocol: 'OPENAI',
+      pricing_available: true,
+      models: [],
+    });
 
     vi.spyOn(apiClient, 'getSettings').mockResolvedValue({
       telegram: { is_connected: false, telegram_chat_id: null, bot_username: 'RezekifyBot' },
@@ -434,6 +456,18 @@ describe('MobileModalViewport', () => {
         usesExternalOnClose: true,
         renderModal: (onClose) => (
           <ProviderModal isOpen={true} onClose={onClose} onSaved={vi.fn()} />
+        ),
+      },
+      {
+        name: 'DiscoverModelsModal',
+        usesExternalOnClose: true,
+        renderModal: (onClose) => (
+          <DiscoverModelsModal
+            isOpen={true}
+            onClose={onClose}
+            provider={mockProvider}
+            onImported={vi.fn()}
+          />
         ),
       },
       {

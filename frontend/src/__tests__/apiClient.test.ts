@@ -57,6 +57,8 @@ import {
   updatePlatformConfig,
   listAdminUsers,
   updateAdminUserQuota,
+  discoverProviderModels,
+  batchAddSharedModels,
 } from '../services/adminApi';
 import {
   Account,
@@ -1816,29 +1818,44 @@ describe('adminApi wrappers', () => {
     await updatePlatformConfig({ is_shared_ai_paused: true });
     await listAdminUsers('budi@rezekify.id');
     await updateAdminUserQuota('u1', { bonus_delta: 10 });
+    await discoverProviderModels('p1', 'k1');
+    await batchAddSharedModels('p1', [{ model_name: 'gemini-2.5-flash', display_name: 'Gemini 2.5 Flash' }]);
 
     const calls = fetchMock.mock.calls.map(([url, init]) => ({
       url: String(url),
       method: (init as RequestInit)?.method ?? 'GET',
+      body: (init as RequestInit)?.body,
     }));
 
     expect(calls).toEqual([
-      { url: 'http://localhost:8000/api/v1/admin/overview', method: 'GET' },
-      { url: 'http://localhost:8000/api/v1/admin/providers', method: 'GET' },
-      { url: 'http://localhost:8000/api/v1/admin/providers', method: 'POST' },
-      { url: 'http://localhost:8000/api/v1/admin/providers/p1', method: 'PUT' },
-      { url: 'http://localhost:8000/api/v1/admin/providers/p1', method: 'DELETE' },
-      { url: 'http://localhost:8000/api/v1/admin/providers/p1/keys', method: 'POST' },
-      { url: 'http://localhost:8000/api/v1/admin/keys/k1', method: 'PUT' },
-      { url: 'http://localhost:8000/api/v1/admin/keys/k1', method: 'DELETE' },
-      { url: 'http://localhost:8000/api/v1/admin/providers/p1/models', method: 'POST' },
-      { url: 'http://localhost:8000/api/v1/admin/models/m1', method: 'PUT' },
-      { url: 'http://localhost:8000/api/v1/admin/models/m1', method: 'DELETE' },
-      { url: 'http://localhost:8000/api/v1/admin/providers/p1/test', method: 'POST' },
-      { url: 'http://localhost:8000/api/v1/admin/config', method: 'GET' },
-      { url: 'http://localhost:8000/api/v1/admin/config', method: 'PUT' },
-      { url: 'http://localhost:8000/api/v1/admin/users?search=budi%40rezekify.id', method: 'GET' },
-      { url: 'http://localhost:8000/api/v1/admin/users/u1/quota', method: 'POST' },
+      { url: 'http://localhost:8000/api/v1/admin/overview', method: 'GET', body: undefined },
+      { url: 'http://localhost:8000/api/v1/admin/providers', method: 'GET', body: undefined },
+      { url: 'http://localhost:8000/api/v1/admin/providers', method: 'POST', body: expect.any(String) },
+      { url: 'http://localhost:8000/api/v1/admin/providers/p1', method: 'PUT', body: expect.any(String) },
+      { url: 'http://localhost:8000/api/v1/admin/providers/p1', method: 'DELETE', body: undefined },
+      { url: 'http://localhost:8000/api/v1/admin/providers/p1/keys', method: 'POST', body: expect.any(String) },
+      { url: 'http://localhost:8000/api/v1/admin/keys/k1', method: 'PUT', body: expect.any(String) },
+      { url: 'http://localhost:8000/api/v1/admin/keys/k1', method: 'DELETE', body: undefined },
+      { url: 'http://localhost:8000/api/v1/admin/providers/p1/models', method: 'POST', body: expect.any(String) },
+      { url: 'http://localhost:8000/api/v1/admin/models/m1', method: 'PUT', body: expect.any(String) },
+      { url: 'http://localhost:8000/api/v1/admin/models/m1', method: 'DELETE', body: undefined },
+      { url: 'http://localhost:8000/api/v1/admin/providers/p1/test', method: 'POST', body: expect.any(String) },
+      { url: 'http://localhost:8000/api/v1/admin/config', method: 'GET', body: undefined },
+      { url: 'http://localhost:8000/api/v1/admin/config', method: 'PUT', body: expect.any(String) },
+      { url: 'http://localhost:8000/api/v1/admin/users?search=budi%40rezekify.id', method: 'GET', body: undefined },
+      { url: 'http://localhost:8000/api/v1/admin/users/u1/quota', method: 'POST', body: expect.any(String) },
+      {
+        url: 'http://localhost:8000/api/v1/admin/providers/p1/discover-models',
+        method: 'POST',
+        body: JSON.stringify({ key_id: 'k1' }),
+      },
+      {
+        url: 'http://localhost:8000/api/v1/admin/providers/p1/models/batch',
+        method: 'POST',
+        body: JSON.stringify({
+          models: [{ model_name: 'gemini-2.5-flash', display_name: 'Gemini 2.5 Flash' }],
+        }),
+      },
     ]);
   });
 });

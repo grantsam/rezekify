@@ -592,6 +592,30 @@ export interface SharedProviderTestResponse {
   model_name?: string | null;
 }
 
+export interface DiscoveredModelItem {
+  model_name: string;
+  display_name: string;
+  is_free?: boolean | null;
+  free_tier_label: string;
+  supports_text: boolean;
+  supports_vision: boolean;
+  supports_audio: boolean;
+  already_registered: boolean;
+  context_length?: number | null;
+}
+
+export interface SharedProviderDiscoverResponse {
+  provider_id: string;
+  protocol: SharedAIProtocol;
+  pricing_available: boolean;
+  models: DiscoveredModelItem[];
+}
+
+export interface SharedModelBatchCreateResponse {
+  created: SharedModelResponse[];
+  skipped_existing: string[];
+}
+
 export interface PlatformAIConfigResponse {
   is_shared_ai_paused: boolean;
   user_daily_shared_quota: number;

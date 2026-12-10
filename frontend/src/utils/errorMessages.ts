@@ -109,6 +109,10 @@ function translateValidationItem(item: unknown): string | null {
     return `Minimal ${min} karakter.`;
   }
 
+  if (type === 'too_long' || /at most \d+ items?/i.test(cleanedMsg)) {
+    return 'Jumlah item melebihi batas maksimal yang diizinkan. Kurangi pilihan Anda lalu coba lagi.';
+  }
+
   const maxLengthMatch = cleanedMsg.match(/at most (\d+) characters?/i);
   if (type === 'string_too_long' || maxLengthMatch) {
     const max = maxLengthMatch ? maxLengthMatch[1] : '';

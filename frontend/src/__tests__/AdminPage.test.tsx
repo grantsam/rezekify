@@ -33,6 +33,8 @@ vi.mock('../services/adminApi', () => ({
   updatePlatformConfig: vi.fn(),
   listAdminUsers: vi.fn(),
   updateAdminUserQuota: vi.fn(),
+  discoverProviderModels: vi.fn(),
+  batchAddSharedModels: vi.fn(),
 }));
 
 const adminUser: User = {
@@ -561,6 +563,451 @@ describe('Admin Panel, AdminRoute & Sidebar Guard', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Cari$/i }));
     await waitFor(() => {
       expect(adminApi.listAdminUsers).toHaveBeenCalledWith('budi');
+    });
+  });
+
+  it('discovers models, filters Gratis/Semua/Visi/Suara, toggles capabilities in preview, and batch-imports selected models', async () => {
+    vi.mocked(adminApi.discoverProviderModels).mockResolvedValue({
+      provider_id: 'prov-1',
+      protocol: 'GEMINI',
+      pricing_available: true,
+      models: [
+        {
+          model_name: 'gemini-2.5-flash',
+          display_name: 'Gemini 2.5 Flash',
+          is_free: true,
+          free_tier_label: 'Gratis',
+          supports_text: true,
+          supports_vision: true,
+          supports_audio: false,
+          already_registered: true,
+          context_length: 1000000,
+        },
+        {
+          model_name: 'meta-llama/llama-4-scout:free',
+          display_name: 'Llama 4 Scout Free',
+          is_free: true,
+          free_tier_label: 'Gratis',
+          supports_text: true,
+          supports_vision: false,
+          supports_audio: false,
+          already_registered: false,
+          context_length: 131072,
+        },
+        {
+          model_name: 'whisper-large-v3',
+          display_name: 'Whisper Large v3',
+          is_free: false,
+          free_tier_label: 'Berbayar',
+          supports_text: false,
+          supports_vision: false,
+          supports_audio: true,
+          already_registered: false,
+          context_length: null,
+        },
+      ],
+    });
+    vi.mocked(adminApi.batchAddSharedModels).mockResolvedValue({
+      created: [
+        {
+          id: 'model-new-1',
+          provider_id: 'prov-1',
+          model_name: 'meta-llama/llama-4-scout:free',
+          display_name: 'Llama 4 Scout Free',
+          supports_text: true,
+          supports_vision: true,
+          supports_audio: false,
+          priority: 50,
+          is_enabled: true,
+          is_user_selectable: true,
+          created_at: '2026-12-10T02:00:00Z',
+        },
+      ],
+      skipped_existing: [],
+    });
+
+    renderAdminPage();
+    expect(await screen.findByText('Gemini Utama')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Lacak Model/i }));
+    const dialog = await screen.findByRole('dialog');
+
+    await waitFor(() => {
+      expect(adminApi.discoverProviderModels).toHaveBeenCalledWith('prov-1');
+    });
+
+    // Default filter should be Gratis since free models exist
+    expect(within(dialog).getByRole('button', { name: /^Gratis \(\d+\)$/i })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(dialog).getByText('Llama 4 Scout Free')).toBeInTheDocument();
+    expect(within(dialog).getByText('Sudah Terdaftar')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Whisper Large v3')).not.toBeInTheDocument();
+
+    // Already registered checkbox is disabled
+    const registeredCheckbox = within(dialog).getByRole('checkbox', { name: /Pilih model Gemini 2.5 Flash/i });
+    expect(registeredCheckbox).toBeDisabled();
+
+    // Switch to Suara filter -> Whisper Large v3 visible
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Suara \(\d+\)$/i }));
+    expect(within(dialog).getByText('Whisper Large v3')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Llama 4 Scout Free')).not.toBeInTheDocument();
+
+    // Switch to Visi filter -> Gemini 2.5 Flash visible
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Visi \(\d+\)$/i }));
+    expect(within(dialog).getByText('Gemini 2.5 Flash')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Whisper Large v3')).not.toBeInTheDocument();
+
+    // Switch to Semua -> search for scout -> toggle Visi capability on row -> select via Pilih Semua Gratis -> batch import
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Semua \(\d+\)$/i }));
+    fireEvent.change(within(dialog).getByLabelText(/Cari model/i), { target: { value: 'scout' } });
+    expect(within(dialog).queryByText('Whisper Large v3')).not.toBeInTheDocument();
+
+    const scoutRow = within(dialog).getByTestId('discover-row-meta-llama/llama-4-scout:free');
+    const visiToggle = within(scoutRow).getByRole('button', { name: /^Visi$/i });
+    expect(visiToggle).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(visiToggle);
+    expect(visiToggle).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /Pilih Semua Gratis/i }));
+    fireEvent.change(within(dialog).getByLabelText(/Prioritas/i), { target: { value: '50' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Tambahkan Model Terpilih \(1\)/i }));
+
+    await waitFor(() => {
+      expect(adminApi.batchAddSharedModels).toHaveBeenCalledWith('prov-1', [
+        {
+          model_name: 'meta-llama/llama-4-scout:free',
+          display_name: 'Llama 4 Scout Free',
+          supports_text: true,
+          supports_vision: true,
+          supports_audio: false,
+          priority: 50,
+          is_enabled: true,
+          is_user_selectable: true,
+        },
+      ]);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+  });
+
+  it('shows error banner on discovery failure and retries on Muat Ulang', async () => {
+    vi.mocked(adminApi.discoverProviderModels)
+      .mockRejectedValueOnce(new Error('Kunci API ditolak oleh layanan AI karena tidak valid.'))
+      .mockResolvedValueOnce({
+        provider_id: 'prov-1',
+        protocol: 'OPENAI',
+        pricing_available: false,
+        models: [
+          {
+            model_name: 'gpt-4o-mini',
+            display_name: 'GPT-4o Mini',
+            is_free: null,
+            free_tier_label: 'Standar / Tidak tersedia',
+            supports_text: true,
+            supports_vision: true,
+            supports_audio: false,
+            already_registered: false,
+            context_length: 128000,
+          },
+        ],
+      });
+
+    renderAdminPage();
+    await screen.findByText('Gemini Utama');
+    fireEvent.click(screen.getByRole('button', { name: /Lacak Model/i }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /Kunci API ditolak oleh layanan AI/i
+    );
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /Muat Ulang/i }));
+    expect(await within(dialog).findByText('GPT-4o Mini')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('defaults DiscoverModelsModal filter to Semua when no model is marked free', async () => {
+    vi.mocked(adminApi.discoverProviderModels).mockResolvedValue({
+      provider_id: 'prov-1',
+      protocol: 'OPENAI',
+      pricing_available: false,
+      models: [
+        {
+          model_name: 'gpt-4o-mini',
+          display_name: 'GPT-4o Mini',
+          is_free: null,
+          free_tier_label: 'Standar / Tidak tersedia',
+          supports_text: true,
+          supports_vision: true,
+          supports_audio: false,
+          already_registered: false,
+          context_length: 128000,
+        },
+      ],
+    });
+
+    renderAdminPage();
+    await screen.findByText('Gemini Utama');
+    fireEvent.click(screen.getByRole('button', { name: /Lacak Model/i }));
+
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => {
+      expect(within(dialog).getByText('GPT-4o Mini')).toBeInTheDocument();
+    });
+    expect(within(dialog).getByRole('button', { name: /^Semua \(\d+\)$/i })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('filters Daftar Model by category, toggles Visi/Suara directly on saved models, and auto-infers capabilities in manual form', async () => {
+    const multiModelProvider: SharedProviderResponse = {
+      ...sampleProvider,
+      models: [
+        ...sampleProvider.models,
+        {
+          id: 'model-audio',
+          provider_id: 'prov-1',
+          model_name: 'whisper-large-v3',
+          display_name: 'Whisper Large v3',
+          supports_text: false,
+          supports_vision: false,
+          supports_audio: true,
+          priority: 20,
+          is_enabled: true,
+          is_user_selectable: true,
+          created_at: '2026-12-10T01:05:00Z',
+        },
+      ],
+    };
+    vi.mocked(adminApi.listSharedProviders).mockResolvedValue([multiModelProvider]);
+    vi.mocked(adminApi.updateSharedModel).mockResolvedValue({
+      ...multiModelProvider.models[0],
+      supports_audio: true,
+    });
+
+    renderAdminPage();
+    expect(await screen.findByText('Whisper Large v3')).toBeInTheDocument();
+
+    // Filter category chips in Daftar Model
+    const modelsHeading = screen.getByText(/Daftar Model \(2\)/i);
+    const modelsPanel = modelsHeading.closest('div')!;
+    fireEvent.click(within(modelsPanel).getByRole('button', { name: /^Suara \(1\)/i }));
+    expect(screen.getByText('Whisper Large v3')).toBeInTheDocument();
+    expect(screen.queryByText('Gemini 2.5 Flash')).not.toBeInTheDocument();
+
+    fireEvent.click(within(modelsPanel).getByRole('button', { name: /^Visi \(1\)/i }));
+    expect(screen.getByText('Gemini 2.5 Flash')).toBeInTheDocument();
+    expect(screen.queryByText('Whisper Large v3')).not.toBeInTheDocument();
+
+    fireEvent.click(within(modelsPanel).getByRole('button', { name: /^Semua \(2\)/i }));
+    expect(screen.getByText('Whisper Large v3')).toBeInTheDocument();
+
+    // Interactive Suara toggle directly on existing model row
+    const geminiRow = screen.getByTestId('shared-model-row-model-1');
+    const suaraBtn = within(geminiRow).getByRole('button', { name: /^Suara$/i });
+    expect(suaraBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(suaraBtn);
+    await waitFor(() => {
+      expect(adminApi.updateSharedModel).toHaveBeenCalledWith('model-1', { supports_audio: true });
+    });
+
+    // Auto-guess capability when typing whisper-large-v3 in manual form
+    const codeInput = screen.getByLabelText(/Kode Model/i);
+    const manualForm = codeInput.closest('form')!;
+    fireEvent.change(codeInput, { target: { value: 'whisper-large-v3' } });
+
+    expect(within(manualForm).getByRole('button', { name: /^Teks$/i })).toHaveAttribute('aria-pressed', 'false');
+    expect(within(manualForm).getByRole('button', { name: /^Visi$/i })).toHaveAttribute('aria-pressed', 'false');
+    expect(within(manualForm).getByRole('button', { name: /^Suara$/i })).toHaveAttribute('aria-pressed', 'true');
+
+    // Manual override stops subsequent auto-inference until submit
+    fireEvent.click(within(manualForm).getByRole('button', { name: /^Visi$/i }));
+    expect(within(manualForm).getByRole('button', { name: /^Visi$/i })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.change(codeInput, { target: { value: 'llama-3.3-70b-versatile' } });
+    expect(within(manualForm).getByRole('button', { name: /^Visi$/i })).toHaveAttribute('aria-pressed', 'true');
+
+    // Priority > 10000 validation in manual add model form
+    fireEvent.change(screen.getByLabelText(/Nama Tampilan Model/i), { target: { value: 'Llama 3.3' } });
+    fireEvent.change(screen.getByLabelText(/^Prioritas$/i), { target: { value: '10001' } });
+    fireEvent.click(screen.getByRole('button', { name: /Tambah Model/i }));
+    expect(await screen.findByText(/antara 1 dan 10\.000/i)).toBeInTheDocument();
+    expect(adminApi.addSharedModel).not.toHaveBeenCalled();
+  });
+
+  it('honestly distinguishes Pilih Semua Gratis vs Pilih Semua Tersedia and excludes paid models when free exist', async () => {
+    vi.mocked(adminApi.discoverProviderModels).mockResolvedValue({
+      provider_id: 'prov-1',
+      protocol: 'OPENAI',
+      pricing_available: true,
+      models: [
+        {
+          model_name: 'free-model-1',
+          display_name: 'Free Model 1',
+          is_free: true,
+          free_tier_label: 'Gratis',
+          supports_text: true,
+          supports_vision: false,
+          supports_audio: false,
+          already_registered: false,
+          context_length: 8192,
+        },
+        {
+          model_name: 'paid-model-1',
+          display_name: 'Paid Model 1',
+          is_free: false,
+          free_tier_label: 'Berbayar',
+          supports_text: true,
+          supports_vision: true,
+          supports_audio: false,
+          already_registered: false,
+          context_length: 128000,
+        },
+      ],
+    });
+
+    renderAdminPage();
+    await screen.findByText('Gemini Utama');
+    fireEvent.click(screen.getByRole('button', { name: /Lacak Model/i }));
+
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => {
+      expect(within(dialog).getByText('Free Model 1')).toBeInTheDocument();
+    });
+
+    // Switch to Semua where both free and paid are visible
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Semua \(2\)$/i }));
+    const selectFreeBtn = within(dialog).getByRole('button', { name: /^Pilih Semua Gratis$/i });
+    fireEvent.click(selectFreeBtn);
+
+    expect(within(dialog).getByRole('checkbox', { name: /Pilih model Free Model 1/i })).toBeChecked();
+    expect(within(dialog).getByRole('checkbox', { name: /Pilih model Paid Model 1/i })).not.toBeChecked();
+
+    // Now switch to Visi where only paid model is visible (no free rows visible)
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Visi \(1\)$/i }));
+    const selectAvailableBtn = within(dialog).getByRole('button', { name: /^Pilih Semua Tersedia$/i });
+    expect(within(dialog).queryByRole('button', { name: /^Pilih Semua Gratis$/i })).not.toBeInTheDocument();
+
+    fireEvent.click(selectAvailableBtn);
+    expect(within(dialog).getByRole('checkbox', { name: /Pilih model Paid Model 1/i })).toBeChecked();
+  });
+
+  it('chunks batch import of >50 models into sequential batches of 50 without error', async () => {
+    const manyModels = Array.from({ length: 55 }, (_, idx) => ({
+      model_name: `model-${idx + 1}`,
+      display_name: `Model ${idx + 1}`,
+      is_free: null as null,
+      free_tier_label: 'Standar / Tidak tersedia',
+      supports_text: true,
+      supports_vision: false,
+      supports_audio: false,
+      already_registered: false,
+      context_length: 8192,
+    }));
+
+    vi.mocked(adminApi.discoverProviderModels).mockResolvedValue({
+      provider_id: 'prov-1',
+      protocol: 'OPENAI',
+      pricing_available: false,
+      models: manyModels,
+    });
+    vi.mocked(adminApi.batchAddSharedModels).mockResolvedValue({
+      created: [],
+      skipped_existing: [],
+    });
+
+    renderAdminPage();
+    await screen.findByText('Gemini Utama');
+    fireEvent.click(screen.getByRole('button', { name: /Lacak Model/i }));
+
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => {
+      expect(within(dialog).getByText('Model 1')).toBeInTheDocument();
+    });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Pilih Semua Tersedia$/i }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /Tambahkan Model Terpilih \(55\)/i }));
+
+    await waitFor(() => {
+      expect(adminApi.batchAddSharedModels).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(adminApi.batchAddSharedModels).mock.calls[0][1]).toHaveLength(50);
+      expect(vi.mocked(adminApi.batchAddSharedModels).mock.calls[1][1]).toHaveLength(5);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+  });
+
+  it('ignores stale in-flight discoverProviderModels responses when modal closes and reopens', async () => {
+    let resolveFirst!: (val: Awaited<ReturnType<typeof adminApi.discoverProviderModels>>) => void;
+    let resolveSecond!: (val: Awaited<ReturnType<typeof adminApi.discoverProviderModels>>) => void;
+
+    vi.mocked(adminApi.discoverProviderModels)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecond = resolve;
+          })
+      );
+
+    renderAdminPage();
+    await screen.findByText('Gemini Utama');
+    fireEvent.click(screen.getByRole('button', { name: /Lacak Model/i }));
+
+    const firstDialog = await screen.findByRole('dialog');
+    // Close modal while first request is still in-flight
+    fireEvent.click(within(firstDialog).getByRole('button', { name: /^Tutup$/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    // Reopen modal -> triggers second request
+    fireEvent.click(screen.getByRole('button', { name: /Lacak Model/i }));
+    const secondDialog = await screen.findByRole('dialog');
+
+    // Second request finishes first with fresh data
+    resolveSecond({
+      provider_id: 'prov-1',
+      protocol: 'OPENAI',
+      pricing_available: false,
+      models: [
+        {
+          model_name: 'fresh-model',
+          display_name: 'Fresh Model',
+          is_free: null,
+          free_tier_label: 'Standar / Tidak tersedia',
+          supports_text: true,
+          supports_vision: false,
+          supports_audio: false,
+          already_registered: false,
+          context_length: 8192,
+        },
+      ],
+    });
+    expect(await within(secondDialog).findByText('Fresh Model')).toBeInTheDocument();
+
+    // First stale request finally resolves later -> must be ignored
+    resolveFirst({
+      provider_id: 'prov-1',
+      protocol: 'OPENAI',
+      pricing_available: false,
+      models: [
+        {
+          model_name: 'stale-model',
+          display_name: 'Stale Model',
+          is_free: null,
+          free_tier_label: 'Standar / Tidak tersedia',
+          supports_text: true,
+          supports_vision: false,
+          supports_audio: false,
+          already_registered: false,
+          context_length: 8192,
+        },
+      ],
+    });
+
+    await waitFor(() => {
+      expect(within(secondDialog).getByText('Fresh Model')).toBeInTheDocument();
+      expect(within(secondDialog).queryByText('Stale Model')).not.toBeInTheDocument();
     });
   });
 });

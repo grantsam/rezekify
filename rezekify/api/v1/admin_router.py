@@ -38,16 +38,21 @@ from rezekify.schemas.admin import (
     AdminUserItemResponse,
     AdminUserQuotaUpdateRequest,
     AdminUsersListResponse,
+    DiscoveredModelItemResponse,
     PlatformAIConfigResponse,
     PlatformAIConfigUpdateRequest,
     ProviderHealthSummary,
     SharedKeyCreateRequest,
     SharedKeyResponse,
     SharedKeyUpdateRequest,
+    SharedModelBatchCreateRequest,
+    SharedModelBatchCreateResponse,
     SharedModelCreateRequest,
     SharedModelResponse,
     SharedModelUpdateRequest,
     SharedProviderCreateRequest,
+    SharedProviderDiscoverRequest,
+    SharedProviderDiscoverResponse,
     SharedProviderResponse,
     SharedProviderTestRequest,
     SharedProviderTestResponse,
@@ -55,6 +60,7 @@ from rezekify.schemas.admin import (
 )
 from rezekify.schemas.settings import validate_ai_credentials
 from rezekify.services.ai_quota import get_or_create_platform_config
+from rezekify.services.model_discovery import ModelDiscoveryError, discover_provider_models
 
 logger = logging.getLogger(__name__)
 
@@ -508,17 +514,9 @@ def delete_provider_key(
     return AdminActionResponse(message="Kunci API berhasil dihapus.")
 
 
-@admin_router.post("/providers/{provider_id}/models", response_model=SharedModelResponse)
-def create_provider_model(
-    provider_id: UUID,
-    payload: SharedModelCreateRequest,
-    db: Session = Depends(get_db),
-    current_admin: User = Depends(require_admin),
-) -> SharedModelResponse:
-    """Creates a Shared AI model entry under a provider."""
-    provider = _get_provider_or_404(db, provider_id)
-    model = SharedAIModel(
-        provider_id=provider.id,
+def _build_shared_model(provider_id: UUID, payload: SharedModelCreateRequest) -> SharedAIModel:
+    return SharedAIModel(
+        provider_id=provider_id,
         model_name=payload.model_name,
         display_name=payload.display_name,
         supports_text=payload.supports_text,
@@ -528,6 +526,18 @@ def create_provider_model(
         is_enabled=payload.is_enabled,
         is_user_selectable=payload.is_user_selectable,
     )
+
+
+@admin_router.post("/providers/{provider_id}/models", response_model=SharedModelResponse)
+def create_provider_model(
+    provider_id: UUID,
+    payload: SharedModelCreateRequest,
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(require_admin),
+) -> SharedModelResponse:
+    """Creates a Shared AI model entry under a provider."""
+    provider = _get_provider_or_404(db, provider_id)
+    model = _build_shared_model(provider.id, payload)
     db.add(model)
     db.flush()
     _record_audit(
@@ -541,6 +551,52 @@ def create_provider_model(
     db.commit()
     db.refresh(model)
     return _to_model_response(model)
+
+
+@admin_router.post("/providers/{provider_id}/models/batch", response_model=SharedModelBatchCreateResponse)
+def batch_create_provider_models(
+    provider_id: UUID,
+    payload: SharedModelBatchCreateRequest,
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(require_admin),
+) -> SharedModelBatchCreateResponse:
+    """Creates multiple Shared AI models in one transaction while skipping existing duplicates."""
+    provider = _get_provider_or_404(db, provider_id)
+    existing_names = {m.model_name.strip().lower() for m in provider.models}
+    seen_in_batch: set[str] = set()
+    created_models: List[SharedAIModel] = []
+    skipped_existing: List[str] = []
+
+    for item in payload.models:
+        norm_name = item.model_name.strip().lower()
+        if norm_name in existing_names or norm_name in seen_in_batch:
+            skipped_existing.append(item.model_name)
+            continue
+        seen_in_batch.add(norm_name)
+        model = _build_shared_model(provider.id, item)
+        db.add(model)
+        created_models.append(model)
+
+    db.flush()
+    _record_audit(
+        db,
+        current_admin.id,
+        "BATCH_CREATE_MODELS",
+        "shared_ai_provider",
+        str(provider.id),
+        {
+            "created_count": len(created_models),
+            "skipped_count": len(skipped_existing),
+            "model_names": [m.model_name for m in created_models],
+        },
+    )
+    db.commit()
+    for model in created_models:
+        db.refresh(model)
+    return SharedModelBatchCreateResponse(
+        created=[_to_model_response(m) for m in created_models],
+        skipped_existing=skipped_existing,
+    )
 
 
 @admin_router.put("/models/{model_id}", response_model=SharedModelResponse)
@@ -615,7 +671,15 @@ def _resolve_test_key(provider: SharedAIProvider, key_id: Optional[str]) -> Shar
         if not match:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Kunci API provider tidak ditemukan.")
         return match
-    ordered = sorted(provider.keys, key=lambda k: (not k.is_enabled, k.created_at))
+    now_utc = _as_utc(utc_now())
+    ordered = sorted(
+        provider.keys,
+        key=lambda k: (
+            not k.is_enabled,
+            k.cooldown_until is not None and _as_utc(k.cooldown_until) > now_utc,
+            k.created_at,
+        ),
+    )
     if not ordered:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -729,6 +793,62 @@ def test_provider_connection(
         provider_id=str(provider.id),
         key_id=str(key.id),
         model_name=model_name,
+    )
+
+
+@admin_router.post("/providers/{provider_id}/discover-models", response_model=SharedProviderDiscoverResponse)
+def discover_provider_models_endpoint(
+    provider_id: UUID,
+    payload: Optional[SharedProviderDiscoverRequest] = Body(default=None),
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(require_admin),
+) -> SharedProviderDiscoverResponse:
+    """Discovers active models from a provider endpoint using its encrypted API key."""
+    req = payload or SharedProviderDiscoverRequest()
+    provider = _get_provider_or_404(db, provider_id)
+    key = _resolve_test_key(provider, req.key_id)
+    try:
+        raw_key = decrypt_key(key.encrypted_key)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Kunci API tersimpan tidak dapat didekripsi. Silakan simpan ulang kunci API lalu coba lagi.",
+        ) from exc
+
+    try:
+        pricing_available, discovered = discover_provider_models(provider, raw_key)
+    except ModelDiscoveryError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    existing_names = {m.model_name.strip().lower() for m in provider.models}
+    items = [
+        DiscoveredModelItemResponse(
+            model_name=item.model_name,
+            display_name=item.display_name,
+            is_free=item.is_free,
+            free_tier_label=item.free_tier_label,
+            supports_text=item.supports_text,
+            supports_vision=item.supports_vision,
+            supports_audio=item.supports_audio,
+            already_registered=item.model_name.strip().lower() in existing_names,
+            context_length=item.context_length,
+        )
+        for item in discovered
+    ]
+    _record_audit(
+        db,
+        current_admin.id,
+        "DISCOVER_MODELS",
+        "shared_ai_provider",
+        str(provider.id),
+        {"key_id": str(key.id), "discovered_count": len(items)},
+    )
+    db.commit()
+    return SharedProviderDiscoverResponse(
+        provider_id=str(provider.id),
+        protocol=provider.protocol,
+        pricing_available=pricing_available,
+        models=items,
     )
 
 

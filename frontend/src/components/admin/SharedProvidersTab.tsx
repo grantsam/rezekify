@@ -7,10 +7,13 @@ import {
   Cpu,
   Eye,
   EyeOff,
+  FileText,
   KeyRound,
   Loader2,
+  Mic,
   Pencil,
   Plus,
+  Radar,
   RefreshCw,
   RotateCcw,
   Trash2,
@@ -32,6 +35,8 @@ import type {
   SharedProviderTestResponse,
 } from '../../types/api';
 import { normalizeApiError } from '../../utils/errorMessages';
+import { inferModelCapabilities } from '../../utils/modelCapabilities';
+import { DiscoverModelsModal } from './DiscoverModelsModal';
 import { ProviderModal } from './ProviderModal';
 
 export interface SharedProvidersTabProps {
@@ -301,6 +306,40 @@ interface ProviderModelsPanelProps {
   onRefresh: () => Promise<void>;
 }
 
+type ModelCategoryFilter = 'ALL' | 'TEXT' | 'VISION' | 'AUDIO';
+type ModelFlagField =
+  | 'is_enabled'
+  | 'is_user_selectable'
+  | 'supports_text'
+  | 'supports_vision'
+  | 'supports_audio';
+
+const MODEL_CAP_BUTTONS: Array<{
+  field: 'supports_text' | 'supports_vision' | 'supports_audio';
+  label: string;
+  activeClass: string;
+  Icon: React.FC<{ className?: string }>;
+}> = [
+  {
+    field: 'supports_text',
+    label: 'Teks',
+    activeClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40',
+    Icon: FileText,
+  },
+  {
+    field: 'supports_vision',
+    label: 'Visi',
+    activeClass: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/40',
+    Icon: Eye,
+  },
+  {
+    field: 'supports_audio',
+    label: 'Suara',
+    activeClass: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/40',
+    Icon: Mic,
+  },
+];
+
 const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
   provider,
   busyId,
@@ -314,15 +353,27 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
   const [supportsText, setSupportsText] = useState(true);
   const [supportsVision, setSupportsVision] = useState(false);
   const [supportsAudio, setSupportsAudio] = useState(false);
+  const [hasManualCapEdit, setHasManualCapEdit] = useState(false);
   const [isUserSelectable, setIsUserSelectable] = useState(true);
+  const [categoryFilter, setCategoryFilter] = useState<ModelCategoryFilter>('ALL');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const handleModelNameChange = (value: string) => {
+    setModelName(value);
+    if (!hasManualCapEdit) {
+      const inferred = inferModelCapabilities(value);
+      setSupportsText(inferred.supports_text);
+      setSupportsVision(inferred.supports_vision);
+      setSupportsAudio(inferred.supports_audio);
+    }
+  };
 
   const handleAddModel = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!modelName.trim() || !displayName.trim()) return;
     const parsedPriority = Number(priority);
-    if (!Number.isInteger(parsedPriority) || parsedPriority < 1) {
-      onError('Prioritas model harus berupa bilangan bulat minimal 1.');
+    if (!Number.isInteger(parsedPriority) || parsedPriority < 1 || parsedPriority > 10000) {
+      onError('Prioritas model harus berupa bilangan bulat antara 1 dan 10.000.');
       return;
     }
     try {
@@ -341,6 +392,10 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
       setModelName('');
       setDisplayName('');
       setPriority('100');
+      setSupportsText(true);
+      setSupportsVision(false);
+      setSupportsAudio(false);
+      setHasManualCapEdit(false);
       await onRefresh();
     } catch (err) {
       onError(normalizeApiError(err, 'Model AI gagal ditambahkan.'));
@@ -349,10 +404,7 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
     }
   };
 
-  const handleToggleModelFlag = async (
-    model: SharedModelResponse,
-    field: 'is_enabled' | 'is_user_selectable'
-  ) => {
+  const handleToggleModelFlag = async (model: SharedModelResponse, field: ModelFlagField) => {
     try {
       onBusyChange(model.id);
       onError(null);
@@ -379,6 +431,20 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
     }
   };
 
+  const categoryCounts: Record<ModelCategoryFilter, number> = {
+    ALL: provider.models.length,
+    TEXT: provider.models.filter((m) => m.supports_text).length,
+    VISION: provider.models.filter((m) => m.supports_vision).length,
+    AUDIO: provider.models.filter((m) => m.supports_audio).length,
+  };
+
+  const filteredModels = provider.models.filter((m) => {
+    if (categoryFilter === 'TEXT') return m.supports_text;
+    if (categoryFilter === 'VISION') return m.supports_vision;
+    if (categoryFilter === 'AUDIO') return m.supports_audio;
+    return true;
+  });
+
   return (
     <div className="space-y-3 pt-3 border-t border-slate-200/80 dark:border-zinc-800/80">
       <h4 className="text-xs font-extrabold text-slate-800 dark:text-zinc-200 flex items-center gap-1.5">
@@ -386,17 +452,50 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
         <span>Daftar Model ({provider.models.length})</span>
       </h4>
 
+      {provider.models.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {([
+            { key: 'ALL', label: 'Semua' },
+            { key: 'TEXT', label: 'Teks' },
+            { key: 'VISION', label: 'Visi' },
+            { key: 'AUDIO', label: 'Suara' },
+          ] as Array<{ key: ModelCategoryFilter; label: string }>).map((chip) => {
+            const active = categoryFilter === chip.key;
+            return (
+              <button
+                key={chip.key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setCategoryFilter(chip.key)}
+                className={`min-h-[38px] px-3 py-1 rounded-xl text-[11px] font-extrabold border transition-colors ${
+                  active
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                    : 'bg-white dark:bg-[#0c0c0e] text-slate-600 dark:text-zinc-300 border-slate-300 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800'
+                }`}
+              >
+                {chip.label} ({categoryCounts[chip.key]})
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {provider.models.length === 0 ? (
         <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium">
           Belum ada model terdaftar pada provider ini.
         </p>
+      ) : filteredModels.length === 0 ? (
+        <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium">
+          Tidak ada model yang sesuai dengan filter kategori ini.
+        </p>
       ) : (
         <div className="space-y-2">
-          {provider.models.map((m) => {
+          {filteredModels.map((m) => {
             const isConfirming = confirmDeleteId === m.id;
             return (
               <div
                 key={m.id}
+                data-testid={`shared-model-row-${m.id}`}
                 className="p-3 rounded-2xl bg-slate-50/90 dark:bg-zinc-900/60 border border-slate-200/80 dark:border-zinc-800/80 flex flex-col gap-2"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -408,25 +507,30 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
                     <span className="text-[11px] text-slate-600 dark:text-zinc-400 font-bold tabular-nums">
                       Prioritas {m.priority}
                     </span>
-                    {m.supports_text && (
-                      <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                        Teks
-                      </span>
-                    )}
-                    {m.supports_vision && (
-                      <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-700 dark:text-sky-300">
-                        Visi
-                      </span>
-                    )}
-                    {m.supports_audio && (
-                      <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300">
-                        Suara
-                      </span>
-                    )}
                   </div>
 
                   {!isConfirming && (
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {MODEL_CAP_BUTTONS.map(({ field, label, activeClass, Icon }) => {
+                        const active = m[field];
+                        return (
+                          <button
+                            key={field}
+                            type="button"
+                            aria-pressed={active}
+                            disabled={busyId === m.id}
+                            onClick={() => void handleToggleModelFlag(m, field)}
+                            className={`min-h-[38px] px-2.5 py-1 rounded-xl text-[11px] font-extrabold border inline-flex items-center gap-1 transition-colors ${
+                              active
+                                ? activeClass
+                                : 'bg-white dark:bg-[#0c0c0e] text-slate-600 dark:text-zinc-400 border-slate-300 dark:border-zinc-700'
+                            }`}
+                          >
+                            <Icon className="w-3 h-3" />
+                            <span>{label}</span>
+                          </button>
+                        );
+                      })}
                       <button
                         type="button"
                         disabled={busyId === m.id}
@@ -493,7 +597,7 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
         </div>
       )}
 
-      <form onSubmit={(e) => void handleAddModel(e)} className="space-y-2 pt-1">
+      <form noValidate onSubmit={(e) => void handleAddModel(e)} className="space-y-2 pt-1">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
           <div className="sm:col-span-4">
             <label
@@ -506,7 +610,7 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
               id={`model-code-${provider.id}`}
               type="text"
               value={modelName}
-              onChange={(e) => setModelName(e.target.value)}
+              onChange={(e) => handleModelNameChange(e.target.value)}
               placeholder="gemini-2.5-flash"
               className="w-full bg-white dark:bg-[#0c0c0e] border border-slate-300 dark:border-zinc-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-zinc-100 min-h-[38px] outline-none"
             />
@@ -559,10 +663,35 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
 
         <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-700 dark:text-zinc-300">
           {[
-            { label: 'Teks', checked: supportsText, onToggle: () => setSupportsText((v) => !v) },
-            { label: 'Visi', checked: supportsVision, onToggle: () => setSupportsVision((v) => !v) },
-            { label: 'Suara', checked: supportsAudio, onToggle: () => setSupportsAudio((v) => !v) },
-            { label: 'Pilih User', checked: isUserSelectable, onToggle: () => setIsUserSelectable((v) => !v) },
+            {
+              label: 'Teks',
+              checked: supportsText,
+              onToggle: () => {
+                setHasManualCapEdit(true);
+                setSupportsText((v) => !v);
+              },
+            },
+            {
+              label: 'Visi',
+              checked: supportsVision,
+              onToggle: () => {
+                setHasManualCapEdit(true);
+                setSupportsVision((v) => !v);
+              },
+            },
+            {
+              label: 'Suara',
+              checked: supportsAudio,
+              onToggle: () => {
+                setHasManualCapEdit(true);
+                setSupportsAudio((v) => !v);
+              },
+            },
+            {
+              label: 'Pilih User',
+              checked: isUserSelectable,
+              onToggle: () => setIsUserSelectable((v) => !v),
+            },
           ].map((cap) => (
             <button
               key={cap.label}
@@ -590,6 +719,7 @@ export const SharedProvidersTab: React.FC<SharedProvidersTabProps> = ({
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<SharedProviderResponse | null>(null);
+  const [discoverProvider, setDiscoverProvider] = useState<SharedProviderResponse | null>(null);
   const [confirmDeleteProviderId, setConfirmDeleteProviderId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -720,6 +850,14 @@ export const SharedProvidersTab: React.FC<SharedProvidersTabProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      onClick={() => setDiscoverProvider(provider)}
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 border border-emerald-600/30 text-xs font-extrabold inline-flex items-center gap-1.5"
+                    >
+                      <Radar className="w-3.5 h-3.5" />
+                      <span>Lacak Model</span>
+                    </button>
+                    <button
+                      type="button"
                       disabled={busyId === `test-${provider.id}`}
                       onClick={() => void handleTestProvider(provider.id)}
                       className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-teal-600/10 hover:bg-teal-600/20 text-teal-800 dark:text-teal-300 border border-teal-600/30 text-xs font-extrabold inline-flex items-center gap-1.5"
@@ -826,6 +964,13 @@ export const SharedProvidersTab: React.FC<SharedProvidersTabProps> = ({
         onSaved={() => {
           void onRefresh();
         }}
+      />
+
+      <DiscoverModelsModal
+        isOpen={Boolean(discoverProvider)}
+        onClose={() => setDiscoverProvider(null)}
+        provider={discoverProvider}
+        onImported={() => onRefresh()}
       />
     </div>
   );

@@ -206,6 +206,38 @@ class SharedProviderTestResponse(BaseModel):
     model_name: Optional[str] = None
 
 
+class SharedProviderDiscoverRequest(BaseModel):
+    key_id: Optional[str] = None
+
+
+class DiscoveredModelItemResponse(BaseModel):
+    model_name: str
+    display_name: str
+    is_free: Optional[bool] = None
+    free_tier_label: str
+    supports_text: bool
+    supports_vision: bool
+    supports_audio: bool
+    already_registered: bool = False
+    context_length: Optional[int] = None
+
+
+class SharedProviderDiscoverResponse(BaseModel):
+    provider_id: str
+    protocol: SharedAIProtocol
+    pricing_available: bool
+    models: List[DiscoveredModelItemResponse] = Field(default_factory=list)
+
+
+class SharedModelBatchCreateRequest(BaseModel):
+    models: List[SharedModelCreateRequest] = Field(..., min_length=1, max_length=50)
+
+
+class SharedModelBatchCreateResponse(BaseModel):
+    created: List[SharedModelResponse] = Field(default_factory=list)
+    skipped_existing: List[str] = Field(default_factory=list)
+
+
 class PlatformAIConfigResponse(BaseModel):
     is_shared_ai_paused: bool
     user_daily_shared_quota: int

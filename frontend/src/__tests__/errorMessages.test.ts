@@ -121,6 +121,17 @@ describe('errorMessages utility', () => {
 
       const emptyObjMsg = mapHttpStatusMessage(422, [{}]);
       expect(emptyObjMsg).toBe('Data yang dikirim tidak valid. Periksa kembali isian Anda.');
+
+      const tooLongMsg = mapHttpStatusMessage(422, [
+        {
+          type: 'too_long',
+          loc: ['body', 'models'],
+          msg: 'List should have at most 50 items after validation, not 51',
+        },
+      ]);
+      expect(tooLongMsg).toBe(
+        'Jumlah item melebihi batas maksimal yang diizinkan. Kurangi pilihan Anda lalu coba lagi.'
+      );
     });
   });
 });
