@@ -37,7 +37,7 @@ describe('Navigation Shell Components', () => {
 
     expect(screen.getByText('Rezekify')).toBeInTheDocument();
     expect(screen.getByText('Ringkasan')).toBeInTheDocument();
-    expect(screen.getByText('Buku Besar')).toBeInTheDocument();
+    expect(screen.getByText('Riwayat Transaksi')).toBeInTheDocument();
     expect(screen.getByText('Tagihan & Tabungan')).toBeInTheDocument();
     expect(screen.getByText('Pengaturan')).toBeInTheDocument();
 
@@ -49,18 +49,18 @@ describe('Navigation Shell Components', () => {
     expect(screen.getByText('Budi Santoso')).toBeInTheDocument();
     expect(screen.getByText('BS')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText('Buku Besar'));
+    fireEvent.click(screen.getByText('Riwayat Transaksi'));
     expect(handleViewChange).toHaveBeenCalledWith('ledger');
 
-    expect(screen.getByRole('button', { name: /AI Copilot/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /AI Copilot/i }));
+    expect(screen.getByRole('button', { name: /Asisten AI/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Asisten AI/i }));
     expect(handleViewChange).toHaveBeenCalledWith('chat');
 
     fireEvent.click(screen.getByRole('button', { name: /Keluar/i }));
     expect(handleLogout).toHaveBeenCalledTimes(1);
   });
 
-  it('opens profile and logs out from the mobile account control', () => {
+  it('opens profile and requires confirmation before logging out from mobile header control', () => {
     const handleOpenProfile = vi.fn();
     const handleLogout = vi.fn();
     render(
@@ -81,7 +81,14 @@ describe('Navigation Shell Components', () => {
     expect(accountControl.tagName).toBe('BUTTON');
     fireEvent.click(accountControl);
     expect(handleOpenProfile).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getAllByRole('button', { name: /Keluar/i })[0]);
+
+    const logoutButtons = screen.getAllByRole('button', { name: /Keluar/i });
+    // Index 0 is desktop Sidebar (direct logout); index 1 is mobile header (requires confirmation)
+    fireEvent.click(logoutButtons[1]);
+    expect(handleLogout).not.toHaveBeenCalled();
+    expect(screen.getByText('Konfirmasi Keluar')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Keluar dari Akun/i }));
     expect(handleLogout).toHaveBeenCalledTimes(1);
   });
 
@@ -138,7 +145,7 @@ describe('Navigation Shell Components', () => {
     expect(screen.queryByLabelText('Daftar Rekening Ringkas')).not.toBeInTheDocument();
   });
 
-  it('renders BottomDock with 4 tabs and elevated center AI Copilot button with onQuickCapturePress', () => {
+  it('renders BottomDock with 4 tabs and elevated center Asisten AI button with onQuickCapturePress', () => {
     const handleViewChange = vi.fn();
     const handleQuickCapture = vi.fn();
 
@@ -151,21 +158,22 @@ describe('Navigation Shell Components', () => {
     );
 
     expect(screen.getByRole('button', { name: /Ringkasan/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Buku Besar/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Tagihan & Tabungan/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Riwayat Transaksi/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Pos Dana: Tagihan & Tabungan/i })).toBeInTheDocument();
+    expect(screen.getByText('Pos Dana')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Pengaturan/i })).toBeInTheDocument();
 
-    const quickCaptureBtn = screen.getByRole('button', { name: /ai copilot/i });
+    const quickCaptureBtn = screen.getByRole('button', { name: /Asisten AI/i });
     expect(quickCaptureBtn).toBeInTheDocument();
 
     fireEvent.click(quickCaptureBtn);
     expect(handleQuickCapture).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: /Tagihan & Tabungan/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Pos Dana: Tagihan & Tabungan/i }));
     expect(handleViewChange).toHaveBeenCalledWith('vaults');
   });
 
-  it('renders Sidebar "AI Copilot" navigation item and triggers onViewChange("chat") when clicked', () => {
+  it('renders Sidebar "Asisten AI" navigation item and triggers onViewChange("chat") when clicked', () => {
     const handleViewChange = vi.fn();
     render(
       <Sidebar
@@ -178,19 +186,43 @@ describe('Navigation Shell Components', () => {
       />
     );
 
-    const copilotBtn = screen.getByRole('button', { name: /ai copilot/i });
-    expect(copilotBtn).toBeInTheDocument();
-    fireEvent.click(copilotBtn);
+    expect(screen.getByText('Telegram Belum Terhubung')).toBeInTheDocument();
+
+    const assistantBtn = screen.getByRole('button', { name: /Asisten AI/i });
+    expect(assistantBtn).toBeInTheDocument();
+    fireEvent.click(assistantBtn);
     expect(handleViewChange).toHaveBeenCalledWith('chat');
+  });
+
+  it('avoids duplicate settings callback and highlights Pengaturan when isSettingsOpen is true', () => {
+    const handleViewChange = vi.fn();
+    const handleOpenSettings = vi.fn();
+    render(
+      <Sidebar
+        activeView="overview"
+        onViewChange={handleViewChange}
+        onOpenSettings={handleOpenSettings}
+        isSettingsOpen={true}
+        accounts={[]}
+        user={mockUser}
+        onLogout={vi.fn()}
+      />
+    );
+
+    const settingsBtn = screen.getByRole('button', { name: /Pengaturan/i });
+    expect(settingsBtn).toHaveAttribute('aria-current', 'page');
+    fireEvent.click(settingsBtn);
+    expect(handleOpenSettings).toHaveBeenCalledTimes(1);
+    expect(handleViewChange).not.toHaveBeenCalled();
   });
 
   it('triggers onViewChange("chat") when BottomDock center elevated button is clicked without onQuickCapturePress', () => {
     const handleViewChange = vi.fn();
     render(<BottomDock activeView="overview" onViewChange={handleViewChange} />);
 
-    const copilotBtn = screen.getByRole('button', { name: /ai copilot/i });
-    expect(copilotBtn).toBeInTheDocument();
-    fireEvent.click(copilotBtn);
+    const assistantBtn = screen.getByRole('button', { name: /Asisten AI/i });
+    expect(assistantBtn).toBeInTheDocument();
+    fireEvent.click(assistantBtn);
     expect(handleViewChange).toHaveBeenCalledWith('chat');
   });
 
@@ -263,7 +295,7 @@ describe('Navigation Shell Components', () => {
   it('applies emerald active styling to BottomDock active navigation item', () => {
     render(<BottomDock activeView="ledger" onViewChange={vi.fn()} />);
 
-    const activeBtn = screen.getByRole('button', { name: /Buku Besar/i });
+    const activeBtn = screen.getByRole('button', { name: /Riwayat Transaksi/i });
     expect(activeBtn).toHaveClass('text-[#10B981]');
     expect(activeBtn).toHaveClass('font-extrabold');
 
@@ -315,11 +347,11 @@ describe('Navigation Shell Components', () => {
     }
   });
 
-  it('does not apply animate-pulse to BottomDock AI Copilot Sparkles icon', () => {
+  it('does not apply animate-pulse to BottomDock Asisten AI Sparkles icon', () => {
     render(<BottomDock activeView="overview" onViewChange={vi.fn()} />);
 
-    const copilotBtn = screen.getByRole('button', { name: /ai copilot/i });
-    const icon = copilotBtn.querySelector('svg');
+    const assistantBtn = screen.getByRole('button', { name: /Asisten AI/i });
+    const icon = assistantBtn.querySelector('svg');
     expect(icon).not.toBeNull();
     expect(icon).not.toHaveClass('animate-pulse');
   });

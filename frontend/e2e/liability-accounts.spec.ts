@@ -176,7 +176,7 @@ test.describe('Liability Accounts & PayLater Tracking E2E Suite', () => {
   test('displays Tagihan Berjalan in KPI Card 2', async ({ page }) => {
     await page.goto('/dashboard');
 
-    await expect(page.getByText('UANG BEBAS PAKAI')).toBeVisible();
+    await expect(page.getByText('SALDO BEBAS PAKAI')).toBeVisible();
     const debtBadge = page.locator('[data-testid="liability-debt-badge"]');
     await expect(debtBadge).toBeVisible();
     await expect(debtBadge).toContainText('Tagihan Berjalan:');

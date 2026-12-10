@@ -6,6 +6,7 @@ import { apiFetch, updateAccount, deactivateAccount } from '../services/apiClien
 import { useToast } from '../context/ToastContext';
 import { useHasBeenOpened, useLatchedValue } from '../utils/motion';
 import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
+import { normalizeApiError } from '../utils/errorMessages';
 
 export interface AccountModalProps {
   isOpen: boolean;
@@ -76,14 +77,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     e.preventDefault();
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setErrorMsg('Nama rekening wajib diisi');
+      setErrorMsg('Nama rekening wajib diisi. Masukkan nama rekening Anda lalu coba simpan lagi.');
       return;
     }
 
     if (!isEditMode) {
       const parsedBalance = parseFloat(initialBalance) || 0;
       if (parsedBalance < 0) {
-        setErrorMsg('Saldo awal tidak boleh negatif');
+        setErrorMsg('Saldo awal tidak boleh bernilai negatif. Masukkan angka 0 atau lebih besar.');
         return;
       }
     }
@@ -116,7 +117,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       });
       handleClose();
     } catch (err: any) {
-      setErrorMsg(err?.message || (isEditMode ? 'Gagal memperbarui rekening.' : 'Gagal membuat rekening baru.'));
+      setErrorMsg(
+        normalizeApiError(
+          err,
+          isEditMode
+            ? 'Perubahan rekening gagal disimpan karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+            : 'Rekening baru gagal dibuat karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        )
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -133,7 +141,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       showToast({ type: 'success', message: 'Rekening berhasil dinonaktifkan.' });
       handleClose();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal menonaktifkan rekening.');
+      setErrorMsg(
+        normalizeApiError(
+          err,
+          'Rekening gagal dinonaktifkan karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        )
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -161,7 +174,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             <ModalHeader id="account-modal-title">
               <div className="flex items-center justify-between w-full">
                 <h3 id="account-modal-title" className="font-extrabold text-base sm:text-lg text-slate-900 dark:text-white">
-                  {isEditMode ? 'Edit Rekening' : 'Tambah Rekening'}
+                  {isEditMode ? 'Ubah Rekening' : 'Tambah Rekening'}
                 </h3>
               </div>
             </ModalHeader>
@@ -230,7 +243,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       className="w-full bg-slate-50 dark:bg-[#0c0c0e] border border-slate-200 dark:border-zinc-800 focus:border-zinc-600 rounded-2xl px-4 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 outline-none transition-all font-mono font-bold"
                     />
                     {accountType === 'LIABILITY' && (
-                      <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500 font-medium">
+                      <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-400 font-medium">
                         Nominal tagihan atau cicilan berjalan saat ini (Rp)
                       </p>
                     )}
@@ -245,29 +258,29 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       type="text"
                       disabled
                       value={`Rp ${(activeAccount.current_balance ?? 0).toLocaleString('id-ID')}`}
-                      className="w-full bg-slate-100 dark:bg-zinc-900/40 border border-slate-200 dark:border-zinc-800/80 rounded-2xl px-4 py-2.5 text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-mono font-bold cursor-not-allowed"
+                      className="w-full bg-slate-100 dark:bg-zinc-900/40 border border-slate-200 dark:border-zinc-800/80 rounded-2xl px-4 py-2.5 text-xs sm:text-sm text-slate-600 dark:text-slate-400 font-mono font-bold cursor-not-allowed"
                     />
-                    <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500 font-medium">
-                      Saldo dikelola otomatis secara immutable melalui mutasi transaksi.
+                    <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-400 font-medium">
+                      Saldo dihitung otomatis berdasarkan setiap transaksi yang tercatat.
                     </p>
                   </div>
                 )}
 
                 {isEditMode && isConfirmingDeactivate && (
-                  <div className="p-3.5 bg-rose-500/10 border border-rose-500/30 rounded-2xl text-rose-600 dark:text-rose-300 text-xs space-y-2">
-                    <div className="flex items-center gap-2 font-extrabold text-rose-600 dark:text-rose-400">
+                  <div className="p-3.5 bg-rose-500/10 border border-rose-500/30 rounded-2xl text-rose-700 dark:text-rose-300 text-xs space-y-2">
+                    <div className="flex items-center gap-2 font-extrabold text-rose-700 dark:text-rose-400">
                       <AlertTriangle className="w-4 h-4 shrink-0" />
                       <span>Konfirmasi Penonaktifan Rekening</span>
                     </div>
                     <p className="text-slate-700 dark:text-slate-300 font-medium">
-                      Rekening ini akan dinonaktifkan dan disembunyikan dari daftar rekening aktif. Seluruh catatan transaksi dan mutasi tetap tersimpan secara aman di buku besar.
+                      Rekening ini akan dinonaktifkan dan disembunyikan dari daftar rekening aktif. Seluruh catatan transaksi Anda tetap tersimpan aman di Riwayat Transaksi.
                     </p>
                     <div className="flex items-center gap-2 pt-1">
                       <Button
                         size="sm"
                         variant="light"
                         onPress={() => setIsConfirmingDeactivate(false)}
-                        className="text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 min-h-[36px] px-3 rounded-xl"
+                        className="text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 min-h-[38px] px-3 rounded-xl"
                       >
                         Batal
                       </Button>
@@ -277,7 +290,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         isLoading={isSubmitting}
                         isDisabled={isSubmitting}
                         onPress={handleDeactivate}
-                        className="bg-rose-600 hover:bg-rose-500 font-extrabold text-xs text-white min-h-[36px] px-3.5 rounded-xl shadow-md"
+                        className="bg-rose-600 hover:bg-rose-500 font-extrabold text-xs text-white min-h-[38px] px-3.5 rounded-xl shadow-md"
                       >
                         Nonaktifkan Rekening
                       </Button>

@@ -1,6 +1,9 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { LumpSumAllocationModal } from '../components/LumpSumAllocationModal';
+import {
+  LumpSumAllocationModal,
+  calculateProportionalDistribution,
+} from '../components/LumpSumAllocationModal';
 import { Vault, Account } from '../types/api';
 import * as apiClient from '../services/apiClient';
 
@@ -50,7 +53,7 @@ describe('LumpSumAllocationModal Component', () => {
       />
     );
 
-    expect(screen.getByText(/Bagi Dana ke Pos \(Lump-Sum\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Alokasikan Dana ke Pos Dana/i)).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Masukkan total nominal/i)).toBeInTheDocument();
     expect(screen.getByText(/Listrik PLN/i)).toBeInTheDocument();
     expect(screen.getByText(/Dana Darurat/i)).toBeInTheDocument();
@@ -155,7 +158,7 @@ describe('LumpSumAllocationModal Component', () => {
     );
 
     // Switch strategy to Proportional
-    const propTab = screen.getByRole('tab', { name: /Prorata Target/i });
+    const propTab = screen.getByRole('tab', { name: /Bagi Otomatis Proporsional/i });
     fireEvent.click(propTab);
 
     const input = screen.getByPlaceholderText(/Masukkan total nominal/i);
@@ -246,5 +249,18 @@ describe('LumpSumAllocationModal Component', () => {
     fireEvent.change(billInput, { target: { value: '-25000' } });
 
     expect(billInput.value).toBe('0');
+  });
+
+  it('conserves exact integer Rupiah sum when dividing non-divisible amounts proportionally', () => {
+    const threeVaults: Vault[] = [
+      { id: 'v1', name: 'Pos A', vault_type: 'SAVINGS', target_amount: 100000, allocated_amount: 0, is_locked: false },
+      { id: 'v2', name: 'Pos B', vault_type: 'SAVINGS', target_amount: 100000, allocated_amount: 0, is_locked: false },
+      { id: 'v3', name: 'Pos C', vault_type: 'SAVINGS', target_amount: 100000, allocated_amount: 0, is_locked: false },
+    ];
+
+    const result = calculateProportionalDistribution(threeVaults, 100000);
+    const values = Object.values(result);
+    expect(values.every((v) => Number.isInteger(v) && v >= 0)).toBe(true);
+    expect(values.reduce((acc, v) => acc + v, 0)).toBe(100000);
   });
 });

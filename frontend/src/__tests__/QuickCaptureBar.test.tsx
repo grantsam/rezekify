@@ -12,8 +12,9 @@ describe('QuickCaptureBar Component', () => {
     render(<QuickCaptureBar onSubmit={vi.fn()} onVoiceSubmit={vi.fn()} />);
 
     expect(
-      screen.getByPlaceholderText(/Ketik mutasi, drop foto struk kasir, atau rekam suara\.\.\./i)
+      screen.getByPlaceholderText(/Ketik mutasi, tempel foto struk kasir, atau rekam suara\.\.\./i)
     ).toBeInTheDocument();
+    expect(screen.getByText(/Maks\. 4,5 MB · JPEG\/PNG\/WebP · Suara maks\. 60 dtk/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Pilih struk belanja/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Rekam pesan suara/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Pilih struk belanja/i })).toHaveClass('min-w-[38px]', 'min-h-[38px]');
@@ -239,11 +240,32 @@ describe('QuickCaptureBar Component', () => {
     expect(handleDraftConsumed).not.toHaveBeenCalled();
   });
 
+  it('preserves text and attached receipt when onSubmit rejects so user can retry', async () => {
+    const handleSubmit = vi.fn().mockRejectedValueOnce(new Error('Network error'));
+    render(<QuickCaptureBar onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} />);
+
+    const input = screen.getByPlaceholderText(/Ketik mutasi/i) as HTMLInputElement;
+    const file = new File(['dummy_bytes'], 'struk_kopi.jpg', { type: 'image/jpeg' });
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+
+    fireEvent.change(input, { target: { value: 'Kopi 25rb' } });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+    await waitFor(() => {
+      expect(screen.getByText('struk_kopi.jpg')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Kirim mutasi/i }));
+    await waitFor(() => expect(handleSubmit).toHaveBeenCalledTimes(1));
+
+    expect(input.value).toBe('Kopi 25rb');
+    expect(screen.getByText('struk_kopi.jpg')).toBeInTheDocument();
+  });
+
   it('renders Sparkles button and triggers onOpenChat with current text input', () => {
     const handleOpenChat = vi.fn();
     render(<QuickCaptureBar onSubmit={vi.fn()} onVoiceSubmit={vi.fn()} onOpenChat={handleOpenChat} />);
 
-    const chatBtn = screen.getByRole('button', { name: /Buka Percakapan AI Copilot/i });
+    const chatBtn = screen.getByRole('button', { name: /Buka Percakapan Asisten AI/i });
     expect(chatBtn).toBeInTheDocument();
 
     const input = screen.getByPlaceholderText(/Ketik mutasi/i);
@@ -253,15 +275,15 @@ describe('QuickCaptureBar Component', () => {
     expect(handleOpenChat).toHaveBeenCalledWith('analisis cashflow minggu ini');
   });
 
-  it('renders Tanya Copilot suggestion chip when onOpenChat is provided and triggers callback', () => {
+  it('renders Tanya Asisten AI suggestion chip when onOpenChat is provided and triggers callback', () => {
     const handleOpenChat = vi.fn();
     render(<QuickCaptureBar onSubmit={vi.fn()} onVoiceSubmit={vi.fn()} onOpenChat={handleOpenChat} />);
 
-    const copilotChip = screen.getByRole('button', { name: /Buka percakapan dengan AI Copilot/i });
-    expect(copilotChip).toBeInTheDocument();
-    expect(screen.getByText('Tanya Copilot...')).toBeInTheDocument();
+    const assistantChip = screen.getByRole('button', { name: /Buka percakapan dengan Asisten AI/i });
+    expect(assistantChip).toBeInTheDocument();
+    expect(screen.getByText('Tanya Asisten AI...')).toBeInTheDocument();
 
-    fireEvent.click(copilotChip);
+    fireEvent.click(assistantChip);
     expect(handleOpenChat).toHaveBeenCalledTimes(1);
   });
 
@@ -276,8 +298,10 @@ describe('QuickCaptureBar Component', () => {
       />
     );
 
-    const chatLink = screen.getByRole('button', { name: /Buka Chat →/i });
+    expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite');
+    const chatLink = screen.getByRole('button', { name: /Buka Asisten AI/i });
     expect(chatLink).toBeInTheDocument();
+    expect(chatLink).toHaveClass('min-h-[38px]', 'inline-flex', 'items-center');
     fireEvent.click(chatLink);
     expect(handleOpenChat).toHaveBeenCalledTimes(1);
   });
@@ -386,5 +410,79 @@ describe('QuickCaptureBar Component', () => {
         'Akses mikrofon ditolak atau tidak tersedia. Izinkan mikrofon di pengaturan browser lalu coba lagi.'
       );
     });
+  });
+
+  it('preserves recorded audio and caption for retry when onVoiceSubmit fails and clears on retry success', async () => {
+    const handleVoiceSubmit = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockRejectedValueOnce(new Error('Network error'))
+      .mockResolvedValueOnce(true);
+
+    const mockTrack = { stop: vi.fn() };
+    const mockStream = { getTracks: () => [mockTrack] };
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia: vi.fn().mockResolvedValue(mockStream) },
+      writable: true,
+      configurable: true,
+    });
+
+    class RetryMockMediaRecorder {
+      state = 'inactive';
+      ondataavailable: ((e: any) => void) | null = null;
+      onstop: (() => void) | null = null;
+      mimeType = 'audio/webm';
+      start() {
+        this.state = 'recording';
+      }
+      stop() {
+        this.state = 'inactive';
+        if (this.ondataavailable) {
+          this.ondataavailable({ data: new Blob(['voice-bytes'], { type: 'audio/webm' }) });
+        }
+        if (this.onstop) this.onstop();
+      }
+      static isTypeSupported = vi.fn().mockReturnValue(true);
+    }
+    (window as any).MediaRecorder = RetryMockMediaRecorder;
+
+    render(<QuickCaptureBar onSubmit={vi.fn()} onVoiceSubmit={handleVoiceSubmit} />);
+
+    const input = screen.getByPlaceholderText(/Ketik mutasi/i) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'Kopi susu 25rb' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Rekam pesan suara/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Selesai dan kirim pesan suara/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Selesai dan kirim pesan suara/i }));
+
+    await waitFor(() => {
+      expect(handleVoiceSubmit).toHaveBeenCalledTimes(1);
+    });
+
+    const retryBtn = await screen.findByRole('button', { name: /Kirim ulang rekaman suara/i });
+    const removeBtn = screen.getByRole('button', { name: /Hapus rekaman suara/i });
+    expect(retryBtn).toHaveClass('min-h-[38px]');
+    expect(removeBtn).toHaveClass('min-w-[38px]', 'min-h-[38px]');
+    expect((screen.getByPlaceholderText(/Ketik mutasi/i) as HTMLInputElement).value).toBe('Kopi susu 25rb');
+
+    // Second attempt rejects -> audio and caption remain preserved
+    fireEvent.click(retryBtn);
+    await waitFor(() => {
+      expect(handleVoiceSubmit).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByRole('button', { name: /Kirim ulang rekaman suara/i })).toBeInTheDocument();
+    expect((screen.getByPlaceholderText(/Ketik mutasi/i) as HTMLInputElement).value).toBe('Kopi susu 25rb');
+
+    // Third attempt succeeds -> pending audio chip and caption clear cleanly
+    fireEvent.click(screen.getByRole('button', { name: /Kirim ulang rekaman suara/i }));
+    await waitFor(() => {
+      expect(handleVoiceSubmit).toHaveBeenCalledTimes(3);
+      expect(screen.queryByRole('button', { name: /Kirim ulang rekaman suara/i })).not.toBeInTheDocument();
+    });
+    expect((screen.getByPlaceholderText(/Ketik mutasi/i) as HTMLInputElement).value).toBe('');
   });
 });

@@ -32,9 +32,9 @@ test.describe('Master Full-App User Journey E2E Live Suite', () => {
     // =========================================================================
     await page.goto('/');
 
-    const heroHeading = page.getByRole('button', { name: /Mulai Sekarang/i }).first();
+    const heroHeading = page.getByRole('button', { name: /Buat Akun Gratis/i }).first();
     await expect(heroHeading).toBeVisible();
-    await expect(page.getByText('AI-Powered Personal Finance')).toBeVisible();
+    await expect(page.getByText('Asisten Keuangan Pribadi')).toBeVisible();
 
     await heroHeading.click();
     await expect(page).toHaveURL(/\/register/);
@@ -88,9 +88,9 @@ test.describe('Master Full-App User Journey E2E Live Suite', () => {
     // =========================================================================
     // Phase 4: Category Budget Management
     // =========================================================================
-    await page.locator('aside button:has-text("Buku Besar")').click();
+    await page.locator('aside button:has-text("Riwayat Transaksi")').click();
 
-    const addCategoryBtn = page.getByRole('button', { name: /\+ Kategori/i });
+    const addCategoryBtn = page.getByRole('button', { name: /Kelola Kategori/i });
     await expect(addCategoryBtn).toBeVisible();
     await addCategoryBtn.click();
     const catDialog = await waitForModalSettled(page);
@@ -118,7 +118,7 @@ test.describe('Master Full-App User Journey E2E Live Suite', () => {
     // =========================================================================
     await page.locator('aside button:has-text("Tagihan & Tabungan")').click();
 
-    const addVaultBtn = page.getByRole('button', { name: /\+ Tambah (Vault|Pos)/i });
+    const addVaultBtn = page.getByRole('button', { name: /Tambah Pos Dana/i });
     await expect(addVaultBtn).toBeVisible();
     await addVaultBtn.click();
     const vaultDialog = await waitForModalSettled(page);
@@ -166,7 +166,7 @@ test.describe('Master Full-App User Journey E2E Live Suite', () => {
 
     // Deterministic runway / operational free cash:
     // Initial liquid (Rp 5.000.000) - Expense (Rp 50.000) - Vault (Rp 350.000) - Liability (Rp 500.000) = Rp 4.100.000
-    const freeCashCard = page.locator('div').filter({ hasText: 'UANG BEBAS PAKAI' }).filter({ hasText: 'Rp 4.100.000' }).first();
+    const freeCashCard = page.locator('div').filter({ hasText: 'SALDO BEBAS PAKAI' }).filter({ hasText: 'Rp 4.100.000' }).first();
     await expect(freeCashCard).toBeVisible();
 
     // =========================================================================
@@ -199,7 +199,7 @@ test.describe('Master Full-App User Journey E2E Live Suite', () => {
     // =========================================================================
     // Phase 8: Ledger Audit Trail
     // =========================================================================
-    await page.locator('aside button:has-text("Buku Besar")').click();
+    await page.locator('aside button:has-text("Riwayat Transaksi")').click();
 
     const ledgerTable = page.locator('table');
     await expect(ledgerTable).toBeVisible();

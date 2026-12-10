@@ -206,14 +206,30 @@ export const AuthPage: React.FC = () => {
     try {
       if (mode === 'login') {
         setSuccessMessage(null);
+        if (!email.trim()) {
+          throw new Error('Alamat email wajib diisi. Masukkan email akun Anda lalu coba masuk kembali.');
+        }
+        if (!password) {
+          throw new Error('Kata sandi wajib diisi. Masukkan kata sandi Anda lalu coba masuk kembali.');
+        }
         await login(email, password);
         navigate('/dashboard', { replace: true });
       } else if (mode === 'register') {
         setSuccessMessage(null);
-        if (!fullName.trim()) {
-          throw new Error('Nama lengkap wajib diisi.');
+        const trimmedName = fullName.trim();
+        if (!trimmedName) {
+          throw new Error('Nama lengkap wajib diisi. Masukkan nama Anda lalu coba daftar kembali.');
         }
-        await register(email, password, fullName);
+        if (trimmedName.length < 2 || trimmedName.length > 100) {
+          throw new Error('Nama lengkap harus antara 2 dan 100 karakter.');
+        }
+        if (!email.trim()) {
+          throw new Error('Alamat email wajib diisi. Masukkan email Anda lalu coba daftar kembali.');
+        }
+        if (!password || password.length < 8) {
+          throw new Error('Kata sandi minimal 8 karakter.');
+        }
+        await register(email, password, trimmedName);
         navigate('/dashboard', { replace: true });
       } else if (mode === 'forgot_password') {
         if (!email.trim()) {
@@ -290,9 +306,9 @@ export const AuthPage: React.FC = () => {
           className="lg:col-span-6 space-y-6 text-left hidden lg:block pr-2"
         >
           <div>
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/10 dark:bg-emerald-500/20 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-bold tracking-wide backdrop-blur-md shadow-sm">
+            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/10 dark:bg-emerald-500/20 border border-emerald-500/30 text-teal-700 dark:text-emerald-400 text-xs font-bold tracking-wide backdrop-blur-md shadow-sm">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              AI Financial Assistant
+              Asisten Keuangan AI
             </div>
           </div>
 
@@ -318,12 +334,12 @@ export const AuthPage: React.FC = () => {
                     <Bot className="w-4 h-4" />
                   </div>
                   <div>
-                    <p className="text-xs font-bold text-slate-900 dark:text-white">Rezekify Assistant</p>
-                    <p className="text-[9px] text-teal-700 dark:text-emerald-300 font-semibold">Online • Ready to Process</p>
+                    <p className="text-xs font-bold text-slate-900 dark:text-white">Asisten AI Rezekify</p>
+                    <p className="text-[9px] text-teal-700 dark:text-emerald-300 font-semibold">Aktif • Siap Mencatat</p>
                   </div>
                 </div>
                 <span className="text-[10px] bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-500/30 px-2.5 py-0.5 rounded-full font-bold">
-                  Live Chat
+                  Chat AI
                 </span>
               </div>
 
@@ -360,15 +376,15 @@ export const AuthPage: React.FC = () => {
                     </div>
 
                     <p className="text-[10px] text-teal-700 dark:text-emerald-200/90 italic font-medium">
-                      "Sisa kuota anggaran harian kamu masih aman (Rp 185.000)."
+                      &quot;Sisa Batas Aman Harian Anda masih aman (Rp 185.000).&quot;
                     </p>
                   </div>
                 </div>
               </div>
 
               <div className="pt-1">
-                <div className="bg-white/90 dark:bg-white/10 backdrop-blur-md border border-emerald-500/30 dark:border-white/20 rounded-full px-4 py-2 flex items-center justify-between text-xs text-slate-500 dark:text-slate-300 shadow-inner">
-                  <span className="text-[11px] opacity-70">Ketik transaksi atau upload struk...</span>
+                <div className="bg-white/90 dark:bg-white/10 backdrop-blur-md border border-emerald-500/30 dark:border-white/20 rounded-full px-4 py-2 flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 shadow-inner">
+                  <span className="text-[11px]">Ketik transaksi atau unggah foto struk...</span>
                   <div className="w-6 h-6 rounded-full bg-teal-600 text-white flex items-center justify-center font-bold text-xs">
                     <Send className="w-3 h-3" />
                   </div>
@@ -399,7 +415,7 @@ export const AuthPage: React.FC = () => {
                   />
                 </div>
                 <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium">
-                  Autonomous AI-Powered Personal Finance
+                  Asisten Keuangan Pribadi Berbasis AI
                 </p>
               </div>
 
@@ -499,6 +515,7 @@ export const AuthPage: React.FC = () => {
               {/* ponytail: auth key preserves form shell between login and register; upgrade to shared layoutId if inputs ever morph geometry */}
               <AnimatePresence mode="wait">
                 <motion.form
+                  noValidate
                   key={mode === 'login' || mode === 'register' ? 'auth' : mode}
                   onSubmit={handleSubmit}
                   initial={{ opacity: 0, y: 8 }}
@@ -570,19 +587,19 @@ export const AuthPage: React.FC = () => {
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             placeholder="••••••••"
-                            className="w-full bg-white dark:bg-[#0c0c0e] border border-slate-200 dark:border-zinc-800 rounded-2xl pl-10 pr-10 py-3 text-sm placeholder-slate-400 dark:placeholder-zinc-500 text-slate-900 dark:text-white focus:outline-none focus:border-zinc-600 focus:ring-1 focus:ring-zinc-600 transition-all shadow-sm"
+                            className="w-full bg-white dark:bg-[#0c0c0e] border border-slate-200 dark:border-zinc-800 rounded-2xl pl-10 pr-12 py-3 text-sm placeholder-slate-400 dark:placeholder-zinc-500 text-slate-900 dark:text-white focus:outline-none focus:border-zinc-600 focus:ring-1 focus:ring-zinc-600 transition-all shadow-sm"
                           />
                           <button
                             type="button"
                             aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
                             onClick={() => setShowPassword(!showPassword)}
-                            className="absolute right-3.5 top-3.5 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300 transition-colors"
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200 transition-colors"
                           >
                             {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                           </button>
                         </div>
                         {mode === 'register' && (
-                          <p className="mt-1.5 text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                          <p className="mt-1.5 text-[11px] font-medium text-slate-600 dark:text-zinc-400">
                             Minimal 8 karakter.
                           </p>
                         )}
@@ -740,18 +757,18 @@ export const AuthPage: React.FC = () => {
                             value={newPassword}
                             onChange={(e) => setNewPassword(e.target.value)}
                             placeholder="Kata sandi baru"
-                            className="w-full bg-white dark:bg-[#0c0c0e] border border-slate-200 dark:border-zinc-800 rounded-2xl pl-10 pr-10 py-3 text-sm placeholder-slate-400 dark:placeholder-zinc-500 text-slate-900 dark:text-white focus:outline-none focus:border-zinc-600 focus:ring-1 focus:ring-zinc-600 transition-all shadow-sm"
+                            className="w-full bg-white dark:bg-[#0c0c0e] border border-slate-200 dark:border-zinc-800 rounded-2xl pl-10 pr-12 py-3 text-sm placeholder-slate-400 dark:placeholder-zinc-500 text-slate-900 dark:text-white focus:outline-none focus:border-zinc-600 focus:ring-1 focus:ring-zinc-600 transition-all shadow-sm"
                           />
                           <button
                             type="button"
                             aria-label={showNewPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
                             onClick={() => setShowNewPassword(!showNewPassword)}
-                            className="absolute right-3.5 top-3.5 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300 transition-colors"
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200 transition-colors"
                           >
                             {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                           </button>
                         </div>
-                        <p className="mt-1.5 text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                        <p className="mt-1.5 text-[11px] font-medium text-slate-600 dark:text-zinc-400">
                           Minimal 8 karakter.
                         </p>
                       </div>
@@ -804,7 +821,7 @@ export const AuthPage: React.FC = () => {
             </div>
 
             <div className="mt-8 pt-4 border-t border-slate-200/80 dark:border-zinc-800/80 flex items-center justify-center gap-2">
-              <span className="text-[10px] text-slate-500 dark:text-zinc-400 font-medium">Developed by</span>
+              <span className="text-[10px] text-slate-600 dark:text-zinc-400 font-medium">Dikembangkan oleh</span>
               <div className="bg-white p-1 rounded-lg border border-slate-200/80 shadow-2xs">
                 <img
                   src={vigrisLabsLogo}

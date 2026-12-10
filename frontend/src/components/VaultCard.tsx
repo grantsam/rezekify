@@ -113,12 +113,12 @@ export const VaultCard: React.FC<VaultCardProps> = ({
             variant="light"
             onPress={() => onToggleLock(vault.id)}
             isDisabled={isTogglingLock}
-            aria-label={vault.is_locked ? 'Buka kunci pos' : 'Kunci pos'}
-            title={vault.is_locked ? 'Buka kunci alokasi pos' : 'Kunci alokasi pos'}
-            className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl transition-all border disabled:opacity-50 ${
+            aria-label={vault.is_locked ? 'Buka kunci pos dana' : 'Kunci pos dana'}
+            title={vault.is_locked ? 'Buka kunci alokasi pos dana' : 'Kunci alokasi pos dana'}
+            className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl transition-all border disabled:opacity-50 ${
               vault.is_locked
                 ? 'bg-amber-500/15 border-amber-500/30 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
-                : 'bg-slate-100 dark:bg-zinc-800 border-slate-200 dark:border-zinc-800/80 text-slate-600 dark:text-slate-300 hover:text-emerald-500'
+                : 'bg-slate-100 dark:bg-zinc-800 border-slate-200 dark:border-zinc-800/80 text-slate-600 dark:text-slate-300 hover:text-emerald-600'
             }`}
           >
             {isTogglingLock ? (
@@ -136,9 +136,9 @@ export const VaultCard: React.FC<VaultCardProps> = ({
             size="sm"
             variant="light"
             onPress={() => onEdit(vault)}
-            aria-label="Ubah pos"
-            title="Ubah detail pos"
-            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-800/80 text-slate-600 dark:text-slate-300 hover:text-emerald-500 transition-all"
+            aria-label="Ubah pos dana"
+            title="Ubah detail pos dana"
+            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-800/80 text-slate-600 dark:text-slate-300 hover:text-emerald-600 transition-all"
           >
             <Pencil className="w-4 h-4" />
           </Button>
@@ -154,9 +154,9 @@ export const VaultCard: React.FC<VaultCardProps> = ({
               }
             }}
             isDisabled={vault.is_locked || isDeleting}
-            aria-label="Hapus pos"
-            title={vault.is_locked ? 'Pos terkunci tidak dapat dihapus' : 'Hapus pos'}
-            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-800/80 text-slate-400 hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-500 transition-all disabled:opacity-30 disabled:cursor-not-allowed"
+            aria-label="Hapus pos dana"
+            title={vault.is_locked ? 'Pos dana terkunci tidak dapat dihapus' : 'Hapus pos dana'}
+            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-800/80 text-slate-600 dark:text-zinc-400 hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-600 transition-all disabled:opacity-30 disabled:cursor-not-allowed"
           >
             {isDeleting ? (
               <Loader2 className="w-4 h-4 animate-spin text-rose-500" />
@@ -170,13 +170,13 @@ export const VaultCard: React.FC<VaultCardProps> = ({
       {/* Progress & Amounts */}
       <div className="space-y-2 bg-slate-50/80 dark:bg-zinc-900/60 p-3.5 rounded-2xl border border-slate-200/80 dark:border-zinc-800/80 shadow-2xs">
         <div className="flex items-baseline justify-between text-xs font-medium">
-          <div className="flex items-baseline gap-1 text-slate-500 dark:text-zinc-400">
+          <div className="flex items-baseline gap-1 text-slate-600 dark:text-zinc-400">
             <span>Terkumpul:</span>
             <span className="font-extrabold text-slate-900 dark:text-white tabular-nums font-mono">
               {formatRupiah(allocated)}
             </span>
           </div>
-          <div className="flex items-baseline gap-1 text-slate-500 dark:text-zinc-400">
+          <div className="flex items-baseline gap-1 text-slate-600 dark:text-zinc-400">
             <span>Target:</span>
             <span className="font-bold text-slate-700 dark:text-zinc-300 tabular-nums font-mono">
               {formatRupiah(target)}
@@ -205,8 +205,8 @@ export const VaultCard: React.FC<VaultCardProps> = ({
           />
         </div>
 
-        <div className="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400 pt-0.5 font-bold">
-          <span className="text-emerald-600 dark:text-emerald-400 tabular-nums font-mono font-black">
+        <div className="flex items-center justify-between text-xs text-slate-600 dark:text-zinc-400 pt-0.5 font-bold">
+          <span className="text-emerald-700 dark:text-emerald-400 tabular-nums font-mono font-black">
             {percentage}%
           </span>
           {vault.target_date && (
@@ -236,11 +236,11 @@ export const VaultCard: React.FC<VaultCardProps> = ({
             size="sm"
             data-testid="vault-deposit-btn"
             onPress={() => onDeposit?.(vault)}
-            aria-label={`Nabung ke ${vault.name}`}
+            aria-label={`Tambah dana ke ${vault.name}`}
             startContent={<PiggyBank className="w-3.5 h-3.5" />}
             className="w-full min-h-[38px] rounded-xl text-xs font-extrabold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25 transition-all"
           >
-            + Nabung
+            Tambah Dana
           </Button>
         )}
       </div>

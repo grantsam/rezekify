@@ -21,8 +21,14 @@ const formatCurrency = (val: number): string => {
 
 const HEALTH_BADGE_STYLES: Record<string, string> = {
   HEALTHY: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30',
-  WARNING: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30',
-  CRITICAL: 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30',
+  WARNING: 'bg-amber-500/15 text-amber-800 dark:text-amber-400 border-amber-500/30',
+  CRITICAL: 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30',
+};
+
+const HEALTH_STATUS_LABELS: Record<string, string> = {
+  HEALTHY: 'Aman',
+  WARNING: 'Waspada',
+  CRITICAL: 'Hemat Ketat',
 };
 
 export const ChatTelemetryStrip: React.FC<ChatTelemetryStripProps> = ({
@@ -42,7 +48,7 @@ export const ChatTelemetryStrip: React.FC<ChatTelemetryStripProps> = ({
             onPress={onNavigateToOverview}
             aria-label="Kembali ke Ringkasan"
             startContent={<ArrowLeft className="w-4 h-4" />}
-            className="text-xs font-bold text-slate-700 dark:text-zinc-200 hover:text-emerald-500 min-h-[36px] px-2.5 sm:px-3 rounded-xl bg-slate-100 dark:bg-zinc-800/80 sm:mr-2 shrink-0 sm:order-1"
+            className="text-xs font-bold text-slate-700 dark:text-zinc-200 hover:text-emerald-500 min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-slate-100 dark:bg-zinc-800/80 sm:mr-2 shrink-0 sm:order-1"
           >
             Ringkasan
           </Button>
@@ -64,7 +70,7 @@ export const ChatTelemetryStrip: React.FC<ChatTelemetryStripProps> = ({
             disabled={isResetting}
             aria-label="Bersihkan riwayat percakapan"
             title="Bersihkan riwayat percakapan"
-            className="min-h-[36px] min-w-[36px] p-2 shrink-0 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 active:scale-95 transition-all border border-slate-200/80 dark:border-zinc-800/80 disabled:opacity-50 disabled:pointer-events-none bg-transparent"
+            className="min-h-[38px] min-w-[38px] p-2 shrink-0 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 active:scale-95 transition-all border border-slate-200/80 dark:border-zinc-800/80 disabled:opacity-50 disabled:pointer-events-none bg-transparent"
           >
             {isResetting ? (
               <Loader2 className="w-4 h-4 animate-spin text-[#10B981]" />
@@ -77,37 +83,37 @@ export const ChatTelemetryStrip: React.FC<ChatTelemetryStripProps> = ({
 
       {telemetry ? (
         <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,0.95fr)] gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-x-6 sm:gap-y-1 text-[11px] sm:text-xs sm:order-2">
-          {/* Saldo Bebas */}
+          {/* Saldo Bebas Pakai */}
           <div className="flex flex-col min-w-0">
-            <span className="text-[9px] sm:text-[10px] uppercase font-extrabold tracking-wider text-slate-400 dark:text-slate-400 truncate">Saldo Bebas</span>
+            <span className="text-[9px] sm:text-[10px] uppercase font-extrabold tracking-wider text-slate-600 dark:text-slate-400 truncate">Saldo Bebas Pakai</span>
             <span className="font-extrabold font-mono tabular-nums text-slate-900 dark:text-white truncate">{formatCurrency(telemetry.operational_free_cash)}</span>
           </div>
 
-          {/* Jatah Aman + Health Badge */}
+          {/* Batas Aman Harian + Health Badge */}
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-1 min-w-0">
-              <span className="text-[9px] sm:text-[10px] uppercase font-extrabold tracking-wider text-slate-400 dark:text-slate-400 truncate">Jatah Aman</span>
+              <span className="text-[9px] sm:text-[10px] uppercase font-extrabold tracking-wider text-slate-600 dark:text-slate-400 truncate">Batas Aman Harian</span>
               <span
                 className={`inline-flex items-center px-1 sm:px-1.5 py-0.5 rounded-md text-[8px] sm:text-[10px] font-extrabold border shrink-0 ${
                   HEALTH_BADGE_STYLES[telemetry.health_status] || HEALTH_BADGE_STYLES.HEALTHY
                 }`}
               >
-                {telemetry.health_status}
+                {HEALTH_STATUS_LABELS[telemetry.health_status] || telemetry.health_status}
               </span>
             </div>
             <span className="font-extrabold font-mono tabular-nums text-slate-900 dark:text-white truncate">
-              {formatCurrency(telemetry.daily_safe_runway)} <span className="text-slate-400 dark:text-slate-400 font-medium font-sans">/ hari</span>
+              {formatCurrency(telemetry.daily_safe_runway)} <span className="text-slate-600 dark:text-slate-400 font-medium font-sans">/ hari</span>
             </span>
           </div>
 
           {/* Sisa Siklus */}
           <div className="flex flex-col min-w-0">
-            <span className="text-[9px] sm:text-[10px] uppercase font-extrabold tracking-wider text-slate-400 dark:text-slate-400 truncate">Sisa Siklus</span>
+            <span className="text-[9px] sm:text-[10px] uppercase font-extrabold tracking-wider text-slate-600 dark:text-slate-400 truncate">Sisa Siklus</span>
             <span className="font-extrabold font-mono tabular-nums text-slate-700 dark:text-slate-200 truncate">{telemetry.days_remaining} hari tersisa</span>
           </div>
         </div>
       ) : (
-        <div className="flex items-center gap-2 text-xs font-bold text-slate-500 dark:text-slate-400 sm:order-2">
+        <div className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-400 sm:order-2">
           <div className="w-2 h-2 rounded-full bg-teal-500 animate-pulse" />
           <span>Memuat data telemetri...</span>
         </div>

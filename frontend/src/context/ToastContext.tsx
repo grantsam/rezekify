@@ -88,6 +88,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             <div
               key={toast.id}
               role={toast.type === 'error' ? 'alert' : 'status'}
+              aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
               className={`pointer-events-auto rounded-2xl border backdrop-blur-xl shadow-xl shadow-black/10 p-3.5 flex items-start gap-3 text-xs sm:text-sm font-semibold ${TOAST_STYLES[toast.type]}`}
             >
               <Icon className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
@@ -96,7 +97,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 type="button"
                 onClick={() => dismissToast(toast.id)}
                 aria-label="Tutup notifikasi"
-                className="p-1 -m-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors shrink-0"
+                className="min-w-[38px] min-h-[38px] -my-1.5 -mr-1.5 flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white transition-colors shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

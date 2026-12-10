@@ -46,7 +46,8 @@ describe('SettingsModal Component', () => {
     await waitFor(() => {
       expect(screen.getByText('Pengaturan Akun & Sistem')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Integrasi Telegram/i })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Model & Kunci AI \(BYOK\)/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Asisten AI & Kunci Pribadi/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Tutup$/i })).toBeInTheDocument();
     });
   });
 
@@ -153,17 +154,21 @@ describe('SettingsModal Component', () => {
     render(<SettingsModal isOpen={true} onClose={vi.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Model & Kunci AI \(BYOK\)/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Asisten AI & Kunci Pribadi/i })).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Model & Kunci AI \(BYOK\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Asisten AI & Kunci Pribadi/i }));
 
-    // Toggle BYOK
-    const byokCard = screen.getByRole('button', { name: /Bring Your Own Key/i });
+    // Toggle Kunci API Pribadi
+    const byokCard = screen.getByRole('button', { name: /Kunci API Pribadi/i });
     fireEvent.click(byokCard);
 
+    expect(
+      screen.getByText(/Kunci API Anda disimpan terenkripsi/i)
+    ).toBeInTheDocument();
+
     // Fill Base URL, Model, and API key
-    const baseUrlInput = screen.getByLabelText(/Base URL Endpoint/i);
+    const baseUrlInput = screen.getByLabelText(/Alamat URL Dasar/i);
     fireEvent.change(baseUrlInput, { target: { value: 'https://api.openai.com/v1' } });
 
     const modelInput = screen.getByLabelText(/Nama Model/i);
@@ -219,18 +224,25 @@ describe('SettingsModal Component', () => {
     render(<SettingsModal isOpen={true} onClose={vi.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Siklus & Ambang Batas/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Siklus & Batas Waspada/i })).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Siklus & Ambang Batas/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Siklus & Batas Waspada/i }));
 
     const cycleDayInput = screen.getByLabelText(/Tanggal Awal Siklus \/ Gajian Bulanan/i) as HTMLInputElement;
-    const thresholdInput = screen.getByLabelText(/Batas Minimum Alarm Harian \(Status Waspada\)/i) as HTMLInputElement;
+    const thresholdInput = screen.getByLabelText(/Batas Minimum Waspada \(Harian\)/i) as HTMLInputElement;
 
     expect(cycleDayInput.value).toBe('1');
     expect(thresholdInput.value).toBe('30000');
     expect(screen.getByText(/Nominal gaji dicatat melalui transaksi Pemasukan/i)).toBeInTheDocument();
-    expect(screen.getByText(/jatah harian dihitung otomatis dari Uang Bebas/i)).toBeInTheDocument();
+    expect(screen.getByText(/Batas Aman Harian dihitung otomatis dari Saldo Bebas Pakai/i)).toBeInTheDocument();
+
+    // Verify 2-digit cycle day typing (clearing first and typing "15" works cleanly)
+    fireEvent.change(cycleDayInput, { target: { value: '' } });
+    expect(cycleDayInput.value).toBe('');
+    fireEvent.change(cycleDayInput, { target: { value: '15' } });
+    expect(cycleDayInput.value).toBe('15');
+    expect(screen.getByText('Tiap tanggal 15 per bulan')).toBeInTheDocument();
   });
 
   it('updates monthly cycle day and safe runway threshold and calls updateUserProfile on submit', async () => {
@@ -246,13 +258,13 @@ describe('SettingsModal Component', () => {
     render(<SettingsModal isOpen={true} onClose={vi.fn()} onSettingsUpdated={onUpdated} />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Siklus & Ambang Batas/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Siklus & Batas Waspada/i })).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Siklus & Ambang Batas/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Siklus & Batas Waspada/i }));
 
     const cycleDayInput = screen.getByLabelText(/Tanggal Awal Siklus \/ Gajian Bulanan/i);
-    const thresholdInput = screen.getByLabelText(/Batas Minimum Alarm Harian \(Status Waspada\)/i);
+    const thresholdInput = screen.getByLabelText(/Batas Minimum Waspada \(Harian\)/i);
 
     fireEvent.change(cycleDayInput, { target: { value: '25' } });
     fireEvent.change(thresholdInput, { target: { value: '50000' } });
@@ -265,7 +277,9 @@ describe('SettingsModal Component', () => {
         monthly_cycle_day: 25,
         safe_runway_threshold: 50000,
       });
-      expect(screen.getByText(/Preferensi siklus dan ambang batas berhasil disimpan/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Preferensi siklus dan Batas Minimum Waspada berhasil disimpan/i)
+      ).toBeInTheDocument();
       expect(onUpdated).toHaveBeenCalled();
     });
   });
@@ -276,10 +290,10 @@ describe('SettingsModal Component', () => {
     render(<SettingsModal isOpen={true} onClose={vi.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Siklus & Ambang Batas/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Siklus & Batas Waspada/i })).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Siklus & Ambang Batas/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Siklus & Batas Waspada/i }));
 
     const cycleDayInput = screen.getByLabelText(/Tanggal Awal Siklus \/ Gajian Bulanan/i);
     const saveBtn = screen.getByRole('button', { name: /Simpan Preferensi Siklus/i });
@@ -289,7 +303,9 @@ describe('SettingsModal Component', () => {
     fireEvent.click(saveBtn);
 
     await waitFor(() => {
-      expect(screen.getByText(/Hari siklus bulanan harus antara tanggal 1 dan 31/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Tanggal siklus bulanan harus berupa bilangan bulat antara 1 dan 31/i)
+      ).toBeInTheDocument();
       expect(updateProfileSpy).not.toHaveBeenCalled();
     });
   });
@@ -308,20 +324,20 @@ describe('SettingsModal Component', () => {
     render(<SettingsModal isOpen={true} onClose={vi.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Model & Kunci AI \(BYOK\)/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Asisten AI & Kunci Pribadi/i })).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Model & Kunci AI \(BYOK\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Asisten AI & Kunci Pribadi/i }));
 
-    const byokCard = screen.getByRole('button', { name: /Bring Your Own Key/i });
+    const byokCard = screen.getByRole('button', { name: /Kunci API Pribadi/i });
     fireEvent.click(byokCard);
 
     // Switch protocol to Anthropic
-    const anthropicRadio = screen.getByRole('radio', { name: /Anthropic-compatible/i });
+    const anthropicRadio = screen.getByRole('radio', { name: /Kompatibel Anthropic/i });
     fireEvent.click(anthropicRadio);
 
     // Fill base URL, model, and key
-    const baseUrlInput = screen.getByLabelText(/Base URL Endpoint/i);
+    const baseUrlInput = screen.getByLabelText(/Alamat URL Dasar/i);
     fireEvent.change(baseUrlInput, { target: { value: 'https://api.anthropic.com' } });
 
     const modelInput = screen.getByLabelText(/Nama Model/i);
@@ -374,25 +390,25 @@ describe('SettingsModal Component', () => {
     render(<SettingsModal isOpen={true} onClose={vi.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Model & Kunci AI \(BYOK\)/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Asisten AI & Kunci Pribadi/i })).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Model & Kunci AI \(BYOK\)/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Bring Your Own Key/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Asisten AI & Kunci Pribadi/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Kunci API Pribadi/i }));
 
     // Configure Profile 1
     fireEvent.change(screen.getByLabelText(/Nama Profil/i), { target: { value: 'OpenAI Personal' } });
-    fireEvent.change(screen.getByLabelText(/Base URL Endpoint/i), {
+    fireEvent.change(screen.getByLabelText(/Alamat URL Dasar/i), {
       target: { value: 'https://api.openai.com/v1' },
     });
 
     // Add multiple models to Profile 1
     const modelInput = screen.getByLabelText(/Nama Model/i);
     fireEvent.change(modelInput, { target: { value: 'gpt-4o-mini' } });
-    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Model/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tambah Model/i }));
 
     fireEvent.change(modelInput, { target: { value: 'gpt-4o' } });
-    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Model/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tambah Model/i }));
 
     expect(screen.getByText('gpt-4o-mini')).toBeInTheDocument();
     expect(screen.getByText('gpt-4o')).toBeInTheDocument();
@@ -403,29 +419,29 @@ describe('SettingsModal Component', () => {
 
     fireEvent.change(keyLabelInput, { target: { value: 'Primary' } });
     fireEvent.change(apiKeyInput, { target: { value: 'sk-openai-primary-1111' } });
-    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Key/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tambah Kunci/i }));
 
     fireEvent.change(keyLabelInput, { target: { value: 'Backup' } });
     fireEvent.change(apiKeyInput, { target: { value: 'sk-openai-backup-2222' } });
-    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Key/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tambah Kunci/i }));
 
-    const activateBackupBtn = screen.getByRole('button', { name: /Aktifkan Key.*Backup/i });
+    const activateBackupBtn = screen.getByRole('button', { name: /Aktifkan Kunci.*Backup/i });
     fireEvent.click(activateBackupBtn);
 
     // Add Profile 2
-    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Profil/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tambah Profil/i }));
     fireEvent.change(screen.getByLabelText(/Nama Profil/i), { target: { value: 'Anthropic Work' } });
-    fireEvent.click(screen.getByRole('radio', { name: /Anthropic-compatible/i }));
-    fireEvent.change(screen.getByLabelText(/Base URL Endpoint/i), {
+    fireEvent.click(screen.getByRole('radio', { name: /Kompatibel Anthropic/i }));
+    fireEvent.change(screen.getByLabelText(/Alamat URL Dasar/i), {
       target: { value: 'https://api.anthropic.com' },
     });
     fireEvent.change(screen.getByLabelText(/Nama Model/i), {
       target: { value: 'claude-3-5-sonnet-latest' },
     });
-    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Model/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tambah Model/i }));
     fireEvent.change(screen.getByLabelText(/Label Kunci/i), { target: { value: 'Claude Key' } });
     fireEvent.change(screen.getByLabelText(/Kunci API/i), { target: { value: 'sk-ant-work-3333' } });
-    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Key/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tambah Kunci/i }));
 
     fireEvent.click(screen.getByRole('button', { name: /Simpan Pengaturan/i }));
 
@@ -492,10 +508,10 @@ describe('SettingsModal Component', () => {
     render(<SettingsModal isOpen={true} onClose={vi.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Model & Kunci AI \(BYOK\)/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Asisten AI & Kunci Pribadi/i })).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Model & Kunci AI \(BYOK\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Asisten AI & Kunci Pribadi/i }));
 
     await waitFor(() => {
       expect(screen.getByText('Primary')).toBeInTheDocument();
@@ -533,8 +549,8 @@ describe('SettingsModal Component', () => {
     render(<SettingsModal isOpen={true} onClose={vi.fn()} />);
 
     const telegramBtn = await screen.findByRole('button', { name: /Integrasi Telegram/i });
-    const aiBtn = screen.getByRole('button', { name: /Model & Kunci AI \(BYOK\)/i });
-    const profileBtn = screen.getByRole('button', { name: /Siklus & Ambang Batas/i });
+    const aiBtn = screen.getByRole('button', { name: /Asisten AI & Kunci Pribadi/i });
+    const profileBtn = screen.getByRole('button', { name: /Siklus & Batas Waspada/i });
 
     expect(telegramBtn.querySelector('[data-testid="settings-tab-pill"]')).not.toBeNull();
     expect(telegramBtn).toHaveClass('text-white');
@@ -546,7 +562,7 @@ describe('SettingsModal Component', () => {
       expect(aiBtn.querySelector('[data-testid="settings-tab-pill"]')).not.toBeNull();
       expect(aiBtn).toHaveClass('text-white');
       expect(telegramBtn.querySelector('[data-testid="settings-tab-pill"]')).toBeNull();
-      expect(screen.getByRole('button', { name: /Bring Your Own Key/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Kunci API Pribadi/i })).toBeInTheDocument();
     });
 
     fireEvent.click(profileBtn);
@@ -558,17 +574,17 @@ describe('SettingsModal Component', () => {
     });
   });
 
-  it('updates DOM cleanly when adding and removing BYOK profiles, models, and API keys', async () => {
+  it('updates DOM cleanly with two-step confirmations when adding and removing profiles, models, and API keys', async () => {
     render(<SettingsModal isOpen={true} onClose={vi.fn()} />);
 
-    const aiBtn = await screen.findByRole('button', { name: /Model & Kunci AI \(BYOK\)/i });
+    const aiBtn = await screen.findByRole('button', { name: /Asisten AI & Kunci Pribadi/i });
     fireEvent.click(aiBtn);
-    fireEvent.click(screen.getByRole('button', { name: /Bring Your Own Key/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Kunci API Pribadi/i }));
 
     // Add and remove model chip
     const modelInput = screen.getByLabelText(/Nama Model/i);
     fireEvent.change(modelInput, { target: { value: 'gpt-4o-mini' } });
-    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Model/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tambah Model/i }));
     expect(screen.getByText('gpt-4o-mini')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Hapus model gpt-4o-mini/i }));
@@ -576,24 +592,28 @@ describe('SettingsModal Component', () => {
       expect(screen.queryByText('gpt-4o-mini')).not.toBeInTheDocument();
     });
 
-    // Add and remove API key item
+    // Add and remove API key item (requires two-step inline confirmation)
     fireEvent.change(screen.getByLabelText(/Label Kunci/i), { target: { value: 'TempKey' } });
     fireEvent.change(screen.getByLabelText(/Kunci API/i), { target: { value: 'sk-temp-1234' } });
-    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Key/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tambah Kunci/i }));
     expect(screen.getByText('TempKey')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Hapus TempKey/i }));
+    expect(screen.getByText(/Hapus kunci "TempKey"\?/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Ya, Hapus Kunci/i }));
     await waitFor(() => {
       expect(screen.queryByText('TempKey')).not.toBeInTheDocument();
     });
 
-    // Add and delete BYOK profile
-    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Profil/i }));
-    expect(screen.getByRole('button', { name: /Profil BYOK 2/i })).toBeInTheDocument();
+    // Add and delete AI profile (requires two-step inline confirmation)
+    fireEvent.click(screen.getByRole('button', { name: /Tambah Profil/i }));
+    expect(screen.getByRole('button', { name: /Profil AI 2/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Hapus Profil/i }));
+    expect(screen.getByText(/Hapus profil "Profil AI 2"\?/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Ya, Hapus Profil/i }));
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: /Profil BYOK 2/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Profil AI 2/i })).not.toBeInTheDocument();
     });
   });
 });

@@ -71,15 +71,15 @@ describe('Dedicated Ledger & Vaults Views', () => {
         />
       );
 
-      expect(screen.getByText('Buku Besar')).toBeInTheDocument();
+      expect(screen.getByText('Riwayat Transaksi')).toBeInTheDocument();
       expect(screen.getAllByText('Makan Soto Lamongan')[0]).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: /\+ Catat Manual/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Catat Manual/i }));
       expect(handleOpenManual).toHaveBeenCalledTimes(1);
 
       expect(screen.queryByRole('button', { name: /Simulasi Belanja/i })).not.toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: /\+ Kategori/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Kelola Kategori/i }));
       expect(handleOpenCategory).toHaveBeenCalledTimes(1);
     });
   });
@@ -105,14 +105,14 @@ describe('Dedicated Ledger & Vaults Views', () => {
       expect(screen.getByText('Listrik & WiFi')).toBeInTheDocument();
       expect(screen.getByText('Liburan Akhir Tahun')).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Pos/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Tambah Pos Dana/i }));
       expect(handleOpenCreateVault).toHaveBeenCalledTimes(1);
 
-      const lumpSumBtn = screen.getByRole('button', { name: /Alokasikan Dana \(Lump-Sum\)/i });
+      const lumpSumBtn = screen.getByRole('button', { name: /Alokasikan Dana ke Pos/i });
       expect(lumpSumBtn).toBeInTheDocument();
       fireEvent.click(lumpSumBtn);
       await waitFor(() => {
-        expect(screen.getByText(/Bagi Dana ke Pos \(Lump-Sum\)/i)).toBeInTheDocument();
+        expect(screen.getByText(/Alokasikan Dana ke Pos Dana/i)).toBeInTheDocument();
       }, { timeout: 4000 });
     });
 
@@ -131,7 +131,7 @@ describe('Dedicated Ledger & Vaults Views', () => {
       );
 
       expect(screen.getByTestId('vaults-loading-skeleton')).toBeInTheDocument();
-      expect(screen.queryByText('Belum ada pos tagihan atau tabungan')).not.toBeInTheDocument();
+      expect(screen.queryByText('Belum ada Pos Dana')).not.toBeInTheDocument();
     });
 
     it('filters vaults by tab: Semua, Tagihan Tetap, Tabungan', () => {
@@ -171,7 +171,7 @@ describe('Dedicated Ledger & Vaults Views', () => {
         />
       );
 
-      const deleteButtons = screen.getAllByRole('button', { name: /Hapus pos/i });
+      const deleteButtons = screen.getAllByRole('button', { name: /Hapus pos dana/i });
       // First vault is locked: delete button must be disabled
       expect(deleteButtons[0]).toBeDisabled();
       // Second vault is unlocked: delete button must be enabled

@@ -6,6 +6,7 @@ import { apiFetch, apiClient } from '../services/apiClient';
 import { useToast } from '../context/ToastContext';
 import { useHasBeenOpened, useLatchedValue } from '../utils/motion';
 import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
+import { normalizeApiError } from '../utils/errorMessages';
 
 export interface VaultModalProps {
   isOpen: boolean;
@@ -95,29 +96,29 @@ export const VaultModal: React.FC<VaultModalProps> = ({
     e.preventDefault();
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setErrorMsg('Nama pos wajib diisi');
+      setErrorMsg('Nama Pos Dana wajib diisi. Masukkan nama Pos Dana Anda lalu coba lagi.');
       return;
     }
 
     const parsedTarget = parseFloat(targetAmount);
     if (isNaN(parsedTarget) || parsedTarget <= 0) {
-      setErrorMsg('Target harus lebih besar dari 0');
+      setErrorMsg('Target harus lebih besar dari 0. Masukkan nominal target yang sesuai.');
       return;
     }
 
     const parsedAllocated =
       allocatedAmount.trim() === ''
-        ? (isEdit ? 0 : parsedTarget)
+        ? 0
         : parseFloat(allocatedAmount);
 
     if (isNaN(parsedAllocated) || parsedAllocated < 0) {
-      setErrorMsg('Terkumpul tidak boleh negatif');
+      setErrorMsg('Nominal terkumpul tidak boleh bernilai negatif. Masukkan angka 0 atau lebih besar.');
       return;
     }
 
     // Guard: Locked vaults cannot decrease allocated amount
     if (isEdit && activeVault?.is_locked && parsedAllocated < activeVault.allocated_amount) {
-      setErrorMsg('Dana pada pos terkunci tidak boleh dikurangi');
+      setErrorMsg('Dana pada Pos Dana terkunci tidak boleh dikurangi di bawah jumlah saat ini.');
       return;
     }
 
@@ -149,11 +150,18 @@ export const VaultModal: React.FC<VaultModalProps> = ({
       await onSuccess();
       showToast({
         type: 'success',
-        message: isEdit ? 'Perubahan pos dana disimpan.' : 'Pos dana berhasil dibuat.',
+        message: isEdit ? 'Perubahan Pos Dana disimpan.' : 'Pos Dana berhasil dibuat.',
       });
       handleClose();
     } catch (err: any) {
-      setErrorMsg(err?.message || (isEdit ? 'Gagal memperbarui pos.' : 'Gagal menyimpan pos.'));
+      setErrorMsg(
+        normalizeApiError(
+          err,
+          isEdit
+            ? 'Perubahan Pos Dana gagal disimpan karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+            : 'Pos Dana baru gagal disimpan karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        )
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -192,7 +200,7 @@ export const VaultModal: React.FC<VaultModalProps> = ({
                     )}
                   </div>
                   <h3 id={titleId} className="font-extrabold text-base sm:text-lg text-slate-900 dark:text-white">
-                    {isEdit ? 'Edit Pos' : 'Tambah Pos Baru'}
+                    {isEdit ? 'Ubah Pos Dana' : 'Tambah Pos Dana Baru'}
                   </h3>
                 </div>
               </div>
@@ -200,16 +208,16 @@ export const VaultModal: React.FC<VaultModalProps> = ({
 
             <ModalBody>
               {isEdit && activeVault?.is_locked && (
-                <div className="flex items-center gap-2.5 p-3.5 bg-amber-500/15 border border-amber-500/30 rounded-2xl text-amber-700 dark:text-amber-300 text-xs font-semibold">
-                  <Lock className="w-4 h-4 shrink-0 text-amber-500" />
+                <div className="flex items-center gap-2.5 p-3.5 bg-amber-500/15 border border-amber-500/30 rounded-2xl text-amber-800 dark:text-amber-300 text-xs font-semibold">
+                  <Lock className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
                   <span>
-                    Pos ini sedang terkunci. Anda dapat menambah dana, namun tidak dapat menguranginya di bawah jumlah saat ini.
+                    Pos Dana ini sedang terkunci. Anda dapat menambah dana, namun tidak dapat menguranginya di bawah jumlah saat ini.
                   </span>
                 </div>
               )}
 
               {errorMsg && (
-                <div role="alert" className="p-3.5 bg-rose-500/15 border border-rose-500/30 rounded-2xl text-rose-600 dark:text-rose-300 text-xs font-semibold">
+                <div role="alert" className="p-3.5 bg-rose-500/15 border border-rose-500/30 rounded-2xl text-rose-700 dark:text-rose-300 text-xs font-semibold">
                   {errorMsg}
                 </div>
               )}
@@ -217,8 +225,7 @@ export const VaultModal: React.FC<VaultModalProps> = ({
               <div className="space-y-4">
                 <div>
                   <label htmlFor="vault-name" className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Nama Pos
-                    <span className="sr-only">Nama Pos</span>
+                    Nama Pos Dana
                   </label>
                   <input
                     id="vault-name"
@@ -233,7 +240,7 @@ export const VaultModal: React.FC<VaultModalProps> = ({
 
                 {!isEdit && (
                   <div>
-                    <span className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">Tipe Pos</span>
+                    <span className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">Tipe Pos Dana</span>
                     <div className="grid grid-cols-2 gap-2 bg-slate-100 dark:bg-zinc-900/60 p-1.5 rounded-2xl border border-slate-200 dark:border-zinc-800/80 text-xs" role="radiogroup" aria-label="Tipe Pos">
                       {VAULT_TYPE_OPTIONS.map(({ type, label, icon: Icon }) => (
                         <Button
@@ -244,7 +251,7 @@ export const VaultModal: React.FC<VaultModalProps> = ({
                           className={`flex items-center justify-center gap-2 py-2 rounded-xl font-extrabold transition-all min-h-[38px] active:scale-[0.97] cursor-pointer ${
                             vaultType === type
                               ? 'bg-teal-600 text-white shadow-md shadow-teal-950/20'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-teal-500 bg-transparent'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-teal-600 bg-transparent'
                           }`}
                         >
                           <Icon className="w-4 h-4" />
@@ -259,7 +266,6 @@ export const VaultModal: React.FC<VaultModalProps> = ({
                   <div>
                     <label htmlFor="target-amount" className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">
                       Target (Rp)
-                      <span className="sr-only">Target Nominal</span>
                     </label>
                     <input
                       id="target-amount"
@@ -285,9 +291,12 @@ export const VaultModal: React.FC<VaultModalProps> = ({
                       step="any"
                       value={allocatedAmount}
                       onChange={(e) => setAllocatedAmount(e.target.value)}
-                      placeholder={isEdit ? '0' : 'Sama dengan target'}
+                      placeholder="0"
                       className="w-full bg-slate-50 dark:bg-[#0c0c0e] border border-slate-200 dark:border-zinc-800 focus:border-zinc-600 rounded-2xl px-4 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 outline-none transition-all font-mono font-bold"
                     />
+                    <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-400 font-medium">
+                      Kosongkan jika belum ada dana disisihkan (Rp 0).
+                    </p>
                   </div>
                 </div>
 
@@ -307,12 +316,12 @@ export const VaultModal: React.FC<VaultModalProps> = ({
                 {!isEdit && (
                   <div className="flex items-center justify-between p-3.5 bg-slate-50 dark:bg-zinc-900/60 rounded-2xl border border-slate-200 dark:border-zinc-800/80">
                     <div className="flex items-center gap-2.5">
-                      <Lock className={`w-4 h-4 ${isLocked ? 'text-emerald-500' : 'text-slate-400'}`} />
+                      <Lock className={`w-4 h-4 ${isLocked ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-400'}`} />
                       <div>
                         <label htmlFor="is_locked_toggle" className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white cursor-pointer">
                           Kunci Dana Pos
                         </label>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Cegah pengurangan dana secara tidak sengaja</p>
+                        <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">Cegah pengurangan dana secara tidak sengaja</p>
                       </div>
                     </div>
                     <input
@@ -350,7 +359,7 @@ export const VaultModal: React.FC<VaultModalProps> = ({
                     <span>Menyimpan...</span>
                   </>
                 ) : (
-                  <span>{isEdit ? 'Simpan Perubahan' : 'Simpan Pos'}</span>
+                  <span>{isEdit ? 'Simpan Perubahan' : 'Simpan Pos Dana'}</span>
                 )}
               </Button>
             </ModalFooter>

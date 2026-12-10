@@ -16,6 +16,7 @@ import { useToast } from '../context/ToastContext';
 import { formatRupiah } from '../utils/formatters';
 import { useHasBeenOpened, useLatchedValue } from '../utils/motion';
 import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
+import { normalizeApiError } from '../utils/errorMessages';
 
 export interface DepositVaultModalProps {
   isOpen: boolean;
@@ -101,10 +102,15 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
         source_account_id: selectedAccountId || null,
       });
       await onSuccess();
-      showToast({ type: 'success', message: 'Alokasi dana ke pos berhasil disimpan.' });
+      showToast({ type: 'success', message: 'Alokasi dana ke Pos Dana berhasil disimpan.' });
       handleClose();
     } catch (err: any) {
-      setErrorMessage(err?.message || 'Gagal menambahkan alokasi ke pos dana.');
+      setErrorMessage(
+        normalizeApiError(
+          err,
+          'Alokasi dana ke Pos Dana gagal disimpan karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        )
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -135,9 +141,9 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
               </div>
               <div className="min-w-0">
                 <h2 id={titleId} className="text-base font-extrabold text-slate-900 dark:text-white">
-                  Nabung ke {activeVault.name}
+                  Tambah Dana ke {activeVault.name}
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium">
+                <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium">
                   Terkumpul saat ini: {formatRupiah(currentAllocated)} / {formatRupiah(target)}
                 </p>
               </div>
@@ -163,7 +169,7 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
                   Nominal Tambahan
                 </label>
                 <div className="relative">
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400 dark:text-zinc-500">
+                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-600 dark:text-zinc-400">
                     Rp
                   </span>
                   <input
@@ -230,7 +236,7 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
                   }}
                 >
                   {[
-                    <SelectItem key="none" textValue="Tidak memotong rekening" className="text-slate-400 font-medium">
+                    <SelectItem key="none" textValue="Tidak memotong rekening" className="text-slate-600 dark:text-slate-400 font-medium">
                       Tidak memotong rekening
                     </SelectItem>,
                     ...accounts
@@ -256,8 +262,8 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
                     {formatRupiah(projectedAllocated)} ({projectedPct}%)
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed font-medium">
-                  Saldo rekening yang dipilih langsung berkurang, lalu dana dikunci agar kas harianmu tetap terlindungi.
+                <p className="text-[11px] text-slate-600 dark:text-zinc-400 leading-relaxed font-medium">
+                  Saldo rekening yang dipilih langsung berkurang, lalu dana dikunci agar Batas Aman Harian Anda tetap terlindungi.
                 </p>
               </div>
             </ModalBody>
@@ -269,7 +275,7 @@ export const DepositVaultModal: React.FC<DepositVaultModalProps> = ({
                 size="sm"
                 onPress={handleClose}
                 isDisabled={isSubmitting}
-                className="text-xs font-bold text-slate-500 dark:text-zinc-400 min-h-[38px] rounded-xl"
+                className="text-xs font-bold text-slate-600 dark:text-zinc-400 min-h-[38px] rounded-xl"
               >
                 Batal
               </Button>

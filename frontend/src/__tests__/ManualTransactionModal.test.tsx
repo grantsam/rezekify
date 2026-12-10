@@ -48,7 +48,7 @@ describe('ManualTransactionModal Component', () => {
 
     expect(screen.getByText(/Tambah Transaksi Manual/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Nominal/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Deskripsi/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Keterangan Transaksi/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Pilih Rekening/i)).toBeInTheDocument();
   });
 
@@ -62,7 +62,7 @@ describe('ManualTransactionModal Component', () => {
     );
 
     fireEvent.change(screen.getByLabelText(/Nominal/i), { target: { value: '50000' } });
-    fireEvent.change(screen.getByLabelText(/Deskripsi/i), { target: { value: 'Kopi Kenangan' } });
+    fireEvent.change(screen.getByLabelText(/Keterangan Transaksi/i), { target: { value: 'Kopi Kenangan' } });
     fireEvent.change(screen.getByLabelText(/Pilih Rekening/i), { target: { value: 'acc-1' } });
 
     fireEvent.click(screen.getByRole('button', { name: /Simpan Transaksi/i }));
@@ -127,7 +127,7 @@ describe('ManualTransactionModal Component', () => {
       />
     );
 
-    expect(screen.getByText('Edit Transaksi')).toBeInTheDocument();
+    expect(screen.getByText('Ubah Transaksi')).toBeInTheDocument();
     expect(screen.getByDisplayValue('30000')).toBeInTheDocument();
     expect(screen.getByDisplayValue('Makan Bakso')).toBeInTheDocument();
 
@@ -185,7 +185,7 @@ describe('ManualTransactionModal Component', () => {
     );
 
     fireEvent.change(screen.getByLabelText(/Nominal/i), { target: { value: '25000' } });
-    fireEvent.change(screen.getByLabelText(/Deskripsi/i), { target: { value: 'Beli Jus' } });
+    fireEvent.change(screen.getByLabelText(/Keterangan Transaksi/i), { target: { value: 'Beli Jus' } });
 
     // Open Account dropdown and select GoPay (acc-2)
     const accountSelect = screen.getByRole('combobox', { name: /Pilih Rekening/i });
@@ -248,7 +248,7 @@ describe('ManualTransactionModal Component', () => {
     );
 
     fireEvent.change(screen.getByLabelText(/Nominal/i), { target: { value: '350000' } });
-    fireEvent.change(screen.getByLabelText(/Deskripsi/i), { target: { value: 'Tagihan Indihome' } });
+    fireEvent.change(screen.getByLabelText(/Keterangan Transaksi/i), { target: { value: 'Tagihan Indihome' } });
     fireEvent.change(screen.getByLabelText(/Pilih Rekening/i), { target: { value: 'acc-1' } });
     fireEvent.change(screen.getByLabelText(/Hubungkan ke Pos Tagihan/i), { target: { value: 'vault-1' } });
 
@@ -285,7 +285,7 @@ describe('ManualTransactionModal Component', () => {
     );
 
     fireEvent.change(screen.getByLabelText(/Nominal/i), { target: { value: '50000' } });
-    fireEvent.change(screen.getByLabelText(/Deskripsi/i), { target: { value: 'bayar tagihan' } });
+    fireEvent.change(screen.getByLabelText(/Keterangan Transaksi/i), { target: { value: 'bayar tagihan' } });
     fireEvent.click(screen.getByRole('button', { name: /Simpan Transaksi/i }));
 
     await waitFor(() => {
@@ -309,7 +309,7 @@ describe('ManualTransactionModal Component', () => {
 
     fireEvent.change(screen.getByLabelText(/Nominal/i), { target: { value: '350000' } });
     // First trigger auto-match on Wifi
-    fireEvent.change(screen.getByLabelText(/Deskripsi/i), { target: { value: 'Wifi' } });
+    fireEvent.change(screen.getByLabelText(/Keterangan Transaksi/i), { target: { value: 'Wifi' } });
 
     // User manually deselects the vault
     const vaultCombobox = screen.getByRole('combobox', { name: /Hubungkan ke Pos Tagihan/i });
@@ -318,7 +318,7 @@ describe('ManualTransactionModal Component', () => {
     fireEvent.click(noneOption);
 
     // User changes description further
-    fireEvent.change(screen.getByLabelText(/Deskripsi/i), { target: { value: 'Wifi Indihome Rumah' } });
+    fireEvent.change(screen.getByLabelText(/Keterangan Transaksi/i), { target: { value: 'Wifi Indihome Rumah' } });
     fireEvent.click(screen.getByRole('button', { name: /Simpan Transaksi/i }));
 
     await waitFor(() => {

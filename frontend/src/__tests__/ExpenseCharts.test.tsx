@@ -136,10 +136,10 @@ describe('ExpenseCharts Component', () => {
     renderExpenseCharts();
 
     await waitFor(() => {
-      expect(screen.getByText(/Batas Aman: Rp 70\.000/i)).toBeInTheDocument();
-      expect(screen.getByRole('region', { name: /Grafik pengeluaran 7 hari terakhir vs ambang batas aman runway/i })).toBeInTheDocument();
-      expect(screen.getByText(/Melebihi Jatah \(\+Rp 15\.000\)/i)).toBeInTheDocument();
-      expect(screen.getAllByText('Sesuai Jatah').length).toBeGreaterThan(0);
+      expect(screen.getByText(/Batas Aman Harian: Rp 70\.000/i)).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: /Grafik pengeluaran 7 hari terakhir vs Batas Aman Harian/i })).toBeInTheDocument();
+      expect(screen.getByText(/Melebihi Batas \(\+Rp 15\.000\)/i)).toBeInTheDocument();
+      expect(screen.getAllByText('Sesuai Batas').length).toBeGreaterThan(0);
     });
   });
 
@@ -244,7 +244,7 @@ describe('ExpenseCharts Component', () => {
     await waitFor(() => {
       const badge = screen.getByTestId('safe-runway-header-badge');
       expect(badge).toBeInTheDocument();
-      expect(badge).toHaveTextContent(/Batas Aman: Rp 70\.000\/hari/i);
+      expect(badge).toHaveTextContent(/Batas Aman Harian: Rp 70\.000\/hari/i);
       expect(badge).toHaveClass('tabular-nums', 'font-mono');
 
       const divider = screen.getByTestId('safe-runway-baseline-divider');
@@ -279,13 +279,13 @@ describe('ExpenseCharts Component', () => {
     renderExpenseCharts();
 
     await waitFor(() => {
-      const chartArea = screen.getByRole('region', { name: /Grafik pengeluaran 7 hari terakhir vs ambang batas aman runway/i });
+      const chartArea = screen.getByRole('region', { name: /Grafik pengeluaran 7 hari terakhir vs Batas Aman Harian/i });
       expect(chartArea).toBeInTheDocument();
       expect(chartArea.querySelector('[data-testid="safe-runway-header-badge"]')).toBeNull();
 
       const baseline = chartArea.querySelector('[data-testid="safe-runway-baseline-divider"]');
       expect(baseline).toHaveClass('pointer-events-none');
-      expect(baseline).not.toHaveTextContent(/Batas Aman/i);
+      expect(baseline).not.toHaveTextContent(/Batas Aman Harian/i);
     });
   });
 

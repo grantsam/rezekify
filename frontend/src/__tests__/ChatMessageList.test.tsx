@@ -15,12 +15,13 @@ describe('ChatMessageList Component', () => {
       />
     );
 
-    expect(screen.getByText('Asisten Finansial AI')).toBeInTheDocument();
+    expect(screen.getByText('Asisten AI')).toBeInTheDocument();
     expect(screen.getByText('Contoh Pertanyaan Cepat')).toBeInTheDocument();
+    expect(screen.getByText(/bukan penasihat keuangan profesional/i)).toBeInTheDocument();
 
-    const promptBtn = screen.getByText('Berapa saldo bebas saya hari ini?');
+    const promptBtn = screen.getByText('Berapa Saldo Bebas Pakai saya hari ini?');
     fireEvent.click(promptBtn);
-    expect(onSelectPrompt).toHaveBeenCalledWith('Berapa saldo bebas saya hari ini?');
+    expect(onSelectPrompt).toHaveBeenCalledWith('Berapa Saldo Bebas Pakai saya hari ini?');
   });
 
   it('renders loading skeleton when isHistoryLoading is true', () => {
@@ -33,7 +34,7 @@ describe('ChatMessageList Component', () => {
     );
 
     expect(screen.getByLabelText(/Memuat riwayat percakapan/i)).toBeInTheDocument();
-    expect(screen.queryByText('Asisten Finansial AI')).not.toBeInTheDocument();
+    expect(screen.queryByText('Asisten AI')).not.toBeInTheDocument();
   });
 
   it('renders user and assistant messages with timestamps', () => {
@@ -146,6 +147,7 @@ describe('ChatMessageList Component', () => {
 
     const copyBtn = screen.getByRole('button', { name: /salin teks tanggapan/i });
     expect(copyBtn).toBeInTheDocument();
+    expect(copyBtn).toHaveClass('min-h-[38px]', 'min-w-[38px]');
 
     fireEvent.click(copyBtn);
     expect(writeTextMock).toHaveBeenCalledWith('Teks tanggapan yang bisa disalin.');
@@ -235,6 +237,7 @@ describe('ChatMessageList Component', () => {
     fireEvent.click(accordionBtn);
     expect(accordionBtn).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText(/"Menganalisis jatah runway aman pengguna"/i)).toBeInTheDocument();
+    expect(screen.getByText(/Memeriksa Saldo Bebas Pakai dan Batas Aman Harian Anda/i)).toBeInTheDocument();
     expect(screen.getByText('get_runway_telemetry')).toBeInTheDocument();
     expect(screen.getByText(/Langkah 1/i)).toBeInTheDocument();
 

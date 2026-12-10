@@ -4,6 +4,7 @@ import {
   ModalContent,
   ModalHeader,
   ModalBody,
+  ModalFooter,
   Button,
 } from '@heroui/react';
 import {
@@ -34,6 +35,7 @@ import { apiClient } from '../services/apiClient';
 import { formatRupiah } from '../utils/formatters';
 import { useHasBeenOpened } from '../utils/motion';
 import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
+import { normalizeApiError } from '../utils/errorMessages';
 
 export interface CategoryManagerModalProps {
   isOpen: boolean;
@@ -43,16 +45,16 @@ export interface CategoryManagerModalProps {
 }
 
 export const COLOR_SWATCHES = [
-  { label: 'Cyan', value: '#06b6d4' },
-  { label: 'Blue', value: '#3b82f6' },
-  { label: 'Indigo', value: '#6366f1' },
-  { label: 'Violet', value: '#8b5cf6' },
-  { label: 'Pink', value: '#ec4899' },
-  { label: 'Coral', value: '#f97316' },
-  { label: 'Teal', value: '#14b8a6' },
-  { label: 'Amber', value: '#f59e0b' },
-  { label: 'Zinc', value: '#71717a' },
-  { label: 'Fuchsia', value: '#d946ef' },
+  { label: 'Biru Sian', value: '#06b6d4' },
+  { label: 'Biru', value: '#3b82f6' },
+  { label: 'Nila', value: '#6366f1' },
+  { label: 'Ungu', value: '#8b5cf6' },
+  { label: 'Merah Muda', value: '#ec4899' },
+  { label: 'Jingga', value: '#f97316' },
+  { label: 'Hijau Emerald', value: '#14b8a6' },
+  { label: 'Kuning Amber', value: '#f59e0b' },
+  { label: 'Abu-abu', value: '#71717a' },
+  { label: 'Magenta', value: '#d946ef' },
 ];
 
 export const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -249,7 +251,12 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
         await onSuccess();
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal menyimpan kategori.');
+      setErrorMsg(
+        normalizeApiError(
+          err,
+          'Kategori gagal disimpan karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        )
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -266,7 +273,12 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       setSuccessMsg('Kategori berhasil dihapus.');
       await onSuccess();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal menghapus kategori.');
+      setErrorMsg(
+        normalizeApiError(
+          err,
+          'Kategori gagal dihapus karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        )
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -300,8 +312,8 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                   <h3 id="category-manager-modal-title" className="font-extrabold text-base sm:text-lg text-slate-900 dark:text-white">
                     Kelola Kategori
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium mt-0.5">
-                    Sesuaikan pos anggaran, ikon representatif, dan aksen warna
+                  <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium mt-0.5">
+                    Sesuaikan kategori anggaran, ikon, dan warna penanda Anda
                   </p>
                 </div>
                 <div className="p-2.5 rounded-2xl bg-emerald-500/10 text-emerald-500 border border-emerald-500/30 shadow-xs">
@@ -369,8 +381,8 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                     {editingCategory ? 'Ubah Kategori' : 'Tambah Kategori Baru'}
                   </h4>
                   {editingCategory && (
-                    <span className="text-[11px] font-extrabold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-2.5 py-0.5 rounded-full border border-amber-500/30">
-                      Mode Edit
+                    <span className="text-[11px] font-extrabold text-amber-800 dark:text-amber-300 bg-amber-500/15 px-2.5 py-0.5 rounded-full border border-amber-500/30">
+                      Mode Ubah
                     </span>
                   )}
                 </div>
@@ -390,7 +402,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                     disabled={isSubmitting}
                     className="w-full bg-white dark:bg-[#0c0c0e] border border-slate-200 dark:border-zinc-800 focus:border-zinc-600 rounded-2xl px-4 py-2 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 outline-none transition-all font-medium disabled:opacity-50 min-h-[38px]"
                   />
-                  <div className="text-right text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-1">
+                  <div className="text-right text-[10px] text-slate-600 dark:text-slate-400 font-medium mt-1">
                     {name.length}/50 karakter
                   </div>
                 </div>
@@ -404,7 +416,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                     Batas Anggaran Bulanan (opsional)
                   </label>
                   <div className="relative">
-                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-xs sm:text-sm font-bold text-slate-400 dark:text-zinc-500 pointer-events-none select-none">
+                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-xs sm:text-sm font-bold text-slate-600 dark:text-zinc-400 pointer-events-none select-none">
                       Rp
                     </span>
                     <input
@@ -436,7 +448,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                       type="button"
                       disabled={isSubmitting}
                       onClick={handleResetBudget}
-                      className="px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 dark:bg-zinc-800/60 text-slate-500 dark:text-zinc-400 hover:text-rose-500 hover:border-rose-500/40 border border-slate-200 dark:border-zinc-700/80 transition-all min-h-[38px] min-w-[38px] flex items-center gap-1.5 justify-center cursor-pointer select-none disabled:opacity-50"
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 dark:bg-zinc-800/60 text-slate-600 dark:text-zinc-400 hover:text-rose-600 hover:border-rose-500/40 border border-slate-200 dark:border-zinc-700/80 transition-all min-h-[38px] min-w-[38px] flex items-center gap-1.5 justify-center cursor-pointer select-none disabled:opacity-50"
                     >
                       <RotateCcw className="w-3 h-3" />
                       <span>Reset</span>
@@ -517,9 +529,9 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                       variant="light"
                       isDisabled={isSubmitting}
                       onPress={handleCancelEdit}
-                      className="min-h-[38px] text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      className="min-h-[38px] text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                     >
-                      Batal Edit
+                      Batal Ubah
                     </Button>
                   )}
                   <Button
@@ -544,7 +556,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
               {/* Categories List Section */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  <h4 className="text-xs font-extrabold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                     Daftar Kategori {activeTab === 'EXPENSE' ? 'Pengeluaran' : 'Pemasukan'} ({filteredCategories.length})
                   </h4>
                 </div>
@@ -554,7 +566,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                     <p className="text-sm font-extrabold text-slate-700 dark:text-slate-300">
                       Belum ada kategori {activeTab === 'EXPENSE' ? 'pengeluaran' : 'pemasukan'}.
                     </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-1">
+                    <p className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-1">
                       Buat kategori baru menggunakan formulir di atas.
                     </p>
                   </div>
@@ -595,12 +607,12 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                                     className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold w-fit tracking-tight ${
                                       hasBudget
                                         ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20'
-                                        : 'bg-slate-200/60 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700/60'
+                                        : 'bg-slate-200/60 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700/60'
                                     }`}
                                   >
                                     <Target className="w-3 h-3 shrink-0" />
                                     <span>
-                                      {hasBudget ? `${formatRupiah(budgetNum)}/bln` : 'Tanpa limit'}
+                                      {hasBudget ? `${formatRupiah(budgetNum)}/bln` : 'Tanpa batas'}
                                     </span>
                                   </span>
                                 );
@@ -611,8 +623,8 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                           {/* Action Buttons / Confirm State */}
                           {isConfirmingDelete ? (
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-xs text-rose-500 dark:text-rose-400 font-bold hidden sm:inline">
-                                Hapus kategori &quot;{cat.name}&quot;?
+                              <span className="text-xs text-rose-700 dark:text-rose-400 font-bold">
+                                Hapus kategori &quot;{cat.name}&quot;? Transaksi terkait akan dilepas dari kategori ini.
                               </span>
                               <Button
                                 size="sm"
@@ -620,7 +632,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                                 variant="flat"
                                 isDisabled={isSubmitting}
                                 onPress={() => handleDelete(cat.id)}
-                                className="min-h-[38px] px-3.5 text-xs font-extrabold text-rose-600 dark:text-rose-300 bg-rose-500/15 hover:bg-rose-500/25 rounded-xl"
+                                className="min-h-[38px] px-3.5 text-xs font-extrabold text-rose-700 dark:text-rose-300 bg-rose-500/15 hover:bg-rose-500/25 rounded-xl"
                               >
                                 {isSubmitting ? (
                                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -644,9 +656,9 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                                 isIconOnly
                                 size="sm"
                                 variant="light"
-                                aria-label={`Edit ${cat.name}`}
+                                aria-label={`Ubah ${cat.name}`}
                                 onPress={() => handleStartEdit(cat)}
-                                className="min-h-[36px] min-w-[36px] p-2 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10 transition-colors bg-transparent"
+                                className="min-h-[38px] min-w-[38px] p-2 flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-400 hover:text-emerald-600 hover:bg-emerald-500/10 transition-colors bg-transparent"
                               >
                                 <Pencil className="w-4 h-4" />
                               </Button>
@@ -660,7 +672,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                                   setErrorMsg(null);
                                   setSuccessMsg(null);
                                 }}
-                                className="min-h-[36px] min-w-[36px] p-2 flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors bg-transparent"
+                                className="min-h-[38px] min-w-[38px] p-2 flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 transition-colors bg-transparent"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </Button>
@@ -673,6 +685,16 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                 )}
               </div>
             </ModalBody>
+
+            <ModalFooter className="flex items-center justify-end border-t border-slate-200/80 dark:border-zinc-800/80">
+              <Button
+                variant="light"
+                onPress={onClose}
+                className="min-h-[38px] px-4 text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
+              >
+                Tutup
+              </Button>
+            </ModalFooter>
           </div>
         )}
       </ModalContent>

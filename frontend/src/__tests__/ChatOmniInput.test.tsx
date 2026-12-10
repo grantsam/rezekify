@@ -247,4 +247,102 @@ describe('ChatOmniInput Component', () => {
       );
     });
   });
+
+  it('surfaces media constraint hint and preserves draft text and file when onSubmit rejects', async () => {
+    const handleSubmit = vi.fn().mockRejectedValue(new Error('Network down'));
+    render(<ChatOmniInput onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} />);
+
+    expect(
+      screen.getByText('Maks. 4,5 MB · JPEG/PNG/WebP · Suara maks. 60 dtk')
+    ).toBeInTheDocument();
+
+    const file = new File(['img-bytes'], 'struk-gagal.jpg', { type: 'image/jpeg' });
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: 'makan malam 45rb' } });
+
+    const sendBtn = screen.getByRole('button', { name: /kirim pesan/i });
+    expect(sendBtn).toHaveClass('min-w-[38px]', 'min-h-[38px]');
+    expect(screen.getByRole('button', { name: /unggah struk atau gambar/i })).toHaveClass(
+      'min-w-[38px]',
+      'min-h-[38px]'
+    );
+    expect(screen.getByRole('button', { name: /rekam pesan suara/i })).toHaveClass(
+      'min-w-[38px]',
+      'min-h-[38px]'
+    );
+
+    fireEvent.click(sendBtn);
+
+    await waitFor(() => {
+      expect(handleSubmit).toHaveBeenCalledWith('makan malam 45rb', expect.any(File));
+    });
+    expect(textarea.value).toBe('makan malam 45rb');
+    expect(screen.getByText('struk-gagal.jpg')).toBeInTheDocument();
+  });
+
+  it('clears pendingAudio when user selects a receipt image so stale audio does not reappear', async () => {
+    const handleSubmit = vi.fn().mockResolvedValue(true);
+    const handleVoiceSubmit = vi.fn().mockRejectedValueOnce(new Error('Voice upload failed'));
+
+    const mockTrack = { stop: vi.fn() };
+    const mockStream = { getTracks: () => [mockTrack] };
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia: vi.fn().mockResolvedValue(mockStream) },
+      writable: true,
+      configurable: true,
+    });
+
+    class MockMediaRecorder {
+      state = 'inactive';
+      ondataavailable: ((e: any) => void) | null = null;
+      onstop: (() => void) | null = null;
+      mimeType = 'audio/webm';
+      start() {
+        this.state = 'recording';
+      }
+      stop() {
+        this.state = 'inactive';
+        if (this.ondataavailable) {
+          this.ondataavailable({ data: new Blob(['audio-data'], { type: 'audio/webm' }) });
+        }
+        if (this.onstop) this.onstop();
+      }
+      static isTypeSupported = vi.fn().mockReturnValue(true);
+    }
+    (window as any).MediaRecorder = MockMediaRecorder;
+
+    render(<ChatOmniInput onSubmit={handleSubmit} onVoiceSubmit={handleVoiceSubmit} />);
+
+    // Record audio and fail upload so pendingAudio appears
+    fireEvent.click(screen.getByRole('button', { name: /rekam pesan suara/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /selesai dan kirim pesan suara/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /selesai dan kirim pesan suara/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Rekaman suara siap dikirim ulang')).toBeInTheDocument();
+    });
+
+    // Selecting an image clears pendingAudio
+    const file = new File(['img-bytes'], 'struk-baru.jpg', { type: 'image/jpeg' });
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(screen.getByText('struk-baru.jpg')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Rekaman suara siap dikirim ulang')).not.toBeInTheDocument();
+
+    // After sending the image, stale audio does not reappear
+    fireEvent.click(screen.getByRole('button', { name: /kirim pesan/i }));
+    await waitFor(() => {
+      expect(handleSubmit).toHaveBeenCalledWith('', expect.any(File));
+    });
+    expect(screen.queryByText('Rekaman suara siap dikirim ulang')).not.toBeInTheDocument();
+  });
 });

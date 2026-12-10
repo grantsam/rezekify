@@ -81,7 +81,7 @@ describe('UpcomingBillsCard Component', () => {
     expect(screen.getByTestId('upcoming-bills-empty')).toBeInTheDocument();
     expect(screen.getByText('Semua Komitmen Aman')).toBeInTheDocument();
     expect(
-      screen.getByText('Tidak ada tagihan atau komitmen jatuh tempo dalam 7 hari kedepan.')
+      screen.getByText('Tidak ada tagihan atau komitmen jatuh tempo dalam 7 hari ke depan.')
     ).toBeInTheDocument();
     expect(screen.getByText('H-7 Bersih')).toBeInTheDocument();
   });
@@ -134,7 +134,7 @@ describe('UpcomingBillsCard Component', () => {
       />
     );
 
-    const alokasiBtn = screen.getByRole('button', { name: /Nabung ke Listrik & Air/i });
+    const alokasiBtn = screen.getByRole('button', { name: /Tambah dana ke Listrik & Air/i });
     const bayarBtn = screen.getByRole('button', { name: /Bayar tagihan Listrik & Air/i });
     expect(alokasiBtn).toBeInTheDocument();
     expect(bayarBtn).toBeInTheDocument();

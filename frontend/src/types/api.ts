@@ -357,6 +357,7 @@ export interface UserProfileResponse {
 }
 
 export interface UserProfileUpdateRequest {
+  full_name?: string;
   monthly_cycle_day?: number;
   safe_runway_threshold?: number;
 }

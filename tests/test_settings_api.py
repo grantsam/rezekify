@@ -70,7 +70,49 @@ def test_validate_ai_credentials_auth_failure(monkeypatch):
         model="gpt-4o-mini",
     )
     assert ok is False
-    assert "401" in msg
+    assert "Kunci API ditolak" in msg
+    assert "401" not in msg
+    assert "Unauthorized" not in msg
+
+
+def test_validate_ai_credentials_rate_limit_and_generic_error_sanitized(monkeypatch):
+    from rezekify.agent.providers.base import RateLimitError
+    from rezekify.schemas import settings as settings_mod
+
+    def _raise_rate_limit(self):
+        raise RateLimitError("429 Rate Limit")
+
+    monkeypatch.setattr(
+        "rezekify.agent.providers.openai_compatible.OpenAICompatibleAdapter.ping",
+        _raise_rate_limit,
+    )
+    ok, msg = settings_mod.validate_ai_credentials(
+        protocol=AIProtocol.OPENAI,
+        base_url="https://api.openai.com/v1",
+        api_key="sk-key",
+        model="gpt-4o-mini",
+    )
+    assert ok is False
+    assert "membatasi permintaan" in msg
+    assert "429" not in msg
+    assert "Rate Limit" not in msg
+
+    def _raise_generic(self):
+        raise RuntimeError("socket timeout at 192.168.1.99 internal")
+
+    monkeypatch.setattr(
+        "rezekify.agent.providers.openai_compatible.OpenAICompatibleAdapter.ping",
+        _raise_generic,
+    )
+    ok, msg = settings_mod.validate_ai_credentials(
+        protocol=AIProtocol.OPENAI,
+        base_url="https://api.openai.com/v1",
+        api_key="sk-key",
+        model="gpt-4o-mini",
+    )
+    assert ok is False
+    assert msg == "Tidak dapat terhubung ke layanan AI. Periksa URL layanan atau koneksi server lalu coba uji lagi."
+    assert "socket timeout" not in msg
 
 
 def test_validate_ai_credentials_rejects_http_scheme():
@@ -421,6 +463,43 @@ def test_put_user_profile_validation_rejections(api_test_client):
         json={"safe_runway_threshold": -1000.00},
     )
     assert res_bad_threshold.status_code in (400, 422)
+
+    # full_name too short after trim (invalid, < 2 chars)
+    for bad_name in ("", "   ", "A", " A "):
+        res_short_name = client.put(
+            "/api/v1/settings/profile",
+            json={"full_name": bad_name},
+        )
+        assert res_short_name.status_code == 422
+        assert res_short_name.json()["detail"] == "Nama lengkap harus antara 2 dan 100 karakter."
+
+    # full_name too long (> 100 chars)
+    res_long_name = client.put(
+        "/api/v1/settings/profile",
+        json={"full_name": "A" * 101},
+    )
+    assert res_long_name.status_code == 422
+    assert res_long_name.json()["detail"] == "Nama lengkap harus antara 2 dan 100 karakter."
+
+
+def test_put_user_profile_updates_and_trims_full_name(api_test_client):
+    client, user, SessionMaker = api_test_client
+    res = client.put(
+        "/api/v1/settings/profile",
+        json={"full_name": "  Budi Santoso  "},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["full_name"] == "Budi Santoso"
+    assert data["monthly_cycle_day"] == 1
+
+    db = SessionMaker()
+    refreshed_user = db.query(User).filter_by(id=user.id).first()
+    assert refreshed_user.full_name == "Budi Santoso"
+    db.close()
+
+    get_res = client.get("/api/v1/settings")
+    assert get_res.json()["profile"]["full_name"] == "Budi Santoso"
 
 
 def test_put_multi_profile_byok_saves_sanitizes_and_preserves_existing_keys(api_test_client):

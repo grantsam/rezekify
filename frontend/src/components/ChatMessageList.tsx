@@ -19,11 +19,28 @@ export interface ChatMessageListProps {
 }
 
 const DEFAULT_PROMPTS = [
-  'Berapa saldo bebas saya hari ini?',
+  'Berapa Saldo Bebas Pakai saya hari ini?',
   'Makan siang Padang 35rb pakai BCA',
   'Beli bensin Pertamax 50rb tunai',
   'Gaji bulan ini 10jt masuk Mandiri',
 ];
+
+const TRACE_STEP_LABELS: Record<string, string> = {
+  get_runway_telemetry: 'Memeriksa Saldo Bebas Pakai dan Batas Aman Harian Anda',
+  get_dashboard_summary: 'Memeriksa ringkasan kondisi keuangan Anda',
+  get_accounts: 'Memeriksa daftar rekening Anda',
+  get_vaults: 'Memeriksa daftar Pos Dana Anda',
+  record_transaction: 'Mencatat transaksi baru ke rekening Anda',
+  create_transaction: 'Mencatat transaksi baru ke rekening Anda',
+  get_transactions: 'Membaca Riwayat Transaksi Anda',
+  get_categories: 'Memeriksa daftar kategori anggaran Anda',
+  simulate_purchase: 'Menghitung dampak rencana belanja terhadap Batas Aman Harian',
+};
+
+function formatTraceStepLabel(toolName?: string): string {
+  if (!toolName) return 'Menyusun jawaban untuk Anda';
+  return TRACE_STEP_LABELS[toolName] || `Memproses langkah pemeriksaan (${toolName})`;
+}
 
 const formatTime = (isoString?: string): string => {
   if (!isoString) return '';
@@ -110,14 +127,14 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
         <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-500 mb-3 shadow-lg shadow-emerald-900/10">
           <Sparkles className="w-7 h-7 text-emerald-500" />
         </div>
-        <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">Asisten Finansial AI</h3>
-        <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 font-medium max-w-sm mt-1 mb-6 leading-relaxed">
-          Catat transaksi cepat, foto struk, kirim voice note, atau konsultasikan kondisi arus kas harian Anda.
+        <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">Asisten AI</h3>
+        <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 font-medium max-w-md mt-1 mb-6 leading-relaxed">
+          Catat transaksi cepat, unggah foto struk, kirim pesan suara, atau konsultasikan Batas Aman Harian dan Pos Dana Anda.
         </p>
 
         {onSelectPrompt && (
           <div className="w-full max-w-md space-y-2 text-left">
-            <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-zinc-500 block px-1">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-400 block px-1">
               Contoh Pertanyaan Cepat
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -131,12 +148,16 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                   <span className="text-xs font-bold text-slate-700 dark:text-slate-200 group-hover:text-emerald-700 dark:group-hover:text-emerald-400 line-clamp-2">
                     {prompt}
                   </span>
-                  <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-400 shrink-0 ml-2 transition-colors" />
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-600 dark:text-zinc-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-400 shrink-0 ml-2 transition-colors" />
                 </button>
               ))}
             </div>
           </div>
         )}
+
+        <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium max-w-md mt-6 leading-relaxed">
+          Asisten AI membantu merapikan catatan keuangan Anda dan bukan penasihat keuangan profesional. Periksa kembali nominal transaksi sebelum mengambil keputusan penting.
+        </p>
       </div>
     );
   }
@@ -182,7 +203,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                 {msg.content}
               </div>
               {formattedTime && (
-                <span className="text-[10px] text-slate-400 dark:text-zinc-400 font-semibold mt-1.5 px-1">{formattedTime}</span>
+                <span className="text-[10px] text-slate-600 dark:text-zinc-400 font-semibold mt-1.5 px-1">{formattedTime}</span>
               )}
             </div>
           );
@@ -198,7 +219,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
           <div key={msg.id} className="flex items-start gap-2.5 sm:gap-3 max-w-[92%] sm:max-w-[85%]">
             <div
               className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-500 shrink-0 mt-0.5 shadow-xs"
-              aria-label="AI Assistant"
+              aria-label="Asisten AI"
             >
               <Sparkles className="w-4 h-4 text-emerald-500" />
             </div>
@@ -211,18 +232,18 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                     type="button"
                     onClick={() => toggleTrace(msg.id)}
                     aria-expanded={isTraceOpen}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-zinc-100 hover:bg-zinc-200/80 dark:bg-zinc-900/80 dark:hover:bg-zinc-800/80 border border-slate-200 dark:border-zinc-800/80 text-zinc-700 dark:text-zinc-300 text-xs font-semibold transition-all active:scale-[0.99] w-fit shadow-xs"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-xl bg-zinc-100 hover:bg-zinc-200/80 dark:bg-zinc-900/80 dark:hover:bg-zinc-800/80 border border-slate-200 dark:border-zinc-800/80 text-zinc-700 dark:text-zinc-300 text-xs font-semibold transition-all active:scale-[0.99] w-fit shadow-xs"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-emerald-400 inline mr-1" />
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 inline mr-1" />
                     <span>
                       {traces.length > 0
                         ? `Proses Berpikir & Aktivitas (${traces.length} langkah)`
                         : 'Proses Berpikir & Aktivitas'}
                     </span>
                     {isTraceOpen ? (
-                      <ChevronUp className="w-3.5 h-3.5 ml-0.5 text-zinc-500 dark:text-zinc-400" />
+                      <ChevronUp className="w-3.5 h-3.5 ml-0.5 text-slate-600 dark:text-zinc-400" />
                     ) : (
-                      <ChevronDown className="w-3.5 h-3.5 ml-0.5 text-zinc-500 dark:text-zinc-400" />
+                      <ChevronDown className="w-3.5 h-3.5 ml-0.5 text-slate-600 dark:text-zinc-400" />
                     )}
                   </button>
 
@@ -230,8 +251,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                     <div className="space-y-2 p-2.5 sm:p-3 rounded-xl bg-slate-50/80 dark:bg-zinc-900/80 border border-slate-200/80 dark:border-zinc-800/80 text-xs animate-fade-in select-text">
                       {thought && (
                         <div className="p-2.5 rounded-lg bg-zinc-100 dark:bg-zinc-900/80 border border-slate-200 dark:border-zinc-800/80 text-zinc-700 dark:text-zinc-300 text-xs leading-relaxed select-text">
-                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 block mb-0.5">
-                            Penalaran Asisten
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-400 block mb-0.5">
+                            Ringkasan Pertimbangan Asisten AI
                           </span>
                           <p className="italic font-sans">"{thought}"</p>
                         </div>
@@ -258,48 +279,55 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                               <span className="px-1.5 py-0.5 rounded text-[10px] font-bold font-mono bg-zinc-200/80 dark:bg-zinc-800/80 text-zinc-700 dark:text-zinc-300">
                                 Langkah {stepNum}
                               </span>
-                              {toolName ? (
-                                <span className="text-xs font-bold text-slate-800 dark:text-zinc-200">
-                                  Memanggil{' '}
-                                  <code className="font-mono text-zinc-800 dark:text-zinc-200 px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-900 text-[11px]">
-                                    {toolName}
-                                  </code>
-                                </span>
-                              ) : (
-                                <span className="text-xs font-medium text-slate-600 dark:text-zinc-400">
-                                  Sintesis Jawaban
-                                </span>
-                              )}
+                              <span className="text-xs font-bold text-slate-800 dark:text-zinc-200">
+                                {formatTraceStepLabel(toolName)}
+                              </span>
                             </div>
 
                             {traceThought && traceThought !== thought && (
-                              <p className="text-[11px] italic text-zinc-600 dark:text-zinc-400 font-sans pl-1">
+                              <p className="text-[11px] italic text-slate-600 dark:text-zinc-400 font-sans pl-1">
                                 "{traceThought}"
                               </p>
                             )}
 
-                            {hasArgs && (
-                              <div className="text-[11px] font-mono bg-slate-100/90 dark:bg-zinc-900/90 rounded p-2 text-slate-700 dark:text-zinc-300 overflow-x-auto border border-slate-200/50 dark:border-zinc-800/80">
-                                <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 block mb-0.5">
-                                  Parameter
-                                </span>
-                                <pre className="whitespace-pre-wrap break-words select-text cursor-text">
-                                  {JSON.stringify(trace.tool_args, null, 2)}
-                                </pre>
-                              </div>
-                            )}
-
-                            {hasObservation && (
-                              <div className="text-[11px] font-mono bg-slate-100/90 dark:bg-zinc-900/90 rounded p-2 text-slate-700 dark:text-zinc-300 overflow-x-auto border border-slate-200/50 dark:border-zinc-800/80">
-                                <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 block mb-0.5">
-                                  Observasi
-                                </span>
-                                <pre className="whitespace-pre-wrap break-words select-text cursor-text">
-                                  {typeof trace.observation === 'object'
-                                    ? JSON.stringify(trace.observation, null, 2)
-                                    : String(trace.observation)}
-                                </pre>
-                              </div>
+                            {(toolName || hasArgs || hasObservation) && (
+                              <details className="pt-1">
+                                <summary className="cursor-pointer text-[11px] font-semibold text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 select-none">
+                                  Detail teknis langkah
+                                </summary>
+                                <div className="mt-1.5 space-y-1.5">
+                                  {toolName && (
+                                    <div className="text-[11px] text-slate-700 dark:text-zinc-300">
+                                      Alat sistem:{' '}
+                                      <code className="font-mono text-zinc-800 dark:text-zinc-200 px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-900 text-[11px]">
+                                        {toolName}
+                                      </code>
+                                    </div>
+                                  )}
+                                  {hasArgs && (
+                                    <div className="text-[11px] font-mono bg-slate-100/90 dark:bg-zinc-900/90 rounded p-2 text-slate-700 dark:text-zinc-300 overflow-x-auto border border-slate-200/50 dark:border-zinc-800/80">
+                                      <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400 block mb-0.5">
+                                        Parameter
+                                      </span>
+                                      <pre className="whitespace-pre-wrap break-words select-text cursor-text">
+                                        {JSON.stringify(trace.tool_args, null, 2)}
+                                      </pre>
+                                    </div>
+                                  )}
+                                  {hasObservation && (
+                                    <div className="text-[11px] font-mono bg-slate-100/90 dark:bg-zinc-900/90 rounded p-2 text-slate-700 dark:text-zinc-300 overflow-x-auto border border-slate-200/50 dark:border-zinc-800/80">
+                                      <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400 block mb-0.5">
+                                        Hasil Pemeriksaan
+                                      </span>
+                                      <pre className="whitespace-pre-wrap break-words select-text cursor-text">
+                                        {typeof trace.observation === 'object'
+                                          ? JSON.stringify(trace.observation, null, 2)
+                                          : String(trace.observation)}
+                                      </pre>
+                                    </div>
+                                  )}
+                                </div>
+                              </details>
                             )}
                           </div>
                         );
@@ -323,18 +351,18 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
 
               <div className="flex items-center gap-2 mt-1.5 px-1">
                 {formattedTime && (
-                  <span className="text-[10px] text-slate-400 dark:text-zinc-400 font-semibold">{formattedTime}</span>
+                  <span className="text-[10px] text-slate-600 dark:text-zinc-400 font-semibold">{formattedTime}</span>
                 )}
                 <button
                   type="button"
                   onClick={() => handleCopy(msg.id, msg.content)}
                   aria-label="Salin teks tanggapan"
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 dark:text-zinc-400 hover:text-slate-700 dark:hover:text-zinc-200 transition-colors py-0.5 px-1.5 rounded hover:bg-slate-100 dark:hover:bg-zinc-800"
+                  className="inline-flex items-center justify-center gap-1 text-[11px] font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 transition-colors min-h-[38px] min-w-[38px] py-1.5 px-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-zinc-800"
                 >
                   {copiedId === msg.id ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-500" />
-                      <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Tersalin</span>
+                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span className="text-emerald-700 dark:text-emerald-400 font-semibold">Tersalin</span>
                     </>
                   ) : (
                     <>
@@ -363,7 +391,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
             <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" style={{ animationDelay: '0ms' }} />
             <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" style={{ animationDelay: '150ms' }} />
             <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" style={{ animationDelay: '300ms' }} />
-            <span className="text-xs text-slate-500 dark:text-zinc-400 ml-2 font-bold">{loadingLabel}</span>
+            <span className="text-xs text-slate-600 dark:text-zinc-400 ml-2 font-bold">{loadingLabel}</span>
           </div>
         </div>
       )}

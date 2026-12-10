@@ -5,6 +5,7 @@ import { apiFetch, getAuthToken } from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { CashflowSummaryResponse } from '../types/api';
 import { formatRupiah } from '../utils/formatters';
+import { normalizeApiError } from '../utils/errorMessages';
 
 interface CycleSummaryBandProps {
   refreshTrigger?: number;
@@ -58,7 +59,14 @@ export const CycleSummaryBand: React.FC<CycleSummaryBandProps> = ({
         const res = await apiFetch<CashflowSummaryResponse>('/analytics/cashflow-summary');
         if (isCurrent() && res?.period === 'cashflow') setData(res);
       } catch (err: unknown) {
-        if (isCurrent()) setError(err instanceof Error ? err.message : 'Gagal memuat arus kas.');
+        if (isCurrent()) {
+          setError(
+            normalizeApiError(
+              err,
+              'Ringkasan arus kas belum dapat dimuat karena gangguan koneksi atau layanan. Periksa jaringan Anda lalu coba lagi.'
+            )
+          );
+        }
       } finally {
         if (isCurrent()) setIsLoading(false);
       }
@@ -126,28 +134,28 @@ export const CycleSummaryBand: React.FC<CycleSummaryBandProps> = ({
           {/* Headline: three cycle stats */}
           <div className="flex-1 grid grid-cols-3 gap-3 sm:gap-4">
             <div>
-              <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-zinc-500 flex items-center gap-1">
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-400 flex items-center gap-1">
                 <TrendingUp className="w-3 h-3 text-emerald-500" /> Pemasukan
               </p>
-              <p className="text-sm sm:text-base font-mono font-black text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5 truncate">
+              <p className="text-sm sm:text-base font-mono font-black text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5 truncate">
                 +{formatRupiah(data.total_income)}
               </p>
             </div>
             <div>
-              <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-zinc-500 flex items-center gap-1">
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-400 flex items-center gap-1">
                 <TrendingDown className="w-3 h-3 text-rose-500" /> Pengeluaran
               </p>
-              <p className="text-sm sm:text-base font-mono font-black text-rose-600 dark:text-rose-400 tabular-nums mt-0.5 truncate">
+              <p className="text-sm sm:text-base font-mono font-black text-rose-700 dark:text-rose-400 tabular-nums mt-0.5 truncate">
                 -{formatRupiah(data.total_expense)}
               </p>
             </div>
             <div>
-              <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-zinc-500 flex items-center gap-1">
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-400 flex items-center gap-1">
                 <Wallet className="w-3.5 h-3.5 text-emerald-500" /> Selisih
               </p>
               <p
                 className={`text-sm sm:text-base font-mono font-black tabular-nums mt-0.5 truncate ${
-                  netPositive ? 'text-slate-900 dark:text-white' : 'text-rose-600 dark:text-rose-400'
+                  netPositive ? 'text-slate-900 dark:text-white' : 'text-rose-700 dark:text-rose-400'
                 }`}
               >
                 {netPositive ? '+' : ''}
@@ -159,11 +167,11 @@ export const CycleSummaryBand: React.FC<CycleSummaryBandProps> = ({
           {/* Meta: cycle range, status, jump-to-cashflow */}
           <div className="flex items-center justify-between lg:justify-end gap-3 lg:pl-4 lg:border-l border-slate-200/60 dark:border-zinc-800/60">
             <div className="text-left lg:text-right">
-              <p className="text-[10px] font-bold text-slate-400 dark:text-zinc-500 flex items-center gap-1.5 lg:justify-end">
+              <p className="text-[10px] font-bold text-slate-600 dark:text-zinc-400 flex items-center gap-1.5 lg:justify-end">
                 <span className={`w-1.5 h-1.5 rounded-full ${status.dotClass}`} />
                 Siklus {cycleRange && `(${cycleRange})`} · <span className={status.textClass}>{status.label}</span>
               </p>
-              <p className="text-[10px] text-slate-400 dark:text-zinc-500 mt-0.5">
+              <p className="text-[10px] text-slate-600 dark:text-zinc-400 mt-0.5">
                 Rasio tabungan {data.savings_rate}%
               </p>
             </div>

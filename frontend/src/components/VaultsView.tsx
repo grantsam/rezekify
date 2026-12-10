@@ -100,7 +100,7 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
             Tagihan &amp; Tabungan
           </h2>
           <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium mt-0.5">
-            Kelola pos tagihan rutin dan tabungan untuk mengunci kas operasionalmu.
+            Kelola pos tagihan rutin dan tabungan untuk mengamankan Saldo Bebas Pakai Anda.
           </p>
         </div>
 
@@ -109,21 +109,21 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
             size="sm"
             variant="flat"
             onPress={() => setIsLumpSumModalOpen(true)}
-            aria-label="Alokasikan Dana (Lump-Sum)"
+            aria-label="Alokasikan Dana ke Pos"
             startContent={<Sparkles className="w-4 h-4 text-emerald-500" />}
-            className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-extrabold min-h-[40px] px-4 rounded-2xl text-xs border border-emerald-500/30 transition-all"
+            className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 font-extrabold min-h-[40px] px-4 rounded-2xl text-xs border border-emerald-500/30 transition-all"
           >
-            Alokasikan Dana (Lump-Sum)
+            Alokasikan Dana ke Pos
           </Button>
 
           <Button
             size="sm"
             onPress={onOpenCreateVault}
-            aria-label="+ Tambah Pos"
+            aria-label="Tambah Pos Dana"
             startContent={<Plus className="w-4 h-4" />}
             className="bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white font-extrabold min-h-[40px] px-5 rounded-2xl text-xs shadow-lg shadow-emerald-900/20 transition-all"
           >
-            + Tambah Pos
+            Tambah Pos Dana
           </Button>
         </div>
       </div>
@@ -138,7 +138,7 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
             <AlertCircle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
             <div>
               <p className="font-extrabold text-xs uppercase tracking-wider mb-0.5 text-rose-700 dark:text-rose-400">
-                Gagal Memproses Pos
+                Gagal Memproses Pos Dana
               </p>
               <p className="text-slate-800 dark:text-rose-200 font-medium">{errorMessage}</p>
             </div>
@@ -148,7 +148,7 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
             variant="light"
             onPress={onDismissError}
             aria-label="Tutup pesan kesalahan"
-            className="text-slate-500 hover:text-rose-600 dark:text-rose-300 dark:hover:text-white text-xs px-2.5 py-1 min-h-[32px] rounded-xl bg-transparent"
+            className="text-slate-600 hover:text-rose-600 dark:text-rose-300 dark:hover:text-white text-xs px-2.5 py-1 min-w-[38px] min-h-[38px] rounded-xl bg-transparent"
           >
             <X className="w-4 h-4" />
           </Button>
@@ -248,17 +248,17 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
         <div className="bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[32px] p-8 flex flex-col items-center justify-center text-center shadow-xl">
           <PiggyBank className="w-12 h-12 text-emerald-500 mb-3 stroke-[1.5]" />
           <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white mb-1">
-            Belum ada pos tagihan atau tabungan
+            Belum ada Pos Dana
           </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mb-4 font-medium">
-            Buat pos tagihan rutin bulanan atau tabungan masa depan untuk mengamankan kas operasional Anda.
+          <p className="text-xs text-slate-600 dark:text-slate-400 max-w-sm mb-4 font-medium">
+            Buat Pos Dana tagihan rutin bulanan atau tabungan masa depan untuk mengamankan Saldo Bebas Pakai Anda.
           </p>
           <Button
             size="sm"
             onPress={onOpenCreateVault}
             className="bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white font-extrabold rounded-2xl text-xs min-h-[40px] px-5 shadow-lg shadow-emerald-900/20"
           >
-            Buat Pos Pertama
+            Buat Pos Dana Pertama
           </Button>
         </div>
       ) : (
@@ -290,21 +290,21 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
           {() => (
             <>
               <ModalHeader>
-                <h3 className="font-extrabold text-base sm:text-lg text-slate-900 dark:text-white">Konfirmasi Hapus Pos</h3>
+                <h3 className="font-extrabold text-base sm:text-lg text-slate-900 dark:text-white">Konfirmasi Hapus Pos Dana</h3>
               </ModalHeader>
               <ModalBody>
                 <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 font-medium">
-                  Apakah Anda yakin ingin menghapus pos <strong className="text-slate-900 dark:text-white font-extrabold">"{vaultToDelete?.name}"</strong>?
+                  Apakah Anda yakin ingin menghapus Pos Dana <strong className="text-slate-900 dark:text-white font-extrabold">"{vaultToDelete?.name}"</strong>?
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-medium">
-                  Pos yang sudah terkunci tidak dapat dihapus. Riwayat transaksi tetap tersimpan.
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 font-medium">
+                  Pos Dana yang sudah terkunci tidak dapat dihapus. Riwayat transaksi Anda tetap tersimpan.
                 </p>
               </ModalBody>
               <ModalFooter>
                 <Button
                   variant="light"
                   onPress={() => setVaultIdToDelete(null)}
-                  className="text-slate-600 dark:text-slate-300 font-bold rounded-xl text-xs"
+                  className="text-slate-600 dark:text-slate-300 font-bold rounded-xl text-xs min-h-[38px]"
                 >
                   Batal
                 </Button>
@@ -312,7 +312,7 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
                   color="danger"
                   isLoading={isDeletingVault}
                   onPress={handleConfirmDeleteVault}
-                  className="bg-rose-600 hover:bg-rose-500 font-extrabold text-white rounded-xl text-xs shadow-md"
+                  className="bg-rose-600 hover:bg-rose-500 font-extrabold text-white rounded-xl text-xs shadow-md min-h-[38px]"
                 >
                   Hapus Pos Dana
                 </Button>

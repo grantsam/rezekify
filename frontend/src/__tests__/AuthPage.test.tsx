@@ -575,4 +575,19 @@ describe('AuthPage Component', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent(expectedMessage);
   });
+
+  it('uses noValidate on auth form, shows Indonesian inline validation, and keeps 40px touch target on password toggle', async () => {
+    const { container } = renderAuthPage();
+    const form = container.querySelector('form');
+    expect(form).toHaveAttribute('novalidate');
+
+    const toggleBtn = screen.getByRole('button', { name: 'Tampilkan kata sandi' });
+    expect(toggleBtn).toHaveClass('w-10', 'h-10');
+
+    fireEvent.click(screen.getByRole('button', { name: /Masuk ke Rezekify/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/Alamat email wajib diisi/i);
+    });
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
 });

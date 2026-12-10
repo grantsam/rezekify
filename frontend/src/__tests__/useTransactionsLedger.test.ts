@@ -307,7 +307,7 @@ describe('useTransactionsLedger', () => {
     const { result } = renderHook(() => useTransactionsLedger());
 
     await waitFor(() => {
-      expect(result.current.error).toBe('Failed to fetch');
+      expect(result.current.error).toBe('Koneksi internet terputus. Periksa jaringan Anda lalu coba lagi.');
       expect(result.current.transactions).toEqual([]);
       expect(result.current.isLoading).toBe(false);
     });

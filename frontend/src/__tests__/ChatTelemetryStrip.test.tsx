@@ -11,12 +11,33 @@ describe('ChatTelemetryStrip Component', () => {
     health_status: 'HEALTHY',
   };
 
-  it('renders operational free cash, daily safe runway, days remaining, and health badge', () => {
+  it('renders operational free cash, daily safe runway, days remaining, and Indonesian health badge with accessible contrast', () => {
     render(<ChatTelemetryStrip telemetry={sampleTelemetry} onResetChat={vi.fn()} />);
+    expect(screen.getByText('Saldo Bebas Pakai')).toBeInTheDocument();
+    expect(screen.getByText('Batas Aman Harian')).toBeInTheDocument();
     expect(screen.getByText(/Rp\s*1[.,]740[.,]000/)).toBeInTheDocument();
     expect(screen.getByText(/Rp\s*145[.,]000/)).toBeInTheDocument();
     expect(screen.getByText(/12 hari/i)).toBeInTheDocument();
-    expect(screen.getByText('HEALTHY')).toBeInTheDocument();
+    expect(screen.getByText('Aman')).toBeInTheDocument();
+    expect(screen.getByText('Saldo Bebas Pakai')).toHaveClass('text-slate-600');
+  });
+
+  it('renders Indonesian status badges for WARNING and CRITICAL health states', () => {
+    const { rerender } = render(
+      <ChatTelemetryStrip
+        telemetry={{ ...sampleTelemetry, health_status: 'WARNING' }}
+        onResetChat={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Waspada')).toBeInTheDocument();
+
+    rerender(
+      <ChatTelemetryStrip
+        telemetry={{ ...sampleTelemetry, health_status: 'CRITICAL' }}
+        onResetChat={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Hemat Ketat')).toBeInTheDocument();
   });
 
   it('triggers onResetChat when reset button is clicked', async () => {

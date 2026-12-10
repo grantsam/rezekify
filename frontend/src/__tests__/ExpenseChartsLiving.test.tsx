@@ -135,14 +135,18 @@ describe('ExpenseCharts Living SVG & Stability', () => {
     // Safe runway header badge preserved
     const badge = screen.getByTestId('safe-runway-header-badge');
     expect(badge).toBeInTheDocument();
-    expect(badge).toHaveTextContent(/Batas Aman: Rp 70\.000/i);
+    expect(badge).toHaveTextContent(/Batas Aman Harian: Rp 70\.000/i);
+
+    // Verify day labels are semantic interactive buttons
+    const minDayBtn = screen.getByRole('button', { name: 'Min' });
+    expect(minDayBtn.tagName).toBe('BUTTON');
 
     // Y-axis ticks present
     expect(screen.getByText('Rp 0')).toBeInTheDocument();
 
     // Legend present
-    expect(screen.getByText('Sesuai Jatah')).toBeInTheDocument();
-    expect(screen.getByText('Melebihi Jatah')).toBeInTheDocument();
+    expect(screen.getByText('Sesuai Batas')).toBeInTheDocument();
+    expect(screen.getByText('Melebihi Batas')).toBeInTheDocument();
   });
 
   it('renders interactive hover beacon and floating details when hovering daily data points', async () => {
@@ -409,7 +413,7 @@ describe('ExpenseCharts Living SVG & Stability', () => {
     expect(screen.getByText(/Sisa Rp 500\.000/i)).toBeInTheDocument();
     expect(screen.getByText(/Sisa Rp 150\.000/i)).toBeInTheDocument();
     expect(screen.getByText(/Lewat Rp 50\.000/i)).toBeInTheDocument();
-    expect(screen.getByText(/Tanpa limit/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tanpa batas anggaran/i)).toBeInTheDocument();
 
     const overBudgetFill = screen.getByTestId('budget-progress-fill-cat-3');
     expect(overBudgetFill).toBeInTheDocument();

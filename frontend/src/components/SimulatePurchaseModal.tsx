@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Loader2, CheckCircle2, AlertTriangle, Calculator, TrendingDown } from 'lucide-react';
-import { Modal, ModalContent, ModalHeader, ModalBody, Button } from '@heroui/react';
+import { Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Button } from '@heroui/react';
 import { apiFetch } from '../services/apiClient';
 import { useHasBeenOpened } from '../utils/motion';
 import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
+import { normalizeApiError } from '../utils/errorMessages';
 
 export interface SimulatePurchaseResponse {
   current_daily_runway: number;
@@ -65,7 +66,7 @@ export const SimulatePurchaseModal: React.FC<SimulatePurchaseModalProps> = ({
     const parsedAmount = parseFloat(plannedAmount);
 
     if (isNaN(parsedAmount) || parsedAmount <= 0) {
-      setErrorMsg('Nominal belanja harus lebih besar dari 0');
+      setErrorMsg('Nominal belanja harus lebih besar dari 0. Masukkan nominal rencana belanja Anda lalu coba lagi.');
       return;
     }
 
@@ -79,7 +80,12 @@ export const SimulatePurchaseModal: React.FC<SimulatePurchaseModalProps> = ({
       });
       setResult(data);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal mensimulasikan pembelian.');
+      setErrorMsg(
+        normalizeApiError(
+          err,
+          'Simulasi rencana belanja gagal diproses karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        )
+      );
     } finally {
       setIsLoading(false);
     }
@@ -116,8 +122,8 @@ export const SimulatePurchaseModal: React.FC<SimulatePurchaseModalProps> = ({
                     <h3 id="simulate-modal-title" className="font-extrabold text-base sm:text-lg text-slate-900 dark:text-white">
                       Simulasi Rencana Belanja
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium">
-                      What-If Purchase & Runway Impact Simulator
+                    <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium">
+                      Simulasi Dampak Belanja terhadap Batas Aman Harian Anda
                     </p>
                   </div>
                 </div>
@@ -126,7 +132,7 @@ export const SimulatePurchaseModal: React.FC<SimulatePurchaseModalProps> = ({
 
             <ModalBody className="py-6 overflow-y-auto">
               {errorMsg && (
-                <div className="p-3.5 bg-rose-500/15 border border-rose-500/30 rounded-2xl text-rose-600 dark:text-rose-300 text-xs font-semibold flex items-center gap-2">
+                <div role="alert" className="p-3.5 bg-rose-500/15 border border-rose-500/30 rounded-2xl text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <span>{errorMsg}</span>
                 </div>
@@ -138,7 +144,7 @@ export const SimulatePurchaseModal: React.FC<SimulatePurchaseModalProps> = ({
                     Nominal Rencana Belanja (Rp)
                   </label>
                   <div className="relative">
-                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 text-sm font-bold font-mono">
+                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-600 dark:text-slate-400 text-sm font-bold font-mono">
                       Rp
                     </span>
                     <input
@@ -176,43 +182,44 @@ export const SimulatePurchaseModal: React.FC<SimulatePurchaseModalProps> = ({
 
               {result && (
                 <div className="mt-6 pt-5 border-t border-slate-200/80 dark:border-zinc-800/80 space-y-4">
-                  <h4 className="text-xs uppercase tracking-wider font-extrabold text-slate-500 dark:text-slate-400">
-                    Hasil Proyeksi Runway
+                  <h4 className="text-xs uppercase tracking-wider font-extrabold text-slate-600 dark:text-slate-400">
+                    Hasil Proyeksi Batas Aman Harian
                   </h4>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="bg-slate-50 dark:bg-zinc-900/60 border border-slate-200/80 dark:border-zinc-800/80 p-3.5 rounded-2xl">
-                      <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1">Jatah Saat Ini</span>
+                      <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">Batas Aman Saat Ini</span>
                       <p className="text-sm font-extrabold text-slate-900 dark:text-white font-mono tabular-nums">
                         Rp {result.current_daily_runway.toLocaleString('id-ID')}
                       </p>
-                      <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">/ hari</span>
+                      <span className="text-[10px] text-slate-600 dark:text-slate-400 font-medium">/ hari</span>
                     </div>
 
                     <div className="bg-slate-50 dark:bg-zinc-900/60 border border-slate-200/80 dark:border-zinc-800/80 p-3.5 rounded-2xl">
-                      <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1">Proyeksi Setelah Belanja</span>
+                      <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">Proyeksi Setelah Belanja</span>
                       <p
                         className={`text-sm font-extrabold font-mono tabular-nums ${
-                          result.is_safe ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                          result.is_safe ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'
                         }`}
                       >
                         Rp {result.projected_daily_runway.toLocaleString('id-ID')}
                       </p>
-                      <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">/ hari</span>
+                      <span className="text-[10px] text-slate-600 dark:text-slate-400 font-medium">/ hari</span>
                     </div>
 
                     <div className="bg-slate-50 dark:bg-zinc-900/60 border border-slate-200/80 dark:border-zinc-800/80 p-3.5 rounded-2xl">
-                      <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1">Penurunan Jatah Harian</span>
-                      <p className="text-sm font-extrabold text-amber-600 dark:text-amber-400 font-mono tabular-nums">
+                      <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">Penurunan Batas Harian</span>
+                      <p className="text-sm font-extrabold text-amber-700 dark:text-amber-400 font-mono tabular-nums">
                         -Rp {result.daily_drop_amount.toLocaleString('id-ID')}/hari
                       </p>
-                      <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium flex items-center gap-1 mt-0.5">
-                        <TrendingDown className="w-3 text-amber-500" /> berkurang
+                      <span className="text-[10px] text-slate-600 dark:text-slate-400 font-medium flex items-center gap-1 mt-0.5">
+                        <TrendingDown className="w-3 text-amber-600 dark:text-amber-400" /> berkurang
                       </span>
                     </div>
                   </div>
 
                   <div
+                    role="alert"
                     className={`p-4 rounded-2xl border flex items-start gap-3 transition-colors ${
                       result.is_safe
                         ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
@@ -220,9 +227,9 @@ export const SimulatePurchaseModal: React.FC<SimulatePurchaseModalProps> = ({
                     }`}
                   >
                     {result.is_safe ? (
-                      <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                     ) : (
-                      <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
+                      <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
                     )}
                     <div className="text-xs leading-relaxed">
                       <p className="font-extrabold mb-1">
@@ -234,6 +241,17 @@ export const SimulatePurchaseModal: React.FC<SimulatePurchaseModalProps> = ({
                 </div>
               )}
             </ModalBody>
+
+            <ModalFooter className="flex items-center justify-end border-t border-slate-200/80 dark:border-zinc-800/80">
+              <Button
+                type="button"
+                variant="light"
+                onPress={handleClose}
+                className="min-h-[38px] px-4 text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl"
+              >
+                Tutup
+              </Button>
+            </ModalFooter>
           </form>
         )}
       </ModalContent>

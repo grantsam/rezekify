@@ -108,8 +108,8 @@ describe('DashboardPage Component', () => {
     });
     render(<MemoryRouter><DashboardPage /></MemoryRouter>);
     expect(await screen.findByRole('alert')).toHaveTextContent('Dashboard tidak tersedia');
-    expect(screen.queryByText('Mulai Hitung Batas Belanja Harian')).not.toBeInTheDocument();
-    expect(screen.queryByText('Jatah Belanja Hari Ini')).not.toBeInTheDocument();
+    expect(screen.queryByText('Mulai Hitung Batas Aman Harian')).not.toBeInTheDocument();
+    expect(screen.queryByText('Batas Aman Harian')).not.toBeInTheDocument();
     expect(screen.queryByText(/Rp\s*0\b/)).not.toBeInTheDocument();
   });
 
@@ -125,16 +125,16 @@ describe('DashboardPage Component', () => {
       return [];
     });
     render(<MemoryRouter><DashboardPage /></MemoryRouter>);
-    await screen.findByText('Jatah Belanja Hari Ini');
+    await screen.findByText('Batas Aman Harian');
     expect(screen.getByText(/Diperbarui/)).toBeInTheDocument();
     fail = true;
-    fireEvent.click(screen.getByRole('button', { name: /muat ulang data dashboard/i }));
+    fireEvent.click(screen.getByRole('button', { name: /muat ulang data ringkasan/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Pembaruan dashboard gagal');
     expect(screen.getAllByText(/Rp\s*100\.000/)[0]).toBeInTheDocument();
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: /coba lagi/i }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(screen.getByText('Jatah Belanja Hari Ini')).toBeInTheDocument();
+    expect(screen.getByText('Batas Aman Harian')).toBeInTheDocument();
   });
 
   it('awaits mutation refresh and updates chart trigger once', async () => {
@@ -161,15 +161,15 @@ describe('DashboardPage Component', () => {
     fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
     await waitFor(() => expect(fetch.mock.calls.filter(([path]) => path === '/dashboard/summary')).toHaveLength(2));
     expect(input).toBeDisabled();
-    expect(screen.getByRole('button', { name: /muat ulang data dashboard/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /muat ulang data ringkasan/i })).toBeDisabled();
     expect(chartRequests()).toBe(initialCharts);
     await act(async () => summaryRefresh.resolve({ ...mockSummary, daily_safe_runway: 90000 }));
     expect(input).toBeDisabled();
-    expect(screen.getByRole('button', { name: /muat ulang data dashboard/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /muat ulang data ringkasan/i })).toBeDisabled();
     expect(chartRequests()).toBe(initialCharts + 1);
     await act(async () => ledgerRefresh.resolve(mockTransactions));
     expect(input).toBeEnabled();
-    expect(screen.getByRole('button', { name: /muat ulang data dashboard/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /muat ulang data ringkasan/i })).toBeEnabled();
     expect(chartRequests()).toBe(initialCharts + 1);
     expect(screen.getAllByText(/Rp\s*90\.000/)[0]).toBeInTheDocument();
   });
@@ -210,13 +210,13 @@ describe('DashboardPage Component', () => {
     expect(screen.getAllByText(/Rezekify/i)[0]).toBeInTheDocument();
 
     await waitFor(() => {
-      expect(screen.getByText('Jatah Belanja Hari Ini')).toBeInTheDocument();
+      expect(screen.getByText('Batas Aman Harian')).toBeInTheDocument();
       expect(screen.getAllByText(/Rp 100\.000/i)[0]).toBeInTheDocument();
       expect(screen.getByText(/Internet & WiFi/i)).toBeInTheDocument();
     });
   });
 
-  it('switches views between Ringkasan, Buku Besar, and Vaults', async () => {
+  it('switches views between Ringkasan, Riwayat Transaksi, and Vaults', async () => {
     vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint: string) => {
       if (endpoint === '/dashboard/summary') return mockSummary;
       if (endpoint.startsWith('/transactions')) return mockTransactions;
@@ -236,28 +236,28 @@ describe('DashboardPage Component', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Jatah Belanja Hari Ini')).toBeInTheDocument();
+      expect(screen.getByText('Batas Aman Harian')).toBeInTheDocument();
     });
 
-    // Switch to Buku Besar
-    const ledgerNavBtn = screen.getAllByRole('button', { name: /Buku Besar/i })[0];
+    // Switch to Riwayat Transaksi
+    const ledgerNavBtn = screen.getAllByRole('button', { name: /Riwayat Transaksi/i })[0];
     fireEvent.click(ledgerNavBtn);
 
     await waitFor(() => {
-      expect(screen.getAllByText('Buku Besar').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Riwayat Transaksi').length).toBeGreaterThan(0);
       expect(screen.getAllByText(/Makan Siang Soto Ayam/i)[0]).toBeInTheDocument();
     });
 
-    // Switch to Komitmen & Vaults / Pos
-    const vaultsNavBtn = screen.getAllByRole('button', { name: /Pos|Vaults|Tagihan/i })[0];
+    // Switch to Tagihan & Tabungan / Pos Dana
+    const vaultsNavBtn = screen.getAllByRole('button', { name: /Pos Dana|Tagihan & Tabungan/i })[0];
     fireEvent.click(vaultsNavBtn);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /\+ Tambah Pos|\+ Tambah Vault/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Tambah Pos Dana/i })).toBeInTheDocument();
     });
 
-    // Switch to AI Copilot
-    const chatNavBtn = screen.getAllByRole('button', { name: /AI Copilot|Asisten AI/i })[0];
+    // Switch to Asisten AI
+    const chatNavBtn = screen.getAllByRole('button', { name: /Asisten AI/i })[0];
     fireEvent.click(chatNavBtn);
 
     await waitFor(() => {
@@ -284,10 +284,10 @@ describe('DashboardPage Component', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Jatah Belanja Hari Ini')).toBeInTheDocument();
+      expect(screen.getByText('Batas Aman Harian')).toBeInTheDocument();
     });
 
-    const chatNavBtn = screen.getAllByRole('button', { name: /AI Copilot/i })[0];
+    const chatNavBtn = screen.getAllByRole('button', { name: /Asisten AI/i })[0];
     fireEvent.click(chatNavBtn);
 
     // Should switch to AIChatView
@@ -304,7 +304,7 @@ describe('DashboardPage Component', () => {
     });
   });
 
-  it('opens and closes AccountModal from capsule strip Tambah Akun action', async () => {
+  it('opens and closes AccountModal from capsule strip Tambah Rekening and existing account edit action', async () => {
     vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint: string) => {
       if (endpoint === '/dashboard/summary') return mockSummary;
       if (endpoint.startsWith('/transactions')) return mockTransactions;
@@ -323,21 +323,26 @@ describe('DashboardPage Component', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Jatah Belanja Hari Ini')).toBeInTheDocument();
+      expect(screen.getByText('Batas Aman Harian')).toBeInTheDocument();
     });
 
-    const openBtn = screen.getByRole('button', { name: /Tambah (Akun|Rekening)/i });
+    const openBtn = screen.getByRole('button', { name: /Tambah Rekening/i });
     fireEvent.click(openBtn);
 
-    const modalTitle = await screen.findByRole('heading', { name: /Tambah (Akun|Rekening)/i });
+    const modalTitle = await screen.findByRole('heading', { name: /Tambah Rekening/i });
     expect(modalTitle).toBeInTheDocument();
 
     const closeBtn = await screen.findByRole('button', { name: 'Close' });
     fireEvent.click(closeBtn);
 
     await waitFor(() => {
-      expect(screen.queryByRole('heading', { name: /Tambah (Akun|Rekening)/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: /Tambah Rekening/i })).not.toBeInTheDocument();
     });
+
+    // Clicking existing account capsule opens AccountModal in edit mode
+    fireEvent.click(screen.getByRole('button', { name: /Ubah rekening BCA Utama/i }));
+    expect(await screen.findByRole('heading', { name: /Ubah Rekening/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Nama Rekening/i)).toHaveValue('BCA Utama');
   });
 
   it('opens SettingsModal from sidebar Pengaturan button', async () => {
@@ -399,7 +404,7 @@ describe('DashboardPage Component', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getAllByText('Buku Besar').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Riwayat Transaksi').length).toBeGreaterThan(0);
       expect(screen.getAllByText(/Makan Siang Soto Ayam/i)[0]).toBeInTheDocument();
     });
   });
@@ -434,7 +439,7 @@ describe('DashboardPage Component', () => {
       expect(screen.getByTestId('url-search-probe')).toHaveTextContent('?period=monthly');
     });
 
-    const ledgerNavBtn = screen.getAllByRole('button', { name: /Buku Besar/i })[0];
+    const ledgerNavBtn = screen.getAllByRole('button', { name: /Riwayat Transaksi/i })[0];
     fireEvent.click(ledgerNavBtn);
 
     await waitFor(() => {
@@ -464,17 +469,17 @@ describe('DashboardPage Component', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Jatah Belanja Hari Ini')).toBeInTheDocument();
+      expect(screen.getByText('Batas Aman Harian')).toBeInTheDocument();
     });
 
-    const chatNavBtn = screen.getAllByRole('button', { name: /AI Copilot/i })[0];
+    const chatNavBtn = screen.getAllByRole('button', { name: /Asisten AI/i })[0];
     fireEvent.click(chatNavBtn);
 
     const backBtn = await screen.findByRole('button', { name: /kembali ke ringkasan/i });
     fireEvent.click(backBtn);
 
     await waitFor(() => {
-      expect(screen.getByText('Jatah Belanja Hari Ini')).toBeInTheDocument();
+      expect(screen.getByText('Batas Aman Harian')).toBeInTheDocument();
     });
   });
 
@@ -493,7 +498,7 @@ describe('DashboardPage Component', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Jatah Belanja Hari Ini')).toBeInTheDocument();
+      expect(screen.getByText('Batas Aman Harian')).toBeInTheDocument();
     });
 
     const root = container.firstElementChild as HTMLElement;
@@ -640,7 +645,7 @@ describe('App Component Auth Gating', () => {
 
     render(<App />);
     expect(screen.getByRole('button', { name: /Masuk/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Daftar/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Buat Akun Gratis/i }).length).toBeGreaterThan(0);
   });
 
   it('renders brand and app when user visits application', async () => {

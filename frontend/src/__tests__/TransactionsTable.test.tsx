@@ -19,9 +19,10 @@ describe('TransactionsTable Component', () => {
       id: 'tx-2',
       description: 'Gaji Freelance Web',
       source_channel: 'WEB_MANUAL',
+      type: 'INCOME',
       transaction_date: '2026-09-17T10:00:00Z',
       ledger_entries: [
-        { id: 'le-3', entry_type: 'DEBIT', amount: 1500000 },
+        { id: 'le-3', entry_type: 'DEBIT', amount: 1500000, account_id: 'acc-1' },
         { id: 'le-4', entry_type: 'CREDIT', amount: 1500000 },
       ],
     },
@@ -89,11 +90,53 @@ describe('TransactionsTable Component', () => {
     expect(handleDelete).toHaveBeenCalledWith('tx-1');
   });
 
+  it('classifies expense with income keywords as Pengeluaran and renders Transfer badge for transfers', () => {
+    const regressionTxs: Transaction[] = [
+      {
+        id: 'tx-exp-keyword',
+        description: 'Bayar gaji asisten',
+        source_channel: 'WEB_MANUAL',
+        transaction_date: '2026-09-18T12:00:00Z',
+        ledger_entries: [
+          { id: 'le-e1', entry_type: 'CREDIT', amount: 250000, account_id: 'acc-1' },
+          { id: 'le-e2', entry_type: 'DEBIT', amount: 250000, category_id: 'cat-1' },
+        ],
+      },
+      {
+        id: 'tx-transfer',
+        description: 'Topup GoPay',
+        source_channel: 'WEB_MANUAL',
+        transaction_date: '2026-09-18T13:00:00Z',
+        ledger_entries: [
+          { id: 'le-t1', entry_type: 'CREDIT', amount: 100000, account_id: 'acc-1' },
+          { id: 'le-t2', entry_type: 'DEBIT', amount: 100000, account_id: 'acc-2' },
+        ],
+      },
+      {
+        id: 'tx-amount-fallback',
+        description: 'Biaya Admin',
+        source_channel: 'WEB_MANUAL',
+        amount: 6500,
+        type: 'EXPENSE',
+        transaction_date: '2026-09-18T14:00:00Z',
+        ledger_entries: [],
+      },
+    ];
+
+    render(<TransactionsTable transactions={regressionTxs} onDelete={vi.fn()} />);
+
+    expect(screen.getAllByText('- Rp 250.000')[0]).toBeInTheDocument();
+    expect(screen.queryByText('+ Rp 250.000')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Transfer').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('↔ Rp 100.000')[0]).toBeInTheDocument();
+    expect(screen.getAllByText('- Rp 6.500')[0]).toBeInTheDocument();
+  });
+
   it('calls onEdit when edit pencil button is clicked', () => {
     const handleEdit = vi.fn();
     render(<TransactionsTable transactions={mockTransactions} onDelete={vi.fn()} onEdit={handleEdit} />);
 
-    const editButtons = screen.getAllByRole('button', { name: /Edit transaksi/i });
+    const editButtons = screen.getAllByRole('button', { name: /Ubah transaksi/i });
     expect(editButtons.length).toBeGreaterThanOrEqual(mockTransactions.length);
 
     fireEvent.click(editButtons[0]);
@@ -104,7 +147,7 @@ describe('TransactionsTable Component', () => {
     render(<TransactionsTable transactions={[]} onDelete={vi.fn()} />);
     expect(
       screen.getByText(
-        'Belum ada transaksi. Catat transaksi pertamamu lewat Asisten AI atau tombol + Catat Manual.'
+        'Belum ada transaksi. Catat transaksi pertama Anda lewat Asisten AI atau tombol Catat Manual.'
       )
     ).toBeInTheDocument();
   });
@@ -124,11 +167,11 @@ describe('TransactionsTable Component', () => {
     expect(screen.queryByText(/Makan Siang Nasi Padang/i)).not.toBeInTheDocument();
     expect(screen.getAllByText(/Gaji Freelance Web/i)[0]).toBeInTheDocument();
 
-    // Search not found -> empty state message + Reset Filter button
+    // Search not found -> empty state message + Atur Ulang Filter button
     fireEvent.change(searchInput, { target: { value: 'nonexistent-query-xyz' } });
     expect(screen.getAllByText('Tidak ada transaksi yang sesuai dengan filter pencarian.')[0]).toBeInTheDocument();
 
-    const resetBtn = screen.getAllByRole('button', { name: 'Reset Filter' })[0];
+    const resetBtn = screen.getAllByRole('button', { name: 'Atur Ulang Filter' })[0];
     fireEvent.click(resetBtn);
     expect(screen.getAllByText(/Makan Siang Nasi Padang/i)[0]).toBeInTheDocument();
     expect(screen.getAllByText(/Gaji Freelance Web/i)[0]).toBeInTheDocument();
@@ -456,7 +499,7 @@ describe('TransactionsTable Component', () => {
     expect(prevBtn).toHaveClass('min-h-[38px]');
     expect(nextBtn).toHaveClass('min-h-[38px]');
 
-    const editBtns = screen.getAllByRole('button', { name: /Edit transaksi/i });
+    const editBtns = screen.getAllByRole('button', { name: /Ubah transaksi/i });
     const deleteBtns = screen.getAllByRole('button', { name: /Hapus transaksi/i });
     editBtns.forEach((btn) => {
       expect(btn).toHaveClass('min-w-[38px]', 'min-h-[38px]');
@@ -491,7 +534,7 @@ describe('TransactionsTable Component', () => {
       })
     );
 
-    const resetBtn = screen.getAllByRole('button', { name: 'Reset Filter' })[0];
+    const resetBtn = screen.getAllByRole('button', { name: 'Atur Ulang Filter' })[0];
     fireEvent.click(resetBtn);
 
     expect(handleParamsChange).toHaveBeenLastCalledWith({

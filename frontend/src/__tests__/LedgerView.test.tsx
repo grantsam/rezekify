@@ -81,11 +81,11 @@ describe('LedgerView CSV Export Integration', () => {
     });
   });
 
-  it('renders "+ Catat Manual" button and triggers callback', () => {
+  it('renders "Catat Manual" button and triggers callback', () => {
     const handleManual = vi.fn();
     render(<LedgerView {...defaultProps} onOpenManualModal={handleManual} />);
 
-    const manualBtn = screen.getByRole('button', { name: /\+ Catat Manual/i });
+    const manualBtn = screen.getByRole('button', { name: /Catat Manual/i });
     expect(manualBtn).toBeInTheDocument();
     expect(manualBtn).toHaveClass('bg-emerald-500');
 

@@ -16,6 +16,7 @@ import { useToast } from '../context/ToastContext';
 import { formatRupiah } from '../utils/formatters';
 import { useHasBeenOpened, useLatchedValue } from '../utils/motion';
 import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
+import { normalizeApiError } from '../utils/errorMessages';
 
 export interface PayBillModalProps {
   isOpen: boolean;
@@ -96,7 +97,12 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
       showToast({ type: 'success', message: 'Tagihan berhasil dibayar.' });
       handleClose();
     } catch (err: any) {
-      setErrorMessage(err?.message || 'Gagal memproses pembayaran tagihan.');
+      setErrorMessage(
+        normalizeApiError(
+          err,
+          'Pembayaran tagihan gagal diproses karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        )
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -130,7 +136,7 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
                   Bayar Tagihan: {activeVault.name}
                 </h2>
                 {activeVault.target_date && (
-                  <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium flex items-center gap-1 mt-0.5">
+                  <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium flex items-center gap-1 mt-0.5">
                     <Calendar className="w-3.5 h-3.5 text-amber-500" />
                     Jatuh tempo: {activeVault.target_date}
                   </p>
@@ -210,7 +216,7 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
                   Nominal Pembayaran
                 </label>
                 <div className="relative">
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400 dark:text-zinc-500">
+                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-600 dark:text-zinc-400">
                     Rp
                   </span>
                   <input
@@ -241,7 +247,7 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
                 <input
                   id="pay-bill-notes-input"
                   type="text"
-                  placeholder="misal: Periode Oktober 2026"
+                  placeholder="Contoh: Periode Oktober 2026"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-2xl bg-slate-100 dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50 min-h-[40px]"
@@ -250,11 +256,11 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
 
               {/* Explanation card */}
               <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs space-y-1 text-slate-600 dark:text-zinc-400 font-medium">
-                <p className="font-bold text-amber-700 dark:text-amber-400">
-                  Pencatatan Otomatis & Siklus Baru:
+                <p className="font-bold text-amber-800 dark:text-amber-400">
+                  Pencatatan Otomatis &amp; Siklus Baru:
                 </p>
                 <p className="text-[11px] leading-relaxed">
-                  Pembayaran akan dicatat di riwayat transaksi, memotong saldo rekening, mengosongkan dana terkumpul, dan memajukan jatuh tempo tagihan ke bulan depan.
+                  Pembayaran akan dicatat di Riwayat Transaksi, memotong saldo rekening, mengosongkan dana terkumpul, dan memajukan jatuh tempo tagihan ke bulan depan.
                 </p>
               </div>
             </ModalBody>
@@ -266,7 +272,7 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
                 size="sm"
                 onPress={handleClose}
                 isDisabled={isSubmitting}
-                className="text-xs font-bold text-slate-500 dark:text-zinc-400 min-h-[38px] rounded-xl"
+                className="text-xs font-bold text-slate-600 dark:text-zinc-400 min-h-[38px] rounded-xl"
               >
                 Batal
               </Button>

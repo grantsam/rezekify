@@ -11,10 +11,10 @@ export default function BenefitsSection() {
       number: '01',
       title: 'Hemat Waktu',
       shortDesc: 'Pencatatan otomatis & terstruktur dalam hitungan detik.',
-      fullDesc: 'Tidak perlu lagi mencatat transaksi manual satu per satu. Teknologi AI OCR memproses foto struk belanja, audio voice note, dan teks santai secara instan.',
+      fullDesc: 'Tidak perlu lagi mencatat transaksi manual satu per satu. Asisten AI memproses foto struk belanja, pesan suara, dan catatan teks Anda secara instan.',
       highlightVal: 'Instan',
       highlightRef: null,
-      highlightLabel: 'Input Multimodal (Teks, Foto, Suara)',
+      highlightLabel: 'Input Cepat (Teks, Foto Struk, Suara)',
       metricIcon: <Zap className="w-6 h-6 text-white" />,
       icon: <Clock className="w-5 h-5" />,
     },
@@ -22,11 +22,11 @@ export default function BenefitsSection() {
       id: 'kontrol-penuh',
       number: '02',
       title: 'Kontrol Penuh',
-      shortDesc: 'Atur keuangan sesuai tujuan dan batasan anggaranmu.',
-      fullDesc: 'Kuasai alur pengeluaran dengan batasan anggaran bulanan serta pemisahan kas bebas pakai dari pos komitmen rutin secara deterministik.',
+      shortDesc: 'Atur keuangan sesuai tujuan dan batasan anggaran Anda.',
+      fullDesc: 'Kuasai alur pengeluaran dengan batasan anggaran bulanan serta pemisahan Saldo Bebas Pakai dari Pos Dana tagihan rutin secara akurat.',
       highlightVal: '100%',
       highlightRef: null,
-      highlightLabel: 'Akurasi Rumus Deterministik',
+      highlightLabel: 'Perhitungan Saldo Konsisten & Akurat',
       metricIcon: <ShieldCheck className="w-6 h-6 text-white" />,
       icon: <ShieldCheck className="w-5 h-5" />,
     },
@@ -34,11 +34,11 @@ export default function BenefitsSection() {
       id: 'keputusan-lebih-baik',
       number: '03',
       title: 'Keputusan Lebih Baik',
-      shortDesc: 'Berdasarkan data histori & insight AI yang akurat.',
-      fullDesc: 'Ambil langkah finansial bijak dengan simulasi belanja in-cockpit untuk mengetahui dampak pembelian terhadap sisa jatah harian sebelum uang dikeluarkan.',
+      shortDesc: 'Berdasarkan Riwayat Transaksi & analisis yang akurat.',
+      fullDesc: 'Ambil langkah finansial bijak dengan simulasi langsung untuk mengetahui dampak pembelian terhadap Batas Aman Harian Anda sebelum uang dikeluarkan.',
       highlightVal: 'Harian',
       highlightRef: null,
-      highlightLabel: 'Simulasi Safe Runway Dinamis',
+      highlightLabel: 'Simulasi Batas Aman Harian',
       metricIcon: <TrendingUp className="w-6 h-6 text-white" />,
       icon: <TrendingUp className="w-5 h-5" />,
     },
@@ -46,11 +46,11 @@ export default function BenefitsSection() {
       id: 'raih-tujuan-finansial',
       number: '04',
       title: 'Raih Tujuan Finansial',
-      shortDesc: 'Wujudkan tabungan, investasi, dan mimpi masa depan.',
-      fullDesc: 'Amankan dana darurat dan pos tabungan masa depan dengan fitur kunci gembok pos yang mencegah penggunaan kas secara tidak sengaja.',
+      shortDesc: 'Wujudkan tabungan, dana darurat, dan target masa depan.',
+      fullDesc: 'Amankan dana darurat dan Pos Dana tabungan Anda dengan fitur kunci pos agar saldo cadangan tidak terpakai secara tidak sengaja.',
       highlightVal: 'Terkunci',
       highlightRef: null,
-      highlightLabel: 'Proteksi Dana Komitmen & Pos',
+      highlightLabel: 'Perlindungan Pos Dana & Tabungan',
       metricIcon: <Target className="w-6 h-6 text-white" />,
       icon: <Target className="w-5 h-5" />,
     },
@@ -74,17 +74,17 @@ export default function BenefitsSection() {
               <div>
                 <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-500/30 text-teal-700 dark:text-emerald-400 text-xs font-bold tracking-wide backdrop-blur-md shadow-sm">
                   <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  Manfaat untuk Kamu
+                  Manfaat untuk Anda
                 </div>
               </div>
 
               <h2 className="text-3xl sm:text-4xl lg:text-[40px] font-extrabold tracking-tight leading-[1.3] text-slate-900 dark:text-white">
                 Lebih dari Sekadar Mencatat, <br />
-                Ini tentang <span className="text-emerald-500 dark:text-emerald-400">Masa Depan Finansialmu</span>
+                Ini tentang <span className="text-emerald-600 dark:text-emerald-400">Ketahanan Finansial Anda</span>
               </h2>
 
               <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed font-normal">
-                Dengan Rezekify, kamu tidak hanya mengelola uang, tetapi juga membangun kebiasaan finansial yang lebih baik dan terencana.
+                Dengan Rezekify, Anda tidak hanya mengelola uang, tetapi juga membangun kebiasaan finansial yang lebih tenang dan terencana.
               </p>
             </div>
 
@@ -92,13 +92,15 @@ export default function BenefitsSection() {
               {benefits.map((item, idx) => {
                 const isActive = activeTab === idx;
                 return (
-                  <div
+                  <button
                     key={item.id}
+                    type="button"
                     onClick={() => setActiveTab(idx)}
-                    className={`p-3.5 sm:p-4 rounded-2xl cursor-pointer backdrop-blur-2xl border transition-all duration-300 flex items-center gap-3.5 ${
+                    aria-pressed={isActive}
+                    className={`w-full text-left p-3.5 sm:p-4 rounded-2xl cursor-pointer backdrop-blur-2xl border transition-all duration-300 flex items-center gap-3.5 ${
                       isActive
                         ? 'bg-teal-600/15 dark:bg-teal-600/30 border-emerald-500 shadow-lg shadow-emerald-500/15 translate-x-1.5'
-                        : 'bg-white/40 dark:bg-[#141417]/50 border-white/40 dark:border-zinc-800/80 hover:border-zinc-700/60 hover:bg-zinc-800/20'
+                        : 'bg-white/40 dark:bg-[#141417]/50 border-white/40 dark:border-zinc-800/80 hover:border-zinc-700/60 hover:bg-zinc-800/10 dark:hover:bg-zinc-800/20'
                     }`}
                   >
                     <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-all ${
@@ -114,15 +116,15 @@ export default function BenefitsSection() {
                         <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                           {item.title}
                         </h3>
-                        <span className={`text-xs font-extrabold ${isActive ? 'text-emerald-400' : 'text-slate-400 dark:text-slate-500'}`}>
+                        <span className={`text-xs font-extrabold ${isActive ? 'text-teal-700 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-400'}`}>
                           {item.number}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-300 line-clamp-1 mt-0.5 font-normal">
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-1 mt-0.5 font-normal">
                         {item.shortDesc}
                       </p>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -150,7 +152,7 @@ export default function BenefitsSection() {
                         Fokus Manfaat {current.number}
                       </span>
                     </div>
-                    <span className="text-xs font-bold text-emerald-400 bg-emerald-500/15 px-3 py-1 rounded-full border border-emerald-500/20">
+                    <span className="text-xs font-bold text-teal-700 dark:text-emerald-400 bg-emerald-500/15 px-3 py-1 rounded-full border border-emerald-500/20">
                       Analisis Rezekify
                     </span>
                   </div>
@@ -173,7 +175,7 @@ export default function BenefitsSection() {
                       <p ref={current.highlightRef} className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tabular-nums">
                         {current.highlightVal}
                       </p>
-                      <p className="text-xs font-semibold text-slate-500 dark:text-zinc-400">
+                      <p className="text-xs font-semibold text-slate-600 dark:text-zinc-400">
                         {current.highlightLabel}
                       </p>
                     </div>
@@ -182,14 +184,14 @@ export default function BenefitsSection() {
 
                 <div className="mt-6 pt-4 p-4 rounded-2xl bg-teal-500/10 dark:bg-zinc-900/60 backdrop-blur-xl border border-slate-200/80 dark:border-zinc-800/80 space-y-3 relative z-10">
                   <div className="flex justify-between items-center text-xs font-bold text-slate-800 dark:text-slate-200">
-                    <span>Mekanisme Mesin Finansial</span>
-                    <span className="text-teal-600 dark:text-teal-400 font-extrabold text-[10px] uppercase tracking-wider bg-teal-500/15 border border-teal-500/30 px-2 py-0.5 rounded-md">Deterministic Core</span>
+                    <span>Mekanisme Perlindungan Saldo</span>
+                    <span className="text-teal-700 dark:text-teal-400 font-extrabold text-[10px] uppercase tracking-wider bg-teal-500/15 border border-teal-500/30 px-2 py-0.5 rounded-md">Terproteksi</span>
                   </div>
 
                   <div className="space-y-2">
                     <div className="flex justify-between text-xs text-slate-600 dark:text-slate-300 font-medium">
-                      <span>Pemisahan Kas Bebas vs Pos Tagihan</span>
-                      <span className="font-bold text-teal-600 dark:text-teal-400">Terproteksi</span>
+                      <span>Pemisahan Saldo Bebas Pakai vs Pos Dana</span>
+                      <span className="font-bold text-teal-700 dark:text-teal-400">Otomatis</span>
                     </div>
                     <div className="w-full h-2 bg-slate-900/10 dark:bg-slate-700/60 rounded-full overflow-hidden">
                       <div className="h-full bg-gradient-to-r from-teal-700 to-teal-500 rounded-full w-full" />
@@ -198,8 +200,8 @@ export default function BenefitsSection() {
 
                   <div className="space-y-2">
                     <div className="flex justify-between text-xs text-slate-600 dark:text-slate-300 font-medium">
-                      <span>Deteksi Dini Komitmen &amp; Tagihan H-7</span>
-                      <span className="font-bold text-teal-600 dark:text-teal-400">Proaktif</span>
+                      <span>Pengingat Tagihan &amp; Komitmen H-7</span>
+                      <span className="font-bold text-teal-700 dark:text-teal-400">Proaktif</span>
                     </div>
                     <div className="w-full h-2 bg-slate-900/10 dark:bg-slate-700/60 rounded-full overflow-hidden">
                       <div className="h-full bg-gradient-to-r from-teal-700 to-teal-500 rounded-full w-full" />

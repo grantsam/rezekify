@@ -42,7 +42,7 @@ describe('EditTransactionModal Component', () => {
       />
     );
 
-    expect(screen.getByText('Edit Transaksi')).toBeInTheDocument();
+    expect(screen.getByText('Ubah Transaksi')).toBeInTheDocument();
     expect(screen.getByDisplayValue('45000')).toBeInTheDocument();
     expect(screen.getByDisplayValue('Beli Makan Siang')).toBeInTheDocument();
     expect(screen.getByDisplayValue(/Dompet Tunai/)).toBeInTheDocument();
@@ -106,7 +106,7 @@ describe('EditTransactionModal Component', () => {
     const submitBtn = screen.getByRole('button', { name: /Simpan Perubahan/i });
     fireEvent.click(submitBtn);
 
-    expect(await screen.findByText(/Nominal harus berupa angka positif/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Nominal transaksi harus lebih besar dari 0/i)).toBeInTheDocument();
     expect(updateSpy).not.toHaveBeenCalled();
   });
 

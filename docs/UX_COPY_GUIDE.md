@@ -9,6 +9,7 @@ Panduan resmi penulisan teks antarmuka (UX copy), pesan error API, dan balasan B
 Rezekify menggunakan suara *calm utilitarian fintech* dalam Bahasa Indonesia baku yang tenang, objektif, dan suportif.
 
 - **Tenang dan objektif:** Sampaikan kondisi keuangan secara faktual tanpa panik, hiperbola, atau nada menggurui.
+- **Sapaan seragam `"Anda"`:** Seluruh teks Web UI menggunakan kata ganti formal **"Anda"** secara konsisten (dilarang mencampur dengan *"kamu"* atau *"-mu"*).
 - **Zero shame / zero blame:** Jangan menyalahkan pengguna saat saldo menipis, terjadi kesalahan input, atau batas anggaran terlewati. Fokus pada solusi.
 - **Zero jargon:** Hindari istilah akuntansi atau teknis internal yang tidak perlu (misalnya *ledger*, *vault*, *payload*, *token subject*, *enum*). Gunakan istilah domain yang sudah dikunci di bawah.
 - **Zero emojis di Web UI (`frontend/src/`):** Seluruh kode sumber frontend wajib bebas dari karakter emoji (ditegakkan otomatis oleh `ZeroEmojiAudit.test.ts`; gunakan ikon `lucide-react`).
@@ -31,6 +32,8 @@ Gunakan ejaan Bahasa Indonesia baku sesuai KBBI secara konsisten:
 | `unduh` | `download` |
 | `ubah` | `edit`, `update` |
 | `hapus` | `delete` |
+| `ke depan` | `kedepan` |
+| `penuhi` | `penuhkan` |
 
 ---
 
@@ -41,9 +44,12 @@ Istilah berikut bersifat tetap dan tidak boleh dicampur-adukkan antar konsep:
 | Konsep | Istilah Resmi | Konteks & Contoh Pemakaian |
 | :--- | :--- | :--- |
 | Profil / autentikasi pengguna | **Akun** | Login, pendaftaran, profil pengguna, dan tautan Telegram (`Masuk ke Akun`, `Daftar Akun`, `Akun belum terhubung`). |
-| Dompet / sumber dana (kas, bank, e-wallet, liabilitas) | **Rekening** | Sumber atau tujuan dana transaksi (`Pilih Rekening`, `Rekening Sumber`, `Nama Rekening`, `Rekening tidak ditemukan.`). Jangan gunakan kata `Akun` untuk saldo/rekening keuangan. |
-| Brankas tabungan & tagihan tetap (`vault`) | **Pos Dana** | Judul navigasi: **Tagihan & Tabungan**. Di UI/API gunakan **Pos Dana** (`Pos Dana tidak ditemukan.`, `Lihat Semua Pos Dana`, `Pos dana tagihan tidak ditemukan.`). |
-| Anggaran harian aman (`daily_safe_runway`) | **Batas Aman Harian** | Judul metrik utama: `Batas Aman Harian`. Kata `Runway` hanya diizinkan satu kali sebagai sub-label kontekstual jika diperlukan untuk penjelasan. |
+| Dompet / sumber dana (kas, bank, e-wallet, liabilitas) | **Rekening** | Sumber atau tujuan dana transaksi (`Multi Rekening`, `Tambah Rekening`, `Ubah Rekening`, `Rekening: Bank BCA`, `Rekening tidak ditemukan.`). Jangan gunakan kata `Akun` untuk saldo/rekening keuangan. |
+| Brankas tabungan & tagihan tetap (`vault`) | **Pos Dana** | Judul navigasi Sidebar: **Tagihan & Tabungan** (BottomDock mobile: label tampak **Pos Dana** dengan `aria-label="Pos Dana: Tagihan & Tabungan"`). Di kartu/modal/aksi: **Pos Dana**, **Tambah Dana** (menggantikan `Nabung`). |
+| Anggaran harian aman (`daily_safe_runway`) | **Batas Aman Harian** | Metrik utama harian: `Batas Aman Harian` (menggantikan `Jatah Belanja Hari Ini`, `Jatah Aman`, `Daily Safe Runway`). Ambang peringatan: **Batas Minimum Waspada**. |
+| Saldo siap pakai (`safe_to_spend`) | **Saldo Bebas Pakai** | Saldo kas bersih setelah pos dana terkunci dan kewajiban siklus. |
+| Daftar seluruh mutasi (`ledger`) | **Riwayat Transaksi** | Menggantikan `Buku Besar` di seluruh navigasi, tabel, filter, dan tautan pintas. |
+| Pencatat & analis AI (`copilot`) | **Asisten AI** | Menggantikan `AI Copilot` / `Copilot`. Model bawaan: `Model Bawaan Platform (Gemini 2.5 Flash)`; kunci eksternal: `Kunci API Pribadi`. |
 | Aksi autentikasi | **Masuk / Daftar / Keluar / Kata Sandi** | Label tombol, judul form, dan pesan validasi (`Masuk`, `Daftar`, `Keluar`, `Lupa Kata Sandi`, `Kata sandi baru`). Jangan campur seperti `Masuk (Login)` atau `Password`. |
 
 ---
@@ -91,3 +97,11 @@ Setiap dialog atau konfirmasi aksi destruktif wajib:
    - `Nonaktifkan Rekening`
    - `Hapus Pos Dana`
    - `Putuskan Telegram`
+
+---
+
+## 7. Standar Aksesibilitas & Interaksi Antarmuka
+
+- **Kontrol semantik:** Seluruh elemen klik interaktif wajib menggunakan `<button type="button">` atau `<a href>` (dilarang memakai `<div onClick>`), termasuk kartu fitur/faq dan label grafik interaktif.
+- **Target sentuh & kontras:** Tombol/ikon interaktif wajib minimal `38px` (`min-h-[38px]` / `min-w-[38px]`); teks sekunder di atas latar terang minimal menggunakan `text-slate-600` (`#475569`, rasio >= 4,5:1).
+- **Preservasi draf & pengalihan fokus:** Input teks, gambar, maupun rekaman suara di `QuickCaptureBar` dan `ChatOmniInput` wajib tetap tersimpan jika pengiriman gagal agar pengguna dapat mengirim ulang tanpa mengulang input.

@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } fr
 import { DashboardSummaryResponse, Account, Vault, Category } from '../types/api';
 import { apiFetch, getAuthToken, toggleVaultLock, deleteVault } from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
+import { normalizeApiError } from '../utils/errorMessages';
 
 export interface UseDashboardDataOptions {
   autoFetch?: boolean;
@@ -102,7 +103,7 @@ export function useDashboardData(options: UseDashboardDataOptions = {}) {
           !['HEALTHY', 'WARNING', 'CRITICAL'].includes(sumData.health_status) ||
           !Array.isArray(sumData.upcoming_bills) ||
           !Array.isArray(accData) || !Array.isArray(catData) || !Array.isArray(vaultData)) {
-          throw new Error('Respons data dashboard tidak valid.');
+          throw new Error('Data ringkasan keuangan tidak lengkap. Muat ulang halaman lalu coba lagi.');
         }
         setSnapshot({ summary: sumData, accounts: accData, categories: catData, vaults: vaultData });
         const updatedAt = Date.now();
@@ -110,7 +111,14 @@ export function useDashboardData(options: UseDashboardDataOptions = {}) {
         setLastUpdatedAt(updatedAt);
         if (bumpRefresh) setRefreshKey((key) => key + 1);
       } catch (err: unknown) {
-        if (isCurrent()) setError(err instanceof Error ? err.message : 'Gagal memuat data dashboard.');
+        if (isCurrent()) {
+          setError(
+            normalizeApiError(
+              err,
+              'Ringkasan keuangan belum dapat dimuat karena gangguan koneksi atau layanan. Periksa jaringan Anda lalu coba lagi.'
+            )
+          );
+        }
       } finally {
         if (isCurrent()) {
           inFlight.current = null;
@@ -155,7 +163,12 @@ export function useDashboardData(options: UseDashboardDataOptions = {}) {
       return updated;
     } catch (err: unknown) {
       if (isActive() && mutationVersion.current === version) {
-        setVaultError(err instanceof Error ? err.message : 'Gagal mengubah status kunci pos dana.');
+        setVaultError(
+          normalizeApiError(
+            err,
+            'Status kunci pos dana gagal diubah karena gangguan koneksi atau layanan. Periksa jaringan Anda lalu coba lagi.'
+          )
+        );
       }
       return null;
     }
@@ -171,7 +184,12 @@ export function useDashboardData(options: UseDashboardDataOptions = {}) {
       return true;
     } catch (err: unknown) {
       if (isActive() && mutationVersion.current === version) {
-        setVaultError(err instanceof Error ? err.message : 'Gagal menghapus pos dana.');
+        setVaultError(
+          normalizeApiError(
+            err,
+            'Pos dana gagal dihapus karena gangguan koneksi atau layanan. Pastikan pos tidak terkunci lalu coba lagi.'
+          )
+        );
       }
       return false;
     }

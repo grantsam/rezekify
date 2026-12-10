@@ -20,6 +20,7 @@ export interface AuthContextType {
   forgotPassword?: (email: string) => Promise<string>;
   resetPassword?: (email: string, otpCode: string, newPassword: string) => Promise<string>;
   completeOAuthLogin?: () => Promise<void>;
+  refreshUser?: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -184,6 +185,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [isCurrent]);
 
+  const refreshUser = useCallback(async (): Promise<void> => {
+    if (!mounted.current || !getAuthToken()) return;
+    const version = authVersion.current;
+    const userProfile = await apiFetch<UserProfile>('/auth/me');
+    if (!isCurrent(version) || !getAuthToken()) return;
+    setUser({ ...userProfile });
+    setToken(getAuthToken());
+  }, [isCurrent]);
+
   const value = useMemo<AuthContextType>(
     () => ({
       user,
@@ -196,8 +206,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       forgotPassword,
       resetPassword,
       completeOAuthLogin,
+      refreshUser,
     }),
-    [user, token, isLoading, login, register, logout, forgotPassword, resetPassword, completeOAuthLogin]
+    [user, token, isLoading, login, register, logout, forgotPassword, resetPassword, completeOAuthLogin, refreshUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Trash2, ArrowUpRight, ArrowDownLeft, Clock, Pencil, Search, X, Lock } from 'lucide-react';
+import { Trash2, ArrowUpRight, ArrowDownLeft, ArrowLeftRight, Clock, Pencil, Search, X, Lock } from 'lucide-react';
 import { Chip, Button, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, Select, SelectItem } from '@heroui/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Account, Category, Transaction, TransactionFilterParams, Vault } from '../types/api';
@@ -27,6 +27,7 @@ interface Props {
   totalPages?: number;
   onParamsChange?: (params: TransactionFilterParams) => void;
   onPageChange?: (page: number) => void;
+  hideHeader?: boolean;
 }
 
 const DATE_FILTERS: { key: 'ALL' | 'TODAY' | '7DAYS' | 'THIS_MONTH'; label: string }[] = [
@@ -50,6 +51,7 @@ export const TransactionsTable: React.FC<Props> = ({
   totalPages,
   onParamsChange,
   onPageChange,
+  hideHeader = false,
 }) => {
   const [txToDelete, setTxToDelete] = useState<Transaction | null>(null);
   const latchedTxToDelete = useLatchedValue(txToDelete, Boolean(txToDelete));
@@ -302,10 +304,10 @@ export const TransactionsTable: React.FC<Props> = ({
     !categories?.length
   ) {
     return (
-      <div className="bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] p-8 text-center text-slate-500 dark:text-zinc-400 shadow-xl">
+      <div className="bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] p-8 text-center text-slate-600 dark:text-zinc-400 shadow-xl">
         <Clock className="w-8 h-8 mx-auto mb-2 text-emerald-500" />
         <p className="text-sm font-extrabold text-slate-800 dark:text-white">
-          Belum ada transaksi. Catat transaksi pertamamu lewat Asisten AI atau tombol + Catat Manual.
+          Belum ada transaksi. Catat transaksi pertama Anda lewat Asisten AI atau tombol Catat Manual.
         </p>
       </div>
     );
@@ -346,34 +348,46 @@ export const TransactionsTable: React.FC<Props> = ({
       minute: '2-digit',
     });
 
-    const amount = tx.ledger_entries?.[0]?.amount ?? 0;
+    const entries = tx.ledger_entries ?? [];
+    const amount = tx.amount ?? entries[0]?.amount ?? 0;
     const formattedAmount = formatRupiah(Math.abs(Number(amount)));
 
-    const isAccountDebit = tx.ledger_entries?.some((e) => Boolean(e.account_id) && e.entry_type === 'DEBIT') ?? false;
-    const isTransfer = (tx.ledger_entries?.filter((e) => Boolean(e.account_id)).length ?? 0) >= 2;
-    const isSourceIncome =
-      /gaji|income|pemasukan|terima|bonus|investasi|topup|salary/i.test(tx.description || '') ||
-      /income/i.test(tx.source_channel || '');
-    const isIncome = (isAccountDebit && !isTransfer) || isSourceIncome;
+    const accountEntries = entries.filter((e) => Boolean(e.account_id));
+    let txType: 'INCOME' | 'EXPENSE' | 'TRANSFER';
+    if (tx.type === 'TRANSFER' || accountEntries.length >= 2) {
+      txType = 'TRANSFER';
+    } else if (tx.type === 'INCOME' || tx.type === 'EXPENSE') {
+      txType = tx.type;
+    } else if (accountEntries.length === 1) {
+      // Accounting ledger convention: DEBIT on an account increases balance (INCOME), CREDIT decreases balance (EXPENSE).
+      txType = accountEntries[0].entry_type === 'DEBIT' ? 'INCOME' : 'EXPENSE';
+    } else {
+      txType = 'EXPENSE';
+    }
+
+    const isTransfer = txType === 'TRANSFER';
+    const isIncome = txType === 'INCOME';
 
     const channelChipProps = {
       TELEGRAM: { color: 'primary' as const, label: 'Telegram' },
-      AI_OMNI_INPUT: { color: 'secondary' as const, label: 'AI Omni-Input' },
+      AI_OMNI_INPUT: { color: 'secondary' as const, label: 'Asisten AI' },
       WEB_MANUAL: { color: 'default' as const, label: 'Manual' },
     }[tx.source_channel] || { color: 'default' as const, label: tx.source_channel };
 
-    const catId = tx.ledger_entries?.find((e) => e.category_id)?.category_id;
+    const catId = entries.find((e) => e.category_id)?.category_id;
     const category = categories?.find((c) => c.id === catId);
 
-    const vaultId = tx.ledger_entries?.find((e) => Boolean(e.vault_id))?.vault_id;
+    const vaultId = entries.find((e) => Boolean(e.vault_id))?.vault_id;
     const linkedVault = vaultId
-      ? (vaults?.find((v) => v.id === vaultId) || { id: vaultId, name: 'Pos Tagihan' })
+      ? (vaults?.find((v) => v.id === vaultId) || { id: vaultId, name: 'Pos Dana Tagihan' })
       : null;
 
     return {
       dateStr,
       formattedAmount,
+      txType,
       isIncome,
+      isTransfer,
       channelChipProps,
       category,
       linkedVault,
@@ -382,15 +396,19 @@ export const TransactionsTable: React.FC<Props> = ({
 
   return (
     <div className="bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[32px] overflow-hidden text-slate-900 dark:text-white shadow-2xl shadow-black/5 select-none text-left">
-      <div className="p-5 sm:p-6 border-b border-slate-200/80 dark:border-zinc-800/80 flex items-center justify-between">
-        <div>
-          <h3 className="font-black text-base sm:text-lg">Riwayat Transaksi</h3>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium mt-0.5">Pencatatan ganda deterministik & reversal otomatis</p>
+      {!hideHeader && (
+        <div className="p-5 sm:p-6 border-b border-slate-200/80 dark:border-zinc-800/80 flex items-center justify-between gap-3">
+          <div>
+            <h3 className="font-black text-base sm:text-lg">Riwayat Transaksi</h3>
+            <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium mt-0.5">
+              Semua mutasi masuk, keluar, dan transfer antar-rekening Anda.
+            </p>
+          </div>
+          <span className="text-xs font-extrabold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20 shrink-0">
+            {totalCount} mutasi
+          </span>
         </div>
-        <span className="text-xs font-extrabold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">
-          {totalCount} mutasi
-        </span>
-      </div>
+      )}
 
       {/* Filter and Search Controls */}
       <div className="p-4 sm:p-5 border-b border-slate-200/80 dark:border-zinc-800/80 flex flex-col md:flex-row md:flex-wrap lg:flex-nowrap gap-3 justify-between items-stretch md:items-center bg-slate-50/50 dark:bg-zinc-900/40">
@@ -401,9 +419,9 @@ export const TransactionsTable: React.FC<Props> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => handleSearchChange(e.target.value)}
-              placeholder="Cari transaksi atau channel..."
+              placeholder="Cari transaksi atau sumber..."
               aria-label="Cari transaksi"
-              className="w-full bg-white dark:bg-[#0c0c0e] border border-slate-200 dark:border-zinc-800 focus:border-zinc-600 rounded-2xl pl-10 pr-9 py-2 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 outline-none transition-all shadow-xs min-h-[40px]"
+              className="w-full bg-white dark:bg-[#0c0c0e] border border-slate-200 dark:border-zinc-800 focus:border-zinc-600 rounded-2xl pl-10 pr-10 py-2 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 outline-none transition-all shadow-xs min-h-[40px]"
             />
             {searchQuery && (
               <Button
@@ -412,7 +430,7 @@ export const TransactionsTable: React.FC<Props> = ({
                 variant="light"
                 onPress={handleClearSearch}
                 aria-label="Hapus pencarian"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-800 dark:hover:text-white p-1 rounded-lg min-w-[28px] min-h-[28px] w-7 h-7 flex items-center justify-center transition-colors bg-transparent"
+                className="absolute right-1 top-1/2 -translate-y-1/2 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white p-1 rounded-xl min-w-[38px] min-h-[38px] flex items-center justify-center transition-colors bg-transparent"
               >
                 <X className="w-3.5 h-3.5" />
               </Button>
@@ -519,39 +537,45 @@ export const TransactionsTable: React.FC<Props> = ({
               className={`px-3 py-1.5 text-xs font-extrabold rounded-xl transition-all min-h-[38px] flex items-center justify-center ${
                 dateFilter === filter.key
                   ? 'bg-gradient-to-r from-emerald-600 to-teal-500 text-white shadow-md shadow-emerald-900/20'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-emerald-500 bg-transparent'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-emerald-600 bg-transparent'
               }`}
             >
               {filter.label}
             </Button>
           ))}
         </div>
+
+        {hideHeader && (
+          <span className="text-xs font-extrabold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1.5 rounded-full border border-emerald-500/20 shrink-0 self-start md:self-auto">
+            {totalCount} mutasi
+          </span>
+        )}
       </div>
 
       {/* Mobile Card-View Mode (<640px) */}
       <div data-testid="transactions-mobile-cards" className="block sm:hidden divide-y divide-slate-200/80 dark:divide-white/10">
         {displayTransactions.length === 0 ? (
-          <div className="py-10 px-4 text-center text-slate-500 dark:text-slate-400 text-xs font-medium space-y-3">
+          <div className="py-10 px-4 text-center text-slate-600 dark:text-slate-400 text-xs font-medium space-y-3">
             <p>
               {hasActiveFilters
                 ? 'Tidak ada transaksi yang sesuai dengan filter pencarian.'
-                : 'Belum ada transaksi. Catat transaksi pertamamu lewat Asisten AI atau tombol + Catat Manual.'}
+                : 'Belum ada transaksi. Catat transaksi pertama Anda lewat Asisten AI atau tombol Catat Manual.'}
             </p>
             {hasActiveFilters && (
               <Button
                 size="sm"
                 variant="flat"
                 onPress={handleResetFilters}
-                className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 font-extrabold rounded-xl text-xs min-h-[36px] px-4"
+                className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 font-extrabold rounded-xl text-xs min-h-[38px] px-4"
               >
-                Reset Filter
+                Atur Ulang Filter
               </Button>
             )}
           </div>
         ) : (
           <AnimatePresence initial={false}>
             {displayTransactions.map((tx) => {
-              const { dateStr, formattedAmount, isIncome, channelChipProps, category, linkedVault } = getTxDetails(tx);
+              const { dateStr, formattedAmount, isIncome, isTransfer, channelChipProps, category, linkedVault } = getTxDetails(tx);
 
               return (
                 <motion.div
@@ -567,28 +591,36 @@ export const TransactionsTable: React.FC<Props> = ({
                       <div
                         className={`w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 shadow-xs ${
                           isIncome
-                            ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                            ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
+                            : isTransfer
+                            ? 'bg-sky-500/15 border border-sky-500/30 text-sky-700 dark:text-sky-400'
                             : 'bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-800/80 text-slate-700 dark:text-white'
                         }`}
                       >
                         {isIncome ? (
-                          <ArrowDownLeft className="w-5 h-5 text-emerald-500" />
+                          <ArrowDownLeft className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                        ) : isTransfer ? (
+                          <ArrowLeftRight className="w-5 h-5 text-sky-600 dark:text-sky-400" />
                         ) : (
                           <ArrowUpRight className="w-5 h-5 text-slate-600 dark:text-zinc-300" />
                         )}
                       </div>
                       <div className="min-w-0">
                         <p className="font-extrabold text-xs sm:text-sm text-slate-900 dark:text-white truncate">{tx.description}</p>
-                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium mt-0.5">{dateStr}</p>
+                        <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium mt-0.5">{dateStr}</p>
                       </div>
                     </div>
                     <div className="text-right whitespace-nowrap shrink-0">
                       <span
                         className={`text-xs sm:text-sm font-black font-mono tabular-nums ${
-                          isIncome ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-900 dark:text-white'
+                          isIncome
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : isTransfer
+                            ? 'text-sky-700 dark:text-sky-400'
+                            : 'text-slate-900 dark:text-white'
                         }`}
                       >
-                        {isIncome ? `+ ${formattedAmount}` : `- ${formattedAmount}`}
+                        {isIncome ? `+ ${formattedAmount}` : isTransfer ? `↔ ${formattedAmount}` : `- ${formattedAmount}`}
                       </span>
                     </div>
                   </div>
@@ -604,7 +636,7 @@ export const TransactionsTable: React.FC<Props> = ({
                         </span>
                       )}
                       {linkedVault && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-700 dark:text-violet-400 border border-violet-500/20">
                           <Lock className="w-2.5 h-2.5" />
                           {linkedVault.name}
                         </span>
@@ -615,10 +647,12 @@ export const TransactionsTable: React.FC<Props> = ({
                         className={`text-[10px] h-5 px-1.5 font-bold ${
                           isIncome
                             ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-500/10'
+                            : isTransfer
+                            ? 'text-sky-700 dark:text-sky-400 bg-sky-500/10'
                             : 'text-rose-700 dark:text-rose-400 bg-rose-500/10'
                         }`}
                       >
-                        {isIncome ? 'Pemasukan' : 'Pengeluaran'}
+                        {isIncome ? 'Pemasukan' : isTransfer ? 'Transfer' : 'Pengeluaran'}
                       </Chip>
                     </div>
 
@@ -630,9 +664,9 @@ export const TransactionsTable: React.FC<Props> = ({
                           variant="light"
                           onPress={() => onEdit(tx)}
                           isDisabled={isLoading}
-                          className="min-w-[38px] min-h-[38px] p-2 text-slate-400 hover:text-emerald-500 rounded-xl bg-transparent"
-                          aria-label="Edit transaksi"
-                          title="Edit transaksi"
+                          className="min-w-[38px] min-h-[38px] p-2 text-slate-600 dark:text-zinc-400 hover:text-emerald-600 rounded-xl bg-transparent"
+                          aria-label="Ubah transaksi"
+                          title="Ubah transaksi"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </Button>
@@ -643,7 +677,7 @@ export const TransactionsTable: React.FC<Props> = ({
                         variant="light"
                         onPress={() => setTxToDelete(tx)}
                         isDisabled={isLoading}
-                        className="min-w-[38px] min-h-[38px] p-2 text-slate-400 hover:text-rose-500 rounded-xl bg-transparent"
+                        className="min-w-[38px] min-h-[38px] p-2 text-slate-600 dark:text-zinc-400 hover:text-rose-600 rounded-xl bg-transparent"
                         aria-label="Hapus transaksi"
                         title="Hapus transaksi"
                       >
@@ -671,21 +705,21 @@ export const TransactionsTable: React.FC<Props> = ({
           <tbody className="divide-y divide-slate-200/80 dark:divide-zinc-800/80 text-xs sm:text-sm">
             {displayTransactions.length === 0 ? (
               <tr>
-                <td colSpan={3} className="py-10 px-4 text-center text-slate-500 dark:text-zinc-400 text-xs font-medium">
+                <td colSpan={3} className="py-10 px-4 text-center text-slate-600 dark:text-zinc-400 text-xs font-medium">
                   <div className="space-y-3 flex flex-col items-center">
                     <p>
                       {hasActiveFilters
                         ? 'Tidak ada transaksi yang sesuai dengan filter pencarian.'
-                        : 'Belum ada transaksi. Catat transaksi pertamamu lewat Asisten AI atau tombol + Catat Manual.'}
+                        : 'Belum ada transaksi. Catat transaksi pertama Anda lewat Asisten AI atau tombol Catat Manual.'}
                     </p>
                     {hasActiveFilters && (
                       <Button
                         size="sm"
                         variant="flat"
                         onPress={handleResetFilters}
-                        className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 font-extrabold rounded-xl text-xs min-h-[36px] px-4"
+                        className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 font-extrabold rounded-xl text-xs min-h-[38px] px-4"
                       >
-                        Reset Filter
+                        Atur Ulang Filter
                       </Button>
                     )}
                   </div>
@@ -694,7 +728,7 @@ export const TransactionsTable: React.FC<Props> = ({
             ) : (
               <AnimatePresence initial={false}>
                 {displayTransactions.map((tx) => {
-                  const { dateStr, formattedAmount, isIncome, channelChipProps, category, linkedVault } = getTxDetails(tx);
+                  const { dateStr, formattedAmount, isIncome, isTransfer, channelChipProps, category, linkedVault } = getTxDetails(tx);
 
                   return (
                     <motion.tr
@@ -703,26 +737,30 @@ export const TransactionsTable: React.FC<Props> = ({
                       initial="initial"
                       animate="enter"
                       exit="exit"
-                      className="hover:bg-zinc-800/30 transition-colors"
+                      className="hover:bg-slate-50 dark:hover:bg-zinc-800/30 transition-colors"
                     >
                       <td className="py-3.5 px-6">
                         <div className="flex items-center gap-3.5">
                           <div
                             className={`w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 shadow-xs ${
                               isIncome
-                                ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                                ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
+                                : isTransfer
+                                ? 'bg-sky-500/15 border border-sky-500/30 text-sky-700 dark:text-sky-400'
                                 : 'bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-800/80 text-slate-700 dark:text-white'
                             }`}
                           >
                             {isIncome ? (
-                              <ArrowDownLeft className="w-5 h-5 text-emerald-500" />
+                              <ArrowDownLeft className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                            ) : isTransfer ? (
+                              <ArrowLeftRight className="w-5 h-5 text-sky-600 dark:text-sky-400" />
                             ) : (
                               <ArrowUpRight className="w-5 h-5 text-slate-600 dark:text-zinc-300" />
                             )}
                           </div>
                           <div>
                             <p className="font-extrabold text-sm text-slate-900 dark:text-white">{tx.description}</p>
-                            <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-slate-500 dark:text-zinc-400 font-medium">
+                            <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-slate-600 dark:text-zinc-400 font-medium">
                               <span>{dateStr}</span>
                               <Chip size="sm" variant="flat" color={channelChipProps.color} className="text-[10px] h-5 px-1.5 font-bold">
                                 {channelChipProps.label}
@@ -733,7 +771,7 @@ export const TransactionsTable: React.FC<Props> = ({
                                 </span>
                               )}
                               {linkedVault && (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20">
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-700 dark:text-violet-400 border border-violet-500/20">
                                   <Lock className="w-2.5 h-2.5" />
                                   {linkedVault.name}
                                 </span>
@@ -744,10 +782,12 @@ export const TransactionsTable: React.FC<Props> = ({
                                 className={`text-[10px] h-5 px-1.5 font-bold ${
                                   isIncome
                                     ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-500/10'
+                                    : isTransfer
+                                    ? 'text-sky-700 dark:text-sky-400 bg-sky-500/10'
                                     : 'text-rose-700 dark:text-rose-400 bg-rose-500/10'
                                 }`}
                               >
-                                {isIncome ? 'Pemasukan' : 'Pengeluaran'}
+                                {isIncome ? 'Pemasukan' : isTransfer ? 'Transfer' : 'Pengeluaran'}
                               </Chip>
                             </div>
                           </div>
@@ -756,10 +796,14 @@ export const TransactionsTable: React.FC<Props> = ({
                       <td className="py-3.5 px-6 text-right whitespace-nowrap">
                         <span
                           className={`text-sm font-black font-mono tabular-nums ${
-                            isIncome ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-900 dark:text-white'
+                            isIncome
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : isTransfer
+                              ? 'text-sky-700 dark:text-sky-400'
+                              : 'text-slate-900 dark:text-white'
                           }`}
                         >
-                          {isIncome ? `+ ${formattedAmount}` : `- ${formattedAmount}`}
+                          {isIncome ? `+ ${formattedAmount}` : isTransfer ? `↔ ${formattedAmount}` : `- ${formattedAmount}`}
                         </span>
                       </td>
                       <td className="py-3.5 px-6 text-right whitespace-nowrap">
@@ -771,9 +815,9 @@ export const TransactionsTable: React.FC<Props> = ({
                               variant="light"
                               onPress={() => onEdit(tx)}
                               isDisabled={isLoading}
-                              className="min-w-[38px] min-h-[38px] p-2 text-slate-400 hover:text-emerald-500 rounded-xl bg-transparent"
-                              aria-label="Edit transaksi"
-                              title="Edit transaksi"
+                              className="min-w-[38px] min-h-[38px] p-2 text-slate-600 dark:text-zinc-400 hover:text-emerald-600 rounded-xl bg-transparent"
+                              aria-label="Ubah transaksi"
+                              title="Ubah transaksi"
                             >
                               <Pencil className="w-4 h-4" />
                             </Button>
@@ -784,7 +828,7 @@ export const TransactionsTable: React.FC<Props> = ({
                             variant="light"
                             onPress={() => setTxToDelete(tx)}
                             isDisabled={isLoading}
-                            className="min-w-[38px] min-h-[38px] p-2 text-slate-400 hover:text-rose-500 rounded-xl bg-transparent"
+                            className="min-w-[38px] min-h-[38px] p-2 text-slate-600 dark:text-zinc-400 hover:text-rose-600 rounded-xl bg-transparent"
                             aria-label="Hapus transaksi"
                             title="Hapus transaksi (otomatis kembalikan saldo)"
                           >
@@ -849,15 +893,15 @@ export const TransactionsTable: React.FC<Props> = ({
                 <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 font-medium">
                   Apakah Anda yakin ingin menghapus transaksi <strong className="text-slate-900 dark:text-white font-extrabold">"{latchedTxToDelete?.description}"</strong>?
                 </p>
-                <p className="text-xs text-slate-500 dark:text-emerald-200/70 mt-1 font-medium">
-                  Saldo rekening akan otomatis dikembalikan (reversal deterministik).
+                <p className="text-xs text-slate-600 dark:text-emerald-200/70 mt-1 font-medium">
+                  Pembatalan aman otomatis (saldo rekening Anda akan dikembalikan sesuai nominal transaksi ini).
                 </p>
               </ModalBody>
               <ModalFooter>
                 <Button
                   variant="light"
                   onPress={() => setTxToDelete(null)}
-                  className="text-slate-600 dark:text-slate-300 font-bold rounded-xl text-xs"
+                  className="text-slate-600 dark:text-slate-300 font-bold rounded-xl text-xs min-h-[38px]"
                 >
                   Batal
                 </Button>
@@ -870,7 +914,7 @@ export const TransactionsTable: React.FC<Props> = ({
                       await onDelete(id);
                     }
                   }}
-                  className="bg-rose-600 hover:bg-rose-500 font-extrabold text-white rounded-xl text-xs shadow-md"
+                  className="bg-rose-600 hover:bg-rose-500 font-extrabold text-white rounded-xl text-xs shadow-md min-h-[38px]"
                 >
                   Hapus Transaksi
                 </Button>

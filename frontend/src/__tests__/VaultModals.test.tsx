@@ -70,7 +70,7 @@ describe('VaultModals Components', () => {
         />
       );
 
-      expect(screen.getByText(/Nabung ke Dana Darurat/i)).toBeInTheDocument();
+      expect(screen.getByText(/Tambah Dana ke Dana Darurat/i)).toBeInTheDocument();
       expect(screen.getByText('+50rb')).toBeInTheDocument();
       expect(screen.getByText('+100rb')).toBeInTheDocument();
       expect(screen.getByText('+250rb')).toBeInTheDocument();

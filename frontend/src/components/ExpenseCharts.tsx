@@ -7,6 +7,7 @@ import { apiFetch, getAuthToken } from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { formatRupiah } from '../utils/formatters';
 import { PILL_SPRING } from '../utils/motion';
+import { normalizeApiError } from '../utils/errorMessages';
 import { SpendingBreakdownResponse, DailySpendingResponse, MonthlySpendingResponse, CashflowSummaryResponse } from '../types/api';
 
 interface Props {
@@ -83,7 +84,14 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
         const res = await apiFetch<SpendingBreakdownResponse>('/analytics/spending-breakdown?period=' + period);
         if (isCurrent() && res?.period === period) setData(res);
       } catch (err: unknown) {
-        if (isCurrent()) setError(err instanceof Error ? err.message : 'Gagal memuat analitik.');
+        if (isCurrent()) {
+          setError(
+            normalizeApiError(
+              err,
+              'Analitik pengeluaran belum dapat dimuat karena gangguan koneksi atau layanan. Periksa jaringan Anda lalu coba lagi.'
+            )
+          );
+        }
       } finally {
         if (isCurrent()) setIsLoading(false);
       }
@@ -177,7 +185,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                     className={`relative min-h-[38px] px-3.5 py-1.5 rounded-xl font-extrabold transition-colors duration-200 text-xs flex-1 text-center cursor-pointer ${
                       period === 'daily'
                         ? 'text-white'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-teal-500'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-teal-600'
                     }`}
                   >
                     {period === 'daily' && (
@@ -197,7 +205,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                     className={`relative min-h-[38px] px-3.5 py-1.5 rounded-xl font-extrabold transition-colors duration-200 text-xs flex-1 text-center cursor-pointer ${
                       period === 'monthly'
                         ? 'text-white'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-teal-500'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-teal-600'
                     }`}
                   >
                     {period === 'monthly' && (
@@ -217,7 +225,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                     className={`relative min-h-[38px] px-3.5 py-1.5 text-xs font-extrabold rounded-xl transition-colors duration-200 flex-1 text-center flex items-center justify-center cursor-pointer ${
                       period === 'cashflow'
                         ? 'text-white'
-                        : 'text-slate-500 dark:text-zinc-400 hover:text-teal-500'
+                        : 'text-slate-600 dark:text-zinc-400 hover:text-teal-600'
                     }`}
                   >
                     {period === 'cashflow' && (
@@ -236,9 +244,9 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
               </LayoutGroup>
             </div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-h-[28px]">
-              <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium truncate">
+              <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium truncate">
                 {period === 'daily'
-                  ? 'Tren belanja 7 hari terakhir vs ambang batas Daily Safe Runway'
+                  ? 'Tren belanja 7 hari terakhir vs Batas Aman Harian'
                   : period === 'cashflow'
                   ? 'Perbandingan pemasukan vs pengeluaran dan rasio tabungan siklus berjalan'
                   : 'Distribusi pengeluaran per kategori pada siklus berjalan'}
@@ -249,7 +257,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                   className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-700 dark:text-amber-300 text-xs font-mono font-extrabold shadow-xs select-none tabular-nums shrink-0"
                 >
                   <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
-                  <span>Batas Aman: Rp {Number(threshold).toLocaleString('id-ID')}/hari</span>
+                  <span>Batas Aman Harian: Rp {Number(threshold).toLocaleString('id-ID')}/hari</span>
                 </div>
               )}
             </div>
@@ -293,16 +301,16 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
             </div>
           ) : !data ? null : !hasExpenses ? (
             <div className="h-56 flex flex-col items-center justify-center text-center p-4 border border-dashed border-slate-300 dark:border-zinc-800/80 rounded-2xl">
-              <BarChart3 className="w-8 h-8 text-slate-400 dark:text-slate-600 mb-2 opacity-60" />
+              <BarChart3 className="w-8 h-8 text-slate-600 dark:text-slate-500 mb-2 opacity-70" />
               <p className="font-extrabold text-xs text-slate-800 dark:text-slate-200">Belum Ada Pengeluaran Tercatat</p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-xs mt-0.5 font-medium">
-                Unggah struk atau ketik transaksi pada Omni-Input di atas untuk melihat analitik langsung.
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 max-w-xs mt-0.5 font-medium">
+                Unggah struk atau ketik transaksi di kolom catat cepat di atas untuk melihat analitik langsung.
               </p>
             </div>
           ) : period === 'daily' && dailyData ? (
             <div
               role="region"
-              aria-label="Grafik pengeluaran 7 hari terakhir vs ambang batas aman runway"
+              aria-label="Grafik pengeluaran 7 hari terakhir vs Batas Aman Harian"
               className="space-y-3 min-h-[224px] flex flex-col justify-between"
             >
               {/* Screen-reader accessible transcript */}
@@ -313,7 +321,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                   return (
                     <span key={item.date}>
                       {item.day_label}, {item.date}: Rp {item.amount.toLocaleString('id-ID')}{' '}
-                      {isOver ? `Melebihi Jatah (+Rp ${diffOver.toLocaleString('id-ID')})` : 'Sesuai Jatah'}
+                      {isOver ? `Melebihi Batas (+Rp ${diffOver.toLocaleString('id-ID')})` : 'Sesuai Batas'}
                     </span>
                   );
                 })}
@@ -349,13 +357,13 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                   <line x1="60" y1="20" x2="540" y2="20" stroke="currentColor" strokeDasharray="4 4" className="text-slate-200 dark:text-zinc-800" strokeWidth="1" />
 
                   {/* Y-axis Ticks */}
-                  <text x="52" y="140" textAnchor="end" dominantBaseline="middle" className="text-[10px] font-mono fill-slate-400 dark:fill-zinc-500 font-semibold select-none">
+                  <text x="52" y="140" textAnchor="end" dominantBaseline="middle" className="text-[10px] font-mono fill-slate-600 dark:fill-zinc-400 font-semibold select-none">
                     Rp 0
                   </text>
-                  <text x="52" y="80" textAnchor="end" dominantBaseline="middle" className="text-[10px] font-mono fill-slate-400 dark:fill-zinc-500 font-semibold select-none">
+                  <text x="52" y="80" textAnchor="end" dominantBaseline="middle" className="text-[10px] font-mono fill-slate-600 dark:fill-zinc-400 font-semibold select-none">
                     Rp {Math.round(maxDailyAmount / 2).toLocaleString('id-ID')}
                   </text>
-                  <text x="52" y="20" textAnchor="end" dominantBaseline="middle" className="text-[10px] font-mono fill-slate-400 dark:fill-zinc-500 font-semibold select-none">
+                  <text x="52" y="20" textAnchor="end" dominantBaseline="middle" className="text-[10px] font-mono fill-slate-600 dark:fill-zinc-400 font-semibold select-none">
                     Rp {Math.round(maxDailyAmount).toLocaleString('id-ID')}
                   </text>
 
@@ -399,7 +407,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                           fill="transparent"
                           className="cursor-pointer focus:outline-none"
                           tabIndex={0}
-                          aria-label={`${item.day_label}, ${item.date}: Rp ${item.amount.toLocaleString('id-ID')} (${isOver ? 'Melebihi Jatah' : 'Sesuai Jatah'})`}
+                          aria-label={`${item.day_label}, ${item.date}: Rp ${item.amount.toLocaleString('id-ID')} (${isOver ? 'Melebihi Batas' : 'Sesuai Batas'})`}
                           onMouseEnter={() => setHoveredDayIndex(idx)}
                           onMouseLeave={() => setHoveredDayIndex(null)}
                           onFocus={() => setHoveredDayIndex(idx)}
@@ -461,8 +469,8 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                         }`}
                       >
                         {isOver
-                          ? `Melebihi Jatah (+Rp ${diffOver.toLocaleString('id-ID')})`
-                          : 'Sesuai Jatah'}
+                          ? `Melebihi Batas (+Rp ${diffOver.toLocaleString('id-ID')})`
+                          : 'Sesuai Batas'}
                       </span>
                     </div>
                   );
@@ -472,18 +480,22 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
               {/* Day Labels Row */}
               <div className="flex justify-between pl-14 pr-4 pt-2 border-b border-slate-200/80 dark:border-zinc-800/80 pb-2">
                 {dailyData.items.map((item, idx) => (
-                  <div
+                  <button
                     key={item.date}
+                    type="button"
                     onMouseEnter={() => setHoveredDayIndex(idx)}
                     onMouseLeave={() => setHoveredDayIndex(null)}
-                    className={`text-center text-[11px] font-bold cursor-pointer transition-colors ${
+                    onFocus={() => setHoveredDayIndex(idx)}
+                    onBlur={() => setHoveredDayIndex(null)}
+                    onClick={() => setHoveredDayIndex(hoveredDayIndex === idx ? null : idx)}
+                    className={`inline-flex items-center justify-center text-center text-[11px] font-bold cursor-pointer transition-colors min-h-[38px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                       hoveredDayIndex === idx
-                        ? 'text-emerald-500 font-extrabold'
-                        : 'text-slate-500 dark:text-slate-400'
+                        ? 'text-emerald-600 dark:text-emerald-400 font-extrabold'
+                        : 'text-slate-600 dark:text-slate-400'
                     }`}
                   >
                     {item.day_label}
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -538,7 +550,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                   })()}
 
                   {/* Donut Center Display */}
-                  <text x="80" y="74" textAnchor="middle" className="text-[11px] font-bold fill-slate-500 dark:fill-zinc-400 select-none">
+                  <text x="80" y="74" textAnchor="middle" className="text-[11px] font-bold fill-slate-600 dark:fill-zinc-400 select-none">
                     Total
                   </text>
                   <text x="80" y="94" textAnchor="middle" className="text-sm font-extrabold font-mono fill-slate-900 dark:fill-white tabular-nums select-none">
@@ -570,11 +582,15 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                       : 'bg-emerald-500';
 
                   return (
-                    <div
+                    <button
                       key={item.category_id || item.category_name}
+                      type="button"
                       onMouseEnter={() => setHoveredCategoryIndex(idx)}
                       onMouseLeave={() => setHoveredCategoryIndex(null)}
-                      className={`p-2 rounded-xl transition-all cursor-pointer ${
+                      onFocus={() => setHoveredCategoryIndex(idx)}
+                      onBlur={() => setHoveredCategoryIndex(null)}
+                      onClick={() => setHoveredCategoryIndex(hoveredCategoryIndex === idx ? null : idx)}
+                      className={`w-full text-left p-2 rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                         isHovered
                           ? 'bg-slate-100/90 dark:bg-zinc-800/80 shadow-xs'
                           : 'hover:bg-slate-50 dark:hover:bg-zinc-900/50'
@@ -591,13 +607,13 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                           </span>
                         </div>
                         <div className="flex items-center gap-2 font-mono tabular-nums shrink-0 ml-2">
-                          <span className="text-slate-500 dark:text-zinc-400 font-bold text-[11px]">
+                          <span className="text-slate-600 dark:text-zinc-400 font-bold text-[11px]">
                             {item.percentage}%
                           </span>
                           <span className="text-slate-800 dark:text-slate-200 font-extrabold">
                             Rp {item.amount.toLocaleString('id-ID')}
                             {hasBudget && item.budget_limit && (
-                              <span className="text-slate-400 dark:text-zinc-500 font-normal">
+                              <span className="text-slate-600 dark:text-zinc-400 font-normal">
                                 {' '}/ Rp {item.budget_limit.toLocaleString('id-ID')}
                               </span>
                             )}
@@ -607,29 +623,29 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                       <div className="flex items-center justify-between gap-2 mb-1.5">
                         {hasBudget ? (
                           status === 'OVER_BUDGET' ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20">
                               <TrendingUp className="w-3 h-3 text-rose-500 shrink-0" />
                               <span>Lewat {formatRupiah(Math.abs(diff))}</span>
                             </span>
                           ) : status === 'WARNING' ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
                               <AlertTriangle className="w-3 h-3 text-amber-500 shrink-0" />
                               <span>Sisa {formatRupiah(diff)}</span>
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
                               <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
                               <span>Sisa {formatRupiah(diff)}</span>
                             </span>
                           )
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700/60">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700/60">
                             <Target className="w-3 h-3 shrink-0" />
-                            <span>Tanpa limit</span>
+                            <span>Tanpa batas anggaran</span>
                           </span>
                         )}
                         {hasBudget && item.budget_spent_pct != null && (
-                          <span className="text-[10px] font-mono text-slate-400 dark:text-zinc-500 font-semibold">
+                          <span className="text-[10px] font-mono text-slate-600 dark:text-zinc-400 font-semibold">
                             {Math.round(item.budget_spent_pct)}% terpakai
                           </span>
                         )}
@@ -637,7 +653,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                       {hasBudget ? (
                         <div
                           role="progressbar"
-                          aria-label={`${item.category_name} budget: ${Math.round(item.budget_spent_pct || 0)}%`}
+                          aria-label={`Anggaran ${item.category_name}: ${Math.round(item.budget_spent_pct || 0)}%`}
                           aria-valuenow={Math.min(100, item.budget_spent_pct || 0)}
                           aria-valuemin={0}
                           aria-valuemax={100}
@@ -669,7 +685,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                           />
                         </div>
                       )}
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -725,7 +741,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                       />
 
                       {/* Center Text */}
-                      <text x="80" y="65" textAnchor="middle" className="text-[10px] font-bold fill-slate-500 dark:fill-zinc-400 select-none">
+                      <text x="80" y="65" textAnchor="middle" className="text-[10px] font-bold fill-slate-600 dark:fill-zinc-400 select-none">
                         Rasio Tabungan
                       </text>
                       <text x="80" y="85" textAnchor="middle" data-testid="center-savings-rate" className="text-base font-black font-mono fill-slate-900 dark:fill-white tabular-nums select-none">
@@ -735,7 +751,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                         x="80"
                         y="102"
                         textAnchor="middle"
-                        className={`text-[10px] font-extrabold select-none ${cashflowData.net_cashflow >= 0 ? 'fill-emerald-500' : 'fill-rose-500'}`}
+                        className={`text-[10px] font-extrabold select-none ${cashflowData.net_cashflow >= 0 ? 'fill-emerald-600 dark:fill-emerald-400' : 'fill-rose-600 dark:fill-rose-400'}`}
                       >
                         {cashflowData.net_cashflow >= 0 ? 'Surplus' : 'Defisit'}
                       </text>
@@ -749,7 +765,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                 {/* Telemetry Cards in 2-col layout */}
                 <div className="grid grid-cols-2 gap-3">
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-zinc-900/50 border border-slate-200/80 dark:border-zinc-800/80">
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-zinc-400 font-semibold mb-1">
+                    <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-zinc-400 font-semibold mb-1">
                       <div className="p-1 rounded-md bg-emerald-500/10 text-emerald-500">
                         <TrendingUp className="w-3.5 h-3.5" />
                       </div>
@@ -761,7 +777,7 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                   </div>
 
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-zinc-900/50 border border-slate-200/80 dark:border-zinc-800/80">
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-zinc-400 font-semibold mb-1">
+                    <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-zinc-400 font-semibold mb-1">
                       <div className="p-1 rounded-md bg-rose-500/10 text-rose-500">
                         <TrendingDown className="w-3.5 h-3.5" />
                       </div>
@@ -776,9 +792,9 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                 {/* Net Cashflow row */}
                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-zinc-900/50 border border-slate-200/80 dark:border-zinc-800/80 flex items-center justify-between gap-2">
                   <div>
-                    <span className="text-xs text-slate-500 dark:text-zinc-400 font-semibold block">Arus Kas Bersih</span>
+                    <span className="text-xs text-slate-600 dark:text-zinc-400 font-semibold block">Arus Kas Bersih</span>
                     <span className={`text-sm sm:text-base font-black font-mono tabular-nums ${
-                      cashflowData.net_cashflow >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                      cashflowData.net_cashflow >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'
                     }`}>
                       {cashflowData.net_cashflow < 0
                         ? `-Rp ${Math.abs(cashflowData.net_cashflow).toLocaleString('id-ID')}`
@@ -787,17 +803,17 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                   </div>
                   <div>
                     {cashflowData.status === 'HEALTHY' ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
                         <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
                         <span>Sangat Sehat</span>
                       </span>
                     ) : cashflowData.status === 'WARNING' ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
                         <AlertTriangle className="w-3 h-3 text-amber-500 shrink-0" />
                         <span>Cukup Seimbang</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20">
                         <AlertTriangle className="w-3 h-3 text-rose-500 shrink-0" />
                         <span>Arus Kas Negatif</span>
                       </span>
@@ -808,8 +824,8 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
                 {/* Savings Rate Progress Bar */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-500 dark:text-zinc-400 font-semibold">Rasio Tabungan</span>
-                    <span className="text-slate-400 dark:text-zinc-500 font-medium text-[11px]">
+                    <span className="text-slate-600 dark:text-zinc-400 font-semibold">Rasio Tabungan</span>
+                    <span className="text-slate-600 dark:text-zinc-400 font-medium text-[11px]">
                       Target Ideal: 20%
                     </span>
                   </div>
@@ -846,19 +862,19 @@ export const ExpenseCharts: React.FC<Props> = ({ refreshTrigger = 0 }) => {
         {period === 'daily' && dailyData && hasExpenses ? (
           <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 font-bold px-2 pt-3 min-h-[38px]">
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Sesuai Jatah
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Sesuai Batas
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> Melebihi Jatah
+              <span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> Melebihi Batas
             </span>
           </div>
         ) : period === 'monthly' && monthlyData && hasExpenses ? (
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold px-2 pt-3 min-h-[38px]">
+          <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 font-semibold px-2 pt-3 min-h-[38px]">
             <span>{monthlyData.items.length} Kategori Pengeluaran Terdata</span>
             <span>Distribusi Siklus Berjalan</span>
           </div>
         ) : period === 'cashflow' && cashflowData ? (
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold px-2 pt-3 min-h-[38px]">
+          <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 font-semibold px-2 pt-3 min-h-[38px]">
             <span className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Pemasukan
             </span>

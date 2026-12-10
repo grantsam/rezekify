@@ -8,13 +8,13 @@ describe('AISpotlightHero Component', () => {
     render(<AISpotlightHero onOpenChat={onOpenChat} />);
 
     expect(screen.getByText('Asisten AI Rezekify')).toBeInTheDocument();
-    expect(screen.getByText(/Catat mutasi sekejap/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Buka AI Copilot/i })).toBeInTheDocument();
+    expect(screen.getByText(/Catat transaksi sekejap/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Buka Asisten AI/i })).toBeInTheDocument();
 
     expect(screen.getByText('Makan siang 35rb Gopay')).toBeInTheDocument();
     expect(screen.getByText('Unggah struk kasir')).toBeInTheDocument();
     expect(screen.getByText('Catat via pesan suara')).toBeInTheDocument();
-    expect(screen.getByText('Cek jatah aman hari ini')).toBeInTheDocument();
+    expect(screen.getByText('Cek Batas Aman Harian')).toBeInTheDocument();
   });
 
   it('calls onOpenChat with prompt text when a chip is clicked', () => {
@@ -30,19 +30,19 @@ describe('AISpotlightHero Component', () => {
     expect(onOpenChat).toHaveBeenCalledWith('Unggah struk kasir');
   });
 
-  it('calls onOpenChat without arguments when Buka AI Copilot button is clicked', () => {
+  it('calls onOpenChat without arguments when Buka Asisten AI button is clicked', () => {
     const onOpenChat = vi.fn();
     render(<AISpotlightHero onOpenChat={onOpenChat} />);
 
-    const openChatBtn = screen.getByRole('button', { name: /Buka AI Copilot/i });
+    const openChatBtn = screen.getByRole('button', { name: /Buka Asisten AI/i });
     fireEvent.click(openChatBtn);
     expect(onOpenChat).toHaveBeenCalledWith();
   });
 
-  it('applies semantic teal button styling and minimum 38px touch target on Buka AI Copilot button', () => {
+  it('applies semantic teal button styling and minimum 38px touch target on Buka Asisten AI button', () => {
     render(<AISpotlightHero onOpenChat={vi.fn()} />);
 
-    const ctaBtn = screen.getByRole('button', { name: /Buka AI Copilot/i });
+    const ctaBtn = screen.getByRole('button', { name: /Buka Asisten AI/i });
     expect(ctaBtn).toHaveClass('bg-teal-600', 'hover:bg-teal-700', 'min-h-[38px]');
     expect(ctaBtn.className).not.toContain('#0F766E');
     expect(ctaBtn.className).not.toContain('#10B981');

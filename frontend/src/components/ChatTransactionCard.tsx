@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowUpRight, Loader2, XCircle } from 'lucide-react';
+import { ArrowUpRight, Loader2, Trash2 } from 'lucide-react';
 import { TransactionSummary } from '../types/api';
+import { normalizeApiError } from '../utils/errorMessages';
 
 export interface ChatTransactionCardProps {
   transaction: TransactionSummary;
@@ -26,6 +27,7 @@ export const ChatTransactionCard: React.FC<ChatTransactionCardProps> = ({
   const [isCancelled, setIsCancelled] = useState(Boolean(isInitiallyCancelled));
   const [isCanceling, setIsCanceling] = useState(false);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     setIsCancelled(Boolean(isInitiallyCancelled));
@@ -34,11 +36,18 @@ export const ChatTransactionCard: React.FC<ChatTransactionCardProps> = ({
   const handleCancel = async () => {
     if (isCanceling || isCancelled) return;
     setIsCanceling(true);
+    setDeleteError(null);
     try {
       await onCancel(transaction.id);
       setIsCancelled(true);
+      setConfirmingCancel(false);
     } catch (err) {
-      console.error('Failed to cancel transaction:', err);
+      setDeleteError(
+        normalizeApiError(
+          err,
+          'Transaksi gagal dihapus karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        )
+      );
     } finally {
       setIsCanceling(false);
     }
@@ -64,14 +73,14 @@ export const ChatTransactionCard: React.FC<ChatTransactionCardProps> = ({
           <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-extrabold bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-zinc-800/80">
             {transaction.category_name}
           </span>
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-bold bg-slate-100/80 dark:bg-zinc-900/60 text-slate-500 dark:text-slate-400 border border-slate-200/60 dark:border-zinc-800/60">
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-bold bg-slate-100/80 dark:bg-zinc-900/60 text-slate-600 dark:text-slate-400 border border-slate-200/60 dark:border-zinc-800/60">
             {transaction.account_name}
           </span>
         </div>
         {isCancelled && (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
-            <XCircle className="w-3 h-3 text-slate-400" />
-            Dibatalkan
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+            <Trash2 className="w-3 h-3 text-slate-600 dark:text-slate-400" />
+            Dihapus
           </span>
         )}
       </div>
@@ -88,7 +97,7 @@ export const ChatTransactionCard: React.FC<ChatTransactionCardProps> = ({
 
       {/* Sisa Saldo */}
       {transaction.account_balance_after != null && (
-        <div className="text-xs text-slate-500 dark:text-zinc-400 font-medium flex items-center justify-between pt-2 border-t border-slate-200/80 dark:border-zinc-800/80">
+        <div className="text-xs text-slate-600 dark:text-zinc-400 font-medium flex items-center justify-between pt-2 border-t border-slate-200/80 dark:border-zinc-800/80">
           <span>Sisa saldo {transaction.account_name}:</span>
           <span className="font-extrabold font-mono tabular-nums text-slate-900 dark:text-slate-100">
             {formatCurrency(transaction.account_balance_after)}
@@ -96,48 +105,62 @@ export const ChatTransactionCard: React.FC<ChatTransactionCardProps> = ({
         </div>
       )}
 
-      {/* Actions — cancel is a hard delete, so it always requires an explicit confirmation */}
-      <div className="flex items-center gap-2 pt-1">
+      {deleteError && (
+        <div
+          role="alert"
+          className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs font-semibold text-rose-700 dark:text-rose-300"
+        >
+          {deleteError}
+        </div>
+      )}
+
+      {/* Actions — hard delete always requires explicit confirmation with consequence disclosure */}
+      <div className="flex flex-wrap items-center gap-2 pt-1">
         {!isCancelled ? (
           confirmingCancel ? (
-            <>
-              <span className="text-xs font-bold text-slate-600 dark:text-slate-300 truncate">
-                Hapus transaksi ini?
-              </span>
-              <button
-                type="button"
-                onClick={handleCancel}
-                disabled={isCanceling}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold min-h-[38px] text-white bg-rose-600 hover:bg-rose-500 active:scale-[0.98] transition-all disabled:opacity-50 disabled:pointer-events-none"
-                aria-label="Ya, Batalkan Transaksi"
-              >
-                {isCanceling ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Membatalkan...</span>
-                  </>
-                ) : (
-                  <span>Ya, Batalkan</span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmingCancel(false)}
-                className="inline-flex items-center justify-center px-3 py-1.5 rounded-xl text-xs font-bold min-h-[38px] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-zinc-800 active:scale-[0.98] transition-all"
-                aria-label="Jangan batalkan"
-              >
-                <span>Batal</span>
-              </button>
-            </>
+            <div className="w-full space-y-2 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30">
+              <p className="text-xs font-bold text-rose-700 dark:text-rose-300 leading-relaxed">
+                Hapus transaksi ini? Saldo rekening akan otomatis dikembalikan.
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCancel}
+                  disabled={isCanceling}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold min-h-[38px] text-white bg-rose-600 hover:bg-rose-500 active:scale-[0.98] transition-all disabled:opacity-50 disabled:pointer-events-none"
+                  aria-label="Ya, Hapus Transaksi"
+                >
+                  {isCanceling ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Menghapus...</span>
+                    </>
+                  ) : (
+                    <span>Ya, Hapus Transaksi</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmingCancel(false);
+                    setDeleteError(null);
+                  }}
+                  className="inline-flex items-center justify-center px-3 py-1.5 rounded-xl text-xs font-bold min-h-[38px] text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-zinc-800 active:scale-[0.98] transition-all"
+                  aria-label="Batal hapus transaksi"
+                >
+                  <span>Batal</span>
+                </button>
+              </div>
+            </div>
           ) : (
             <button
               type="button"
               onClick={() => setConfirmingCancel(true)}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold min-h-[38px] text-rose-600 dark:text-rose-300 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 active:scale-[0.98] transition-all"
-              aria-label="Batalkan Transaksi"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold min-h-[38px] text-rose-700 dark:text-rose-300 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 active:scale-[0.98] transition-all"
+              aria-label="Hapus Transaksi"
             >
-              <XCircle className="w-3.5 h-3.5" />
-              <span>Batalkan Transaksi</span>
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Hapus Transaksi</span>
             </button>
           )
         ) : null}
@@ -146,11 +169,11 @@ export const ChatTransactionCard: React.FC<ChatTransactionCardProps> = ({
           <button
             type="button"
             onClick={onViewLedger}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold min-h-[38px] text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-zinc-800 hover:bg-zinc-700 hover:text-slate-900 dark:hover:text-white border border-slate-200/80 dark:border-zinc-800/80 active:scale-[0.98] transition-all ml-auto"
-            aria-label="Buka di Buku Besar"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold min-h-[38px] text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 hover:text-slate-900 dark:hover:text-white border border-slate-200/80 dark:border-zinc-800/80 active:scale-[0.98] transition-all ml-auto"
+            aria-label="Buka di Riwayat Transaksi"
           >
-            <span>Buka di Buku Besar</span>
-            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400" />
+            <span>Buka di Riwayat Transaksi</span>
+            <ArrowUpRight className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
           </button>
         )}
       </div>

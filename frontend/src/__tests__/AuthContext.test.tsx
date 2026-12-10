@@ -590,4 +590,42 @@ describe('AuthContext and useAuth hook', () => {
     expect(result.current.user).toBeNull();
     expect(result.current.token).toBeNull();
   });
+
+  it('refreshUser updates user state and ignores stale completion after logout', async () => {
+    apiClient.setAuthToken('active-token');
+    let callCount = 0;
+    const staleRefresh = deferred<typeof profile>();
+    vi.spyOn(apiClient, 'apiFetch').mockImplementation(async (endpoint) => {
+      if (endpoint === '/auth/me') {
+        callCount += 1;
+        if (callCount === 1) return profile as any;
+        if (callCount === 2) return { ...profile, full_name: 'Nama Baru' } as any;
+        return staleRefresh.promise as any;
+      }
+      return {} as any;
+    });
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
+
+    await act(async () => {
+      await result.current.refreshUser?.();
+    });
+    expect(result.current.user?.full_name).toBe('Nama Baru');
+
+    let pendingRefresh!: Promise<void>;
+    act(() => {
+      pendingRefresh = result.current.refreshUser!();
+    });
+    await act(async () => {
+      await result.current.logout();
+    });
+    await act(async () => {
+      staleRefresh.resolve({ ...profile, full_name: 'Stale Name' });
+      await pendingRefresh;
+    });
+
+    expect(result.current.isAuthenticated).toBe(false);
+    expect(result.current.user).toBeNull();
+  });
 });

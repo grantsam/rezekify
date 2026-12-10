@@ -24,6 +24,7 @@ import { TAUT_EASE } from '../utils/motion';
 import { DashboardSummaryResponse, Vault, Account, Transaction } from '../types/api';
 import { formatRupiah } from '../utils/formatters';
 import { generateSurvivalGuidance, SurvivalGuidance } from '../utils/survivalGuidance';
+import { normalizeApiError } from '../utils/errorMessages';
 import { ExpenseCharts } from './ExpenseCharts';
 import { CycleSummaryBand } from './CycleSummaryBand';
 import { TopCategoriesCard } from './TopCategoriesCard';
@@ -65,6 +66,7 @@ export interface OverviewViewProps {
   onNavigateToLedger?: () => void;
   onNavigateToVaults: () => void;
   onOpenCreateAccount: () => void;
+  onEditAccount?: (account: Account) => void;
   onOpenSimulateModal?: () => void;
   onOpenManualModal?: () => void;
   onOpenLumpSumModal?: () => void;
@@ -88,6 +90,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   onNavigateToLedger,
   onNavigateToVaults,
   onOpenCreateAccount,
+  onEditAccount,
   onOpenManualModal,
   onOpenLumpSumModal,
   onOpenChat,
@@ -118,14 +121,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     const dailyDrop = Math.max(0, currentDailyRunway - projectedDailyRunway);
 
     let status: 'HEALTHY' | 'WARNING' | 'CRITICAL' = 'HEALTHY';
-    let statusCopy = `Belanja aman. Jatah harian Anda masih di atas batas aman operasional (${formatRupiah(safeThreshold)}/hari).`;
+    let statusCopy = `Belanja aman. Batas Aman Harian Anda masih di atas batas minimum waspada (${formatRupiah(safeThreshold)}/hari).`;
 
     if (isDeficit || projectedDailyRunway <= 0) {
       status = 'CRITICAL';
-      statusCopy = 'Peringatan Defisit: Nominal melebihi saldo bebas pakai saat ini!';
+      statusCopy = 'Peringatan Defisit: Nominal melebihi Saldo Bebas Pakai saat ini!';
     } else if (projectedDailyRunway < safeThreshold) {
       status = 'WARNING';
-      statusCopy = `Waspada: Jatah belanja harian turun di bawah batas aman (${formatRupiah(safeThreshold)}/hari).`;
+      statusCopy = `Waspada: Batas Aman Harian turun di bawah batas minimum waspada (${formatRupiah(safeThreshold)}/hari).`;
     }
 
     return {
@@ -207,10 +210,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const handleQuickCaptureSubmit = async (
     input: string | { text: string; file: File | null },
     fileArg?: File | null
-  ) => {
+  ): Promise<boolean> => {
     const textStr = typeof input === 'string' ? input.trim() : (input.text || '').trim();
     const fileObj = typeof input === 'string' ? fileArg : input.file;
-    if (!textStr && !fileObj) return;
+    if (!textStr && !fileObj) return true;
 
     setIsQuickCaptureLoading(true);
     try {
@@ -227,17 +230,22 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       if (onRefreshData) {
         await onRefreshData();
       }
-    } catch (err: any) {
+      return true;
+    } catch (err: unknown) {
       setQuickCaptureToast({
-        text: err?.message || 'Gagal mencatat transaksi.',
+        text: normalizeApiError(
+          err,
+          'Transaksi gagal dicatat karena gangguan koneksi atau layanan. Periksa jaringan Anda lalu coba lagi.'
+        ),
         isError: true,
       });
+      return false;
     } finally {
       setIsQuickCaptureLoading(false);
     }
   };
 
-  const handleQuickCaptureVoiceSubmit = async (blob: Blob, caption?: string) => {
+  const handleQuickCaptureVoiceSubmit = async (blob: Blob, caption?: string): Promise<boolean> => {
     setIsQuickCaptureLoading(true);
     try {
       const res = await apiClient.submitChatVoice(blob, caption);
@@ -248,11 +256,16 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       if (onRefreshData) {
         await onRefreshData();
       }
-    } catch (err: any) {
+      return true;
+    } catch (err: unknown) {
       setQuickCaptureToast({
-        text: err?.message || 'Gagal memproses pesan suara.',
+        text: normalizeApiError(
+          err,
+          'Pesan suara gagal diproses karena gangguan koneksi atau layanan. Pastikan suara jelas lalu coba lagi.'
+        ),
         isError: true,
       });
+      return false;
     } finally {
       setIsQuickCaptureLoading(false);
     }
@@ -291,7 +304,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         };
       default:
         return {
-          label: status || 'UNKNOWN',
+          label: status || 'TIDAK DIKETAHUI',
           color: 'default' as const,
           chipClass: 'bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-300 dark:border-zinc-700',
           titleColor: 'text-zinc-500 dark:text-zinc-400',
@@ -308,6 +321,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const isOverspent = remainingBudget < 0;
 
   const spentPercentage = dailyRunway > 0 ? Math.min(100, Math.max(0, Math.round((todaySpent / dailyRunway) * 100))) : (todaySpent > 0 ? 100 : 0);
+  const dueSoonCount = (summary?.upcoming_bills ?? []).filter((b) => b.days_until_due <= 7).length;
 
   const handleOpenCashflowTab = () => {
     setSearchParams((prev) => {
@@ -320,7 +334,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const errorNotice = error && (
     <div role="alert" className="p-4 rounded-2xl border bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300 flex flex-wrap items-center justify-between gap-3 text-sm">
       <div>
-        <p className="font-bold">{hasLoaded ? 'Pembaruan dashboard gagal' : 'Dashboard belum dapat dimuat'}</p>
+        <p className="font-bold">{hasLoaded ? 'Pembaruan ringkasan gagal' : 'Ringkasan belum dapat dimuat'}</p>
         <p>{error}</p>
         {hasLoaded && <p>Menampilkan data terakhir yang berhasil dimuat.</p>}
       </div>
@@ -334,7 +348,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   if (!hasLoaded || !summary) {
     return errorNotice || (
-      <div role="status" aria-label="Memuat dashboard" aria-busy="true" data-testid="overview-bento-skeleton" className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
+      <div role="status" aria-label="Memuat ringkasan" aria-busy="true" data-testid="overview-bento-skeleton" className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
         {[1, 2, 3].map((i) => (
           <div key={i} aria-hidden="true" className="bg-white/80 dark:bg-[#141417]/90 border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] p-6 animate-pulse min-h-[260px] space-y-6">
             <div className="h-3 w-28 bg-slate-200 dark:bg-zinc-800 rounded-md" />
@@ -365,10 +379,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 </div>
                 <div>
                   <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
-                    Mulai Hitung Batas Belanja Harian
+                    Mulai Hitung Batas Aman Harian
                   </h2>
                   <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 leading-relaxed mt-1">
-                    Tambahkan rekening atau dompet pertama Anda (BCA, GoPay, atau Tunai) untuk mengaktifkan telemetri runway otomatis dan kalkulasi belanja harian bebas risiko.
+                    Tambahkan rekening atau dompet pertama Anda (BCA, GoPay, atau Tunai) untuk mengaktifkan perhitungan otomatis dan melihat batas belanja harian yang aman.
                   </p>
                 </div>
               </div>
@@ -377,7 +391,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 startContent={<Building2 className="w-4 h-4" />}
                 className="font-extrabold text-xs py-2.5 px-5 min-h-[42px] rounded-2xl shrink-0 bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white shadow-lg shadow-teal-950/25 active:scale-[0.97] transition-all duration-200 cursor-pointer"
               >
-                + Tambah Rekening Pertama
+                Tambah Rekening Pertama
               </Button>
             </CardBody>
           </Card>
@@ -424,21 +438,28 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               return (
                 <div
                   key={acc.id}
-                  className={`flex items-center gap-2 px-3.5 py-1.5 min-h-[38px] rounded-full shadow-xs shrink-0 transition-all duration-200 ${
+                  className={`flex items-center gap-1.5 px-3 py-1 min-h-[38px] rounded-full shadow-xs shrink-0 transition-all duration-200 ${
                     isLiability
                       ? 'bg-rose-500/5 dark:bg-rose-500/10 border border-rose-500/30 dark:border-rose-500/20 text-rose-950 dark:text-rose-100 hover:border-rose-500/50'
                       : 'bg-white/80 dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800 text-slate-800 dark:text-zinc-200 hover:border-emerald-500/40'
                   }`}
                 >
-                  <AccIcon className={`w-3.5 h-3.5 shrink-0 ${isLiability ? 'text-rose-500' : 'text-emerald-500'}`} />
-                  <span className="font-semibold text-slate-700 dark:text-zinc-300">{acc.name}:</span>
-                  <span
-                    className={`font-mono font-bold tabular-nums ${
-                      isLiability ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'
-                    }`}
+                  <button
+                    type="button"
+                    onClick={() => onEditAccount?.(acc)}
+                    aria-label={`Ubah rekening ${acc.name}`}
+                    className="flex items-center gap-2 min-h-[38px] text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded-full px-0.5"
                   >
-                    {isLiability ? `Tagihan ${formatRupiah(acc.current_balance)}` : formatRupiah(acc.current_balance)}
-                  </span>
+                    <AccIcon className={`w-3.5 h-3.5 shrink-0 ${isLiability ? 'text-rose-500' : 'text-emerald-500'}`} />
+                    <span className="font-semibold text-slate-700 dark:text-zinc-300">{acc.name}:</span>
+                    <span
+                      className={`font-mono font-bold tabular-nums ${
+                        isLiability ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
+                      {isLiability ? `Tagihan ${formatRupiah(acc.current_balance)}` : formatRupiah(acc.current_balance)}
+                    </span>
+                  </button>
                   {isLiability && Number(acc.current_balance) > 0 && (
                     <button
                       type="button"
@@ -446,7 +467,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                         e.stopPropagation();
                         onOpenManualModal?.();
                       }}
-                      className="ml-1 px-2.5 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-600 dark:text-rose-300 text-[10px] font-extrabold transition-all active:scale-[0.97] cursor-pointer select-none"
+                      className="ml-1 px-3 py-1.5 min-h-[38px] rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-700 dark:text-rose-300 text-[10px] font-extrabold transition-all active:scale-[0.97] cursor-pointer select-none"
                       aria-label={`Lunasi tagihan ${acc.name}`}
                     >
                       Lunasi
@@ -471,7 +492,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       {/* ponytail: 3-card bento KPI header; upgrade to customizable widget grid if users require card reordering */}
       <motion.div variants={overviewItemVariants}>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
-            {/* Card 1: Jatah Belanja Hari Ini */}
+            {/* Card 1: Batas Aman Harian */}
             <Card className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5 p-6 flex flex-col justify-between">
               <CardBody className="p-0 flex flex-col justify-between h-full space-y-4">
                 <div>
@@ -481,22 +502,22 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     </span>
                     <span className={`w-2 h-2 rounded-full ${statusConfig.dotColor || 'bg-emerald-500'}`} />
                   </div>
-                  <p className="text-xs font-bold text-slate-500 dark:text-zinc-400">Jatah Belanja Hari Ini</p>
+                  <p className="text-xs font-bold text-slate-600 dark:text-zinc-400">Batas Aman Harian</p>
                   <div className="flex items-baseline gap-1.5 mt-1">
                     <span className="text-2xl sm:text-3xl font-mono font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
                       {formatRupiah(dailyRunway)}
                     </span>
-                    <span className="text-slate-500 dark:text-zinc-400 text-xs font-bold">/ hari</span>
+                    <span className="text-slate-600 dark:text-zinc-400 text-xs font-bold">/ hari</span>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
-                    Batas belanja harianmu biar tetap aman sampai siklus baru.
+                  <p className="text-[11px] text-slate-600 dark:text-zinc-400 mt-1">
+                    Batas belanja harian Anda agar tetap aman sampai siklus baru.
                   </p>
 
                   {/* Progress bar */}
                   <div className="mt-3.5 space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-zinc-400">
                       <span>Terpakai: <strong className="text-slate-900 dark:text-white font-mono">{formatRupiah(todaySpent)}</strong></span>
-                      <span className={isOverspent ? 'text-amber-500 font-bold' : 'text-emerald-500 font-bold font-mono'}>
+                      <span className={isOverspent ? 'text-amber-700 dark:text-amber-400 font-bold' : 'text-emerald-700 dark:text-emerald-400 font-bold font-mono'}>
                         {isOverspent ? `+${formatRupiah(Math.abs(remainingBudget))}` : `Sisa ${formatRupiah(remainingBudget)}`}
                       </span>
                     </div>
@@ -529,32 +550,32 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               </CardBody>
             </Card>
 
-            {/* Card 2: Uang Bebas Pakai */}
+            {/* Card 2: Saldo Bebas Pakai */}
             <Card className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5 p-6 flex flex-col justify-between">
               <CardBody className="p-0 flex flex-col justify-between h-full space-y-4">
                 <div>
                   <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 dark:border-zinc-800/60 pb-3 mb-3">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-500">
-                      UANG BEBAS PAKAI
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                      SALDO BEBAS PAKAI
                     </span>
                     <Wallet className="w-3.5 h-3.5 text-emerald-500" />
                   </div>
-                  <p className="text-xs font-bold text-slate-500 dark:text-zinc-400">Siap Digunakan</p>
+                  <p className="text-xs font-bold text-slate-600 dark:text-zinc-400">Siap Digunakan</p>
                   <div className="flex items-baseline gap-1.5 mt-1">
                     <span className="text-2xl sm:text-3xl font-mono font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
                       {formatRupiah(summary?.operational_free_cash ?? 0)}
                     </span>
                   </div>
                   {Number(summary?.total_liability_debt || 0) > 0 && (
-                    <div data-testid="liability-debt-badge" className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/10 border border-rose-500/20 text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                    <div data-testid="liability-debt-badge" className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/10 border border-rose-500/20 text-[10px] font-bold text-rose-700 dark:text-rose-400">
                       <CreditCard className="w-3 h-3 text-rose-500 shrink-0" />
                       <span>Tagihan Berjalan: {formatRupiah(summary?.total_liability_debt || 0)}</span>
                     </div>
                   )}
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-2">
-                    Sisa uang yang bebas kamu pakai jajan tanpa ganggu tagihan & tabungan.
+                  <p className="text-[11px] text-slate-600 dark:text-zinc-400 mt-2">
+                    Sisa dana yang bebas Anda gunakan tanpa mengganggu tagihan dan tabungan.
                   </p>
-                  <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-zinc-800/60 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                  <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-zinc-800/60 flex items-center justify-between text-[11px] text-slate-600 dark:text-zinc-400">
                     <span>Total Kas: <strong className="font-mono text-slate-700 dark:text-zinc-200">{formatRupiah(summary?.total_liquid_cash ?? 0)}</strong></span>
                     <span>{summary?.days_remaining ?? 0} hari lagi</span>
                   </div>
@@ -572,28 +593,36 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               </CardBody>
             </Card>
 
-            {/* Card 3: Sudah Diamankan di Pos */}
+            {/* Card 3: Diamankan di Pos Dana */}
             <Card className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5 p-6 flex flex-col justify-between">
               <CardBody className="p-0 flex flex-col justify-between h-full space-y-4">
                 <div>
                   <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 dark:border-zinc-800/60 pb-3 mb-3">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-500 dark:text-amber-400">
-                      SUDAH DIAMANKAN DI POS
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                      DIAMANKAN DI POS DANA
                     </span>
                     <Lock className="w-3.5 h-3.5 text-amber-500" />
                   </div>
-                  <p className="text-xs font-bold text-slate-500 dark:text-zinc-400">Tabungan & Tagihan</p>
+                  <p className="text-xs font-bold text-slate-600 dark:text-zinc-400">Tagihan &amp; Tabungan</p>
                   <div className="flex items-baseline gap-1.5 mt-1">
                     <span className="text-2xl sm:text-3xl font-mono font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
                       {formatRupiah(summary?.vault_locked_cash ?? 0)}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-2">
-                    Disisihkan untuk bayar tagihan dan tabungan impianmu.
+                  <p className="text-[11px] text-slate-600 dark:text-zinc-400 mt-2">
+                    Disisihkan untuk membayar tagihan dan tabungan impian Anda.
                   </p>
-                  <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-zinc-800/60 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
-                    <span>{vaults.length} Pos Aktif</span>
-                    <span className="text-emerald-500 font-bold">H-7 Bersih</span>
+                  <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-zinc-800/60 flex items-center justify-between text-[11px] text-slate-600 dark:text-zinc-400">
+                    <span>{vaults.length} Pos Dana Aktif</span>
+                    <span
+                      className={
+                        dueSoonCount > 0
+                          ? 'text-amber-700 dark:text-amber-400 font-bold'
+                          : 'text-emerald-700 dark:text-emerald-400 font-bold'
+                      }
+                    >
+                      {dueSoonCount > 0 ? `${dueSoonCount} Tagihan H-7` : 'H-7 Bersih'}
+                    </span>
                   </div>
                 </div>
 
@@ -604,14 +633,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   className="w-full min-h-[40px] text-xs font-extrabold rounded-2xl bg-slate-100 dark:bg-zinc-900/80 text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800/80 transition-all active:scale-[0.97] cursor-pointer"
                   startContent={<Layers className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
                 >
-                  Bagi Uang ke Pos (Lump-Sum)
+                  Alokasikan Dana ke Pos
                 </Button>
               </CardBody>
             </Card>
           </div>
       </motion.div>
 
-      {/* IN-PLACE WHAT-IF SIMULATION DRAWER */}
+      {/* PANEL SIMULASI PENGELUARAN IN-PLACE */}
       <AnimatePresence>
         {isSimulationOpen && (
           <motion.div
@@ -633,14 +662,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <div className="flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-emerald-500 shrink-0" />
                     <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                      Simulasi Pra-Belanja (What-If)
+                      Simulasi Rencana Belanja
                     </h3>
                   </div>
                   <Button
                     size="sm"
                     variant="light"
                     onPress={handleResetSimulation}
-                    className="text-xs text-slate-500 dark:text-zinc-400 hover:text-rose-500 min-h-[38px] px-2.5 rounded-xl font-bold self-end sm:self-auto"
+                    className="text-xs text-slate-600 dark:text-zinc-400 hover:text-rose-500 min-h-[38px] px-2.5 rounded-xl font-bold self-end sm:self-auto"
                   >
                     <RotateCcw className="w-3.5 h-3.5 mr-1" />
                     Reset
@@ -653,26 +682,26 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     htmlFor="simulation-nominal-input"
                     className="text-xs font-bold text-slate-700 dark:text-zinc-300 block"
                   >
-                    Rencana Belanja (Pengeluaran Luar Rutinitas)
+                    Rencana Belanja (Pengeluaran di Luar Rutinitas)
                   </label>
 
                   <div className="relative flex items-center">
-                    <span className="absolute left-3.5 text-sm font-bold text-slate-400 dark:text-zinc-500 select-none">
+                    <span className="absolute left-3.5 text-sm font-bold text-slate-600 dark:text-zinc-400 select-none">
                       Rp
                     </span>
                     <input
                       id="simulation-nominal-input"
                       type="text"
                       inputMode="numeric"
-                      placeholder="Misal: 150.000"
+                      placeholder="Contoh: 150.000"
                       value={simulationInputValue}
                       onChange={(e) => handleNominalInputChange(e.target.value)}
-                      className="w-full pl-11 pr-4 py-2.5 bg-white dark:bg-zinc-950/80 border border-slate-200/80 dark:border-zinc-700/80 rounded-2xl text-sm font-mono font-bold text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 transition-all"
+                      className="w-full pl-11 pr-4 py-2.5 bg-white dark:bg-zinc-950/80 border border-slate-200/80 dark:border-zinc-700/80 rounded-2xl text-sm font-mono font-bold text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 transition-all"
                     />
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 mr-1 select-none">
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400 mr-1 select-none">
                       Tambah Cepat:
                     </span>
                     {[
@@ -699,7 +728,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   {/* Realita Saat Ini */}
                   <div className="bg-white dark:bg-zinc-950/60 border border-slate-200/80 dark:border-zinc-800/80 rounded-2xl p-4 flex flex-col justify-between space-y-3">
                     <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-zinc-800/60 pb-2.5">
-                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
                         Realita Saat Ini
                       </span>
                       <Chip
@@ -712,26 +741,26 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     </div>
 
                     <div>
-                      <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                        Jatah Harian Saat Ini
+                      <div className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                        Batas Aman Harian Saat Ini
                       </div>
                       <div className="flex items-baseline gap-1.5 mt-0.5">
                         <span className="text-xl sm:text-2xl font-mono font-black text-slate-900 dark:text-white tabular-nums">
                           {formatRupiah(summary?.daily_safe_runway ?? 0)}
                         </span>
-                        <span className="text-slate-500 dark:text-zinc-400 text-xs font-bold">/ hari</span>
+                        <span className="text-slate-600 dark:text-zinc-400 text-xs font-bold">/ hari</span>
                       </div>
                     </div>
 
                     <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-zinc-800/60 text-xs">
                       <div className="flex items-center justify-between text-slate-600 dark:text-zinc-400">
-                        <span>Sisa Jatah Hari Ini:</span>
+                        <span>Sisa Batas Hari Ini:</span>
                         <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums">
                           {formatRupiah(remainingBudget)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-slate-600 dark:text-zinc-400">
-                        <span>Saldo Bebas Operasional:</span>
+                        <span>Saldo Bebas Pakai:</span>
                         <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums">
                           {formatRupiah(summary?.operational_free_cash ?? 0)}
                         </span>
@@ -764,7 +793,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                             ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30'
                             : simulationResults.status === 'WARNING'
                             ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30'
-                            : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+                            : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30'
                         }`}
                       >
                         {simulationResults.status === 'CRITICAL'
@@ -776,8 +805,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     </div>
 
                     <div>
-                      <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                        Proyeksi Jatah Harian
+                      <div className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                        Proyeksi Batas Aman Harian
                       </div>
                       <div className="flex items-baseline gap-1.5 mt-0.5">
                         <span
@@ -786,19 +815,19 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                             simulationResults.status === 'CRITICAL'
                               ? 'text-rose-600 dark:text-rose-400'
                               : simulationResults.status === 'WARNING'
-                              ? 'text-amber-600 dark:text-amber-400'
-                              : 'text-emerald-600 dark:text-emerald-400'
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-emerald-700 dark:text-emerald-400'
                           }`}
                         >
                           {formatRupiah(simulationResults.projectedDailyRunway)}
                         </span>
-                        <span className="text-slate-500 dark:text-zinc-400 text-xs font-bold">/ hari</span>
+                        <span className="text-slate-600 dark:text-zinc-400 text-xs font-bold">/ hari</span>
                       </div>
-                      <div className="text-xs font-medium text-slate-500 dark:text-zinc-400 mt-1 flex items-center gap-1">
+                      <div className="text-xs font-medium text-slate-600 dark:text-zinc-400 mt-1 flex items-center gap-1">
                         <span>Dampak:</span>
                         <span
                           data-testid="simulation-daily-drop"
-                          className="font-mono font-bold text-rose-500 dark:text-rose-400 tabular-nums"
+                          className="font-mono font-bold text-rose-600 dark:text-rose-400 tabular-nums"
                         >
                           -{formatRupiah(simulationResults.dailyDrop)}
                         </span>
@@ -808,7 +837,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
                     <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-zinc-800/60 text-xs">
                       <div className="flex items-center justify-between text-slate-600 dark:text-zinc-400">
-                        <span>Sisa Saldo Bebas:</span>
+                        <span>Sisa Saldo Bebas Pakai:</span>
                         <span
                           data-testid="projected-free-cash"
                           className="font-mono font-bold text-slate-900 dark:text-white tabular-nums"
@@ -822,8 +851,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                             simulationResults.status === 'CRITICAL'
                               ? 'text-rose-600 dark:text-rose-400 font-semibold'
                               : simulationResults.status === 'WARNING'
-                              ? 'text-amber-600 dark:text-amber-400 font-semibold'
-                              : 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                              ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                              : 'text-emerald-700 dark:text-emerald-400 font-semibold'
                           }
                         >
                           {simulationResults.statusCopy}
@@ -835,8 +864,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
                 {/* Action Footer Bridge */}
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Simulasi murni evaluasi visual & tidak mengubah saldo atau buku besar.
+                  <p className="text-[11px] text-slate-600 dark:text-zinc-400">
+                    Simulasi murni evaluasi visual dan tidak mengubah saldo atau riwayat transaksi Anda.
                   </p>
                   <Button
                     onPress={() => {
@@ -906,10 +935,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       size="sm"
                       variant="light"
                       onPress={onNavigateToVaults}
-                      className="min-h-[38px] text-xs font-bold rounded-xl text-slate-700 dark:text-zinc-300 hover:text-teal-500 active:scale-[0.97] transition-all cursor-pointer"
+                      className="min-h-[38px] text-xs font-bold rounded-xl text-slate-700 dark:text-zinc-300 hover:text-teal-600 active:scale-[0.97] transition-all cursor-pointer"
                       endContent={<ArrowRight className="w-3.5 h-3.5" />}
                     >
-                      Lihat Pos Pengeluaran
+                      Lihat Pos Dana
                     </Button>
                   </>
                 )}
@@ -965,7 +994,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     onPress={onNavigateToVaults}
                     aria-label="Lihat Semua Pos Dana"
                     endContent={<ArrowRight className="w-3.5 h-3.5" />}
-                    className="text-xs font-bold text-slate-500 dark:text-zinc-400 hover:text-teal-500 bg-transparent p-1 min-h-[38px] rounded-xl active:scale-[0.97] transition-all duration-200 cursor-pointer"
+                    className="text-xs font-bold text-slate-600 dark:text-zinc-400 hover:text-teal-600 bg-transparent p-1 min-h-[38px] rounded-xl active:scale-[0.97] transition-all duration-200 cursor-pointer"
                   >
                     Lihat Semua Pos Dana
                   </Button>
@@ -988,8 +1017,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   ))}
                 </div>
               ) : vaults.length === 0 ? (
-                <div className="py-8 text-center text-xs text-slate-500 dark:text-zinc-400 font-medium my-auto">
-                  Belum ada pos dana aktif.
+                <div className="py-8 text-center text-xs text-slate-600 dark:text-zinc-400 font-medium my-auto">
+                  Belum ada Pos Dana aktif.
                 </div>
               ) : (
                 <div className="space-y-3 my-auto">
@@ -1009,11 +1038,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                           </span>
                           <div className="flex items-center gap-1.5">
                             {vault.is_locked ? (
-                              <Lock className="w-3 h-3 text-slate-400" />
+                              <Lock className="w-3 h-3 text-slate-600 dark:text-zinc-400" />
                             ) : (
-                              <Unlock className="w-3 h-3 text-slate-400" />
+                              <Unlock className="w-3 h-3 text-slate-600 dark:text-zinc-400" />
                             )}
-                            <span className="text-[10px] font-mono font-bold text-emerald-400">{pct}%</span>
+                            <span className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-400">{pct}%</span>
                           </div>
                         </div>
 
@@ -1035,7 +1064,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
                         <div className="flex items-center justify-between text-[11px] font-mono font-bold tabular-nums">
                           <span className="text-slate-900 dark:text-white">{formatRupiah(vault.allocated_amount)}</span>
-                          <span className="text-slate-400 dark:text-zinc-500">/ {formatRupiah(vault.target_amount)}</span>
+                          <span className="text-slate-600 dark:text-zinc-400">/ {formatRupiah(vault.target_amount)}</span>
                         </div>
 
                         {(onDepositVault || onPayBillVault) && (
@@ -1044,7 +1073,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onPayBillVault?.(vault)}
-                                className="w-full py-1.5 px-3 rounded-xl text-[11px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition-all text-center min-h-[38px] flex items-center justify-center cursor-pointer select-none active:scale-[0.97]"
+                                className="w-full py-1.5 px-3 rounded-xl text-[11px] font-extrabold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition-all text-center min-h-[38px] flex items-center justify-center cursor-pointer select-none active:scale-[0.97]"
                               >
                                 Bayar Tagihan
                               </button>
@@ -1054,7 +1083,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                                 onClick={() => onDepositVault?.(vault)}
                                 className="w-full py-1.5 px-3 rounded-xl text-[11px] font-extrabold bg-teal-500/15 text-teal-700 dark:text-teal-400 border border-teal-500/30 hover:bg-teal-500/25 transition-all text-center min-h-[38px] flex items-center justify-center cursor-pointer select-none active:scale-[0.97]"
                               >
-                                + Nabung
+                                Tambah Dana
                               </button>
                             )}
                           </div>

@@ -55,14 +55,14 @@ export const TopCategoriesCard: React.FC<TopCategoriesCardProps> = ({ refreshTri
             <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Kategori Teratas</h3>
           </div>
           {data.items.length > 0 && (
-            <span className="text-[10px] font-bold text-slate-400 dark:text-zinc-500 font-mono tabular-nums">
+            <span className="text-[10px] font-bold text-slate-600 dark:text-zinc-400 font-mono tabular-nums">
               Total {formatRupiah(data.total_spent)} · {data.items.length} kategori
             </span>
           )}
         </div>
 
         {data.items.length === 0 ? (
-          <p className="py-4 text-center text-xs text-slate-500 dark:text-zinc-400 font-medium">
+          <p className="py-4 text-center text-xs text-slate-600 dark:text-zinc-400 font-medium">
             Belum ada pengeluaran tercatat pada periode ini.
           </p>
         ) : topItems.map((item) => {
@@ -114,11 +114,11 @@ export const TopCategoriesCard: React.FC<TopCategoriesCardProps> = ({ refreshTri
                 />
               </div>
               {item.budget_limit ? (
-                <p className="text-[10px] text-slate-400 dark:text-zinc-500 font-medium font-mono tabular-nums">
+                <p className="text-[10px] text-slate-600 dark:text-zinc-400 font-medium font-mono tabular-nums">
                   Anggaran {formatRupiah(item.budget_limit)} · {pct}% terpakai
                 </p>
               ) : (
-                <p className="text-[10px] text-slate-400 dark:text-zinc-500 font-medium">
+                <p className="text-[10px] text-slate-600 dark:text-zinc-400 font-medium">
                   {item.percentage}% dari pengeluaran siklus
                 </p>
               )}

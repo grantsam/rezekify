@@ -5,6 +5,7 @@ import { Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, Button } from '@
 import { AvailableAIModel } from '../types/api';
 import {
   MAX_UPLOAD_BYTES,
+  MEDIA_CONSTRAINT_HINT,
   MEDIA_ERROR_MESSAGES,
   formatRecordingDuration,
   resolveSupportedAudioMimeType,
@@ -15,9 +16,18 @@ export function getModelOptionKey(option: AvailableAIModel): string {
   return `${option.source}:${option.profile_id || 'system'}:${option.model}`;
 }
 
+function formatModelDisplayLabel(option: AvailableAIModel): string {
+  if (option.source === 'SYSTEM') {
+    return option.label
+      ? option.label.replace(/^Shared Platform/i, 'Model Bawaan Platform')
+      : 'Model Bawaan Platform (Gemini 2.5 Flash)';
+  }
+  return option.label;
+}
+
 export interface ChatOmniInputProps {
-  onSubmit: (text: string, file: File | null) => Promise<void> | void;
-  onVoiceSubmit: (blob: Blob, caption?: string) => Promise<void> | void;
+  onSubmit: (text: string, file: File | null) => Promise<void | boolean> | void | boolean;
+  onVoiceSubmit: (blob: Blob, caption?: string) => Promise<void | boolean> | void | boolean;
   isLoading?: boolean;
   placeholder?: string;
   initialPrompt?: string;
@@ -42,6 +52,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
 }) => {
   const [text, setText] = useState<string>(initialPrompt || '');
   const [file, setFile] = useState<File | null>(null);
+  const [pendingAudio, setPendingAudio] = useState<Blob | null>(null);
   const [isRecording, setIsRecording] = useState<boolean>(false);
   const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
   const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
@@ -84,10 +95,17 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
     };
   }, []);
 
+  const handleFileUpdate: React.Dispatch<React.SetStateAction<File | null>> = (value) => {
+    setFile(value);
+    if (value !== null) {
+      setPendingAudio(null);
+    }
+  };
+
   const handleFileChange = (selectedFile: File | null) =>
     validateAndCompressReceiptFile(selectedFile, {
       setError: setInputError,
-      setFile,
+      setFile: handleFileUpdate,
       clearInput: () => {
         if (fileInputRef.current) {
           fileInputRef.current.value = '';
@@ -123,25 +141,44 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
     }
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     const trimmed = text.trim();
-    if ((!trimmed && !file) || isLoading) return;
+    if ((!trimmed && !file && !pendingAudio) || isLoading) return;
 
-    onSubmit(trimmed, file);
-    setText('');
-    setFile(null);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
-    if (textareaRef.current) {
-      textareaRef.current.style.height = '44px';
+    try {
+      let result: void | boolean;
+      if (pendingAudio && !file) {
+        result = await onVoiceSubmit(pendingAudio, trimmed || undefined);
+        if ((result as unknown) !== false) {
+          setPendingAudio(null);
+          setText('');
+          if (textareaRef.current) {
+            textareaRef.current.style.height = '44px';
+          }
+        }
+        return;
+      }
+
+      result = await onSubmit(trimmed, file);
+      if ((result as unknown) !== false) {
+        setText('');
+        setFile(null);
+        if (fileInputRef.current) {
+          fileInputRef.current.value = '';
+        }
+        if (textareaRef.current) {
+          textareaRef.current.style.height = '44px';
+        }
+      }
+    } catch {
+      // Preserve draft text and attached media when submission rejects so the user can retry.
     }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      handleSubmit();
+      void handleSubmit();
     }
   };
 
@@ -166,19 +203,29 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
         }
       };
 
-      recorder.onstop = () => {
+      recorder.onstop = async () => {
         const audioBlob = new Blob(audioChunksRef.current, {
           type: recorder.mimeType || 'audio/webm',
         });
+        cleanupRecordingState();
         if (audioBlob.size > MAX_UPLOAD_BYTES) {
           setInputError(MEDIA_ERROR_MESSAGES.FILE_TOO_LARGE);
-          cleanupRecordingState();
           return;
         }
         if (audioBlob.size > 0) {
-          onVoiceSubmit(audioBlob, text.trim() || undefined);
+          const caption = text.trim() || undefined;
+          try {
+            const result = await onVoiceSubmit(audioBlob, caption);
+            if ((result as unknown) === false) {
+              setPendingAudio(audioBlob);
+            } else {
+              setPendingAudio(null);
+              setText('');
+            }
+          } catch {
+            setPendingAudio(audioBlob);
+          }
         }
-        cleanupRecordingState();
       };
 
       recorder.start(250);
@@ -230,7 +277,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
     cleanupRecordingState();
   };
 
-  const isSubmitDisabled = isLoading || (!text.trim() && !file);
+  const isSubmitDisabled = isLoading || (!text.trim() && !file && !pendingAudio);
 
   return (
     <div
@@ -260,7 +307,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
             type="button"
             onClick={() => setInputError(null)}
             aria-label="Tutup pesan kesalahan"
-            className="text-rose-600 dark:text-rose-300 hover:text-rose-800 dark:hover:text-white p-0.5 rounded shrink-0"
+            className="text-rose-700 dark:text-rose-300 hover:text-rose-900 dark:hover:text-white min-w-[38px] min-h-[38px] inline-flex items-center justify-center p-1.5 rounded-xl shrink-0"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -310,7 +357,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
               type="button"
               onClick={handleCancelRecording}
               aria-label="Batalkan rekaman"
-              className="min-w-[36px] min-h-[36px] p-2 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 active:scale-95 transition-all"
+              className="min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 active:scale-95 transition-all"
             >
               <X className="w-4 h-4" />
             </button>
@@ -318,7 +365,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
               type="button"
               onClick={handleStopRecording}
               aria-label="Selesai dan kirim pesan suara"
-              className="min-w-[36px] min-h-[36px] px-3.5 py-1.5 inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs shadow-md shadow-rose-600/20 transition-all"
+              className="min-w-[38px] min-h-[38px] px-3.5 py-1.5 inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs shadow-md shadow-rose-600/20 transition-all"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
               <span>Selesai</span>
@@ -328,17 +375,34 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
       ) : (
         <div className="flex flex-col p-2.5 sm:p-3 gap-2 text-left">
           {/* Attached receipt / image chip preview */}
-          {file && (
-            <div className="flex items-center gap-2 self-start px-2.5 py-1 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-bold text-emerald-700 dark:text-emerald-400">
-              <span className="max-w-[240px] truncate">{file.name}</span>
-              <button
-                type="button"
-                onClick={handleRemoveFile}
-                aria-label="Hapus lampiran"
-                className="p-1 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-500 transition-colors"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
+          {(file || pendingAudio) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {file && (
+                <div className="flex items-center gap-1.5 self-start px-2.5 py-0.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                  <span className="max-w-[240px] truncate">{file.name}</span>
+                  <button
+                    type="button"
+                    onClick={handleRemoveFile}
+                    aria-label="Hapus lampiran"
+                    className="p-1.5 min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-400 hover:text-rose-600 transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+              {pendingAudio && !file && (
+                <div className="flex items-center gap-1.5 self-start px-2.5 py-0.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs font-bold text-amber-800 dark:text-amber-300">
+                  <span className="max-w-[240px] truncate">Rekaman suara siap dikirim ulang</span>
+                  <button
+                    type="button"
+                    onClick={() => setPendingAudio(null)}
+                    aria-label="Hapus lampiran suara"
+                    className="p-1.5 min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-400 hover:text-rose-600 transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -350,9 +414,9 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
             onChange={(e) => setText(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={isLoading}
-            placeholder={placeholder || 'Tanya atau catat keuangan...'}
+            placeholder={placeholder || 'Tanya atau catat keuangan Anda...'}
             aria-label="Pesan chat keuangan"
-            className="w-full bg-transparent text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 font-medium focus:outline-none resize-none min-h-[44px] max-h-[160px] py-1.5 px-2 overflow-y-auto leading-relaxed"
+            className="w-full bg-transparent text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-600 dark:placeholder:text-slate-400 font-medium focus:outline-none resize-none min-h-[44px] max-h-[160px] py-1.5 px-2 overflow-y-auto leading-relaxed"
           />
 
           {/* Bottom actions toolbar */}
@@ -371,7 +435,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
                 disabled={isLoading}
                 aria-label="Unggah struk atau gambar"
                 title="Unggah struk atau gambar (JPEG, PNG, WebP)"
-                className="min-w-[36px] min-h-[36px] p-2 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10 active:scale-95 transition-all disabled:opacity-50 disabled:pointer-events-none shrink-0"
+                className="min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-400 hover:text-emerald-600 hover:bg-emerald-500/10 active:scale-95 transition-all disabled:opacity-50 disabled:pointer-events-none shrink-0"
               >
                 <Paperclip className="w-4 h-4" />
               </button>
@@ -381,8 +445,8 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
                 onClick={handleStartRecording}
                 disabled={isLoading}
                 aria-label="Rekam pesan suara"
-                title="Rekam pesan suara mutasi atau pertanyaan"
-                className="min-w-[36px] min-h-[36px] p-2 inline-flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10 active:scale-95 transition-all disabled:opacity-50 disabled:pointer-events-none shrink-0"
+                title="Rekam pesan suara mutasi atau pertanyaan Anda"
+                className="min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-400 hover:text-emerald-600 hover:bg-emerald-500/10 active:scale-95 transition-all disabled:opacity-50 disabled:pointer-events-none shrink-0"
               >
                 <Mic className="w-4 h-4" />
               </button>
@@ -397,13 +461,13 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
                       aria-label="Pilih model AI"
                       data-testid="in-chat-model-selector"
                       startContent={<Cpu className="w-3.5 h-3.5 shrink-0 text-teal-600 dark:text-teal-400" />}
-                      endContent={<ChevronDown className="w-3.5 h-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />}
-                      className="min-h-[36px] h-9 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-zinc-900 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800 text-slate-800 dark:text-zinc-100 text-xs font-semibold max-w-[140px] sm:max-w-[240px]"
+                      endContent={<ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-600 dark:text-zinc-400" />}
+                      className="min-h-[38px] h-9 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-zinc-900 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800 text-slate-800 dark:text-zinc-100 text-xs font-semibold max-w-[140px] sm:max-w-[240px]"
                     >
                       <span className="truncate">
                         {isSwitchingModel
                           ? 'Mengganti...'
-                          : (activeModelLabel || availableModels[0].label)}
+                          : (activeModelLabel || formatModelDisplayLabel(availableModels[0]))}
                       </span>
                     </Button>
                   </DropdownTrigger>
@@ -421,15 +485,18 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
                     }}
                     className="max-w-[300px]"
                   >
-                    {availableModels.map((opt) => (
-                      <DropdownItem
-                        key={getModelOptionKey(opt)}
-                        textValue={opt.label}
-                        description={opt.source === 'SYSTEM' ? 'Bawaan platform' : opt.profile_name}
-                      >
-                        {opt.label}
-                      </DropdownItem>
-                    ))}
+                    {availableModels.map((opt) => {
+                      const displayLabel = formatModelDisplayLabel(opt);
+                      return (
+                        <DropdownItem
+                          key={getModelOptionKey(opt)}
+                          textValue={displayLabel}
+                          description={opt.source === 'SYSTEM' ? 'Model bawaan platform' : opt.profile_name}
+                        >
+                          {displayLabel}
+                        </DropdownItem>
+                      );
+                    })}
                   </DropdownMenu>
                 </Dropdown>
               )}
@@ -437,7 +504,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
 
             <button
               type="button"
-              onClick={handleSubmit}
+              onClick={() => void handleSubmit()}
               disabled={isSubmitDisabled}
               aria-label="Kirim pesan"
               title="Kirim pesan (Enter, Shift+Enter untuk baris baru)"
@@ -450,6 +517,10 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
               )}
             </button>
           </div>
+
+          <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium px-2">
+            {MEDIA_CONSTRAINT_HINT}
+          </p>
         </div>
       )}
     </div>

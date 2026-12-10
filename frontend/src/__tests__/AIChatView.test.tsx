@@ -106,7 +106,7 @@ describe('AIChatView Component', () => {
     vi.mocked(apiClient.getChatMessages).mockResolvedValue([
       { id: '1', role: 'user', content: 'pesan lama', created_at: new Date().toISOString() },
     ]);
-    vi.mocked(apiClient.clearChatMessages).mockRejectedValue(new Error('clear failed'));
+    vi.mocked(apiClient.clearChatMessages).mockRejectedValue(new Error(''));
 
     render(<AIChatView onNavigateToLedger={vi.fn()} onDataMutated={vi.fn()} />);
     await waitFor(() => {
@@ -118,7 +118,7 @@ describe('AIChatView Component', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(
-        'Gagal menghapus riwayat percakapan. Periksa koneksi lalu coba lagi.'
+        'Riwayat percakapan gagal dihapus karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
       );
     });
   });
@@ -181,16 +181,17 @@ describe('AIChatView Component', () => {
       expect(screen.getByText('Nasi Padang')).toBeInTheDocument();
     });
 
-    const cancelBtn = screen.getByRole('button', { name: /^batalkan transaksi$/i });
+    const cancelBtn = screen.getByRole('button', { name: /^hapus transaksi$/i });
     fireEvent.click(cancelBtn);
 
-    const confirmBtn = screen.getByRole('button', { name: /ya, batalkan/i });
+    expect(screen.getByText(/Saldo rekening akan otomatis dikembalikan\./i)).toBeInTheDocument();
+    const confirmBtn = screen.getByRole('button', { name: /ya, hapus/i });
     fireEvent.click(confirmBtn);
 
     await waitFor(() => {
       expect(apiClient.deleteTransaction).toHaveBeenCalledWith('tx-to-cancel-1');
       expect(onDataMutated).toHaveBeenCalled();
-      expect(screen.getByText('Dibatalkan')).toBeInTheDocument();
+      expect(screen.getByText('Dihapus')).toBeInTheDocument();
     });
   });
 
@@ -219,7 +220,7 @@ describe('AIChatView Component', () => {
       expect(screen.getByText('Kopi Kenangan')).toBeInTheDocument();
     });
 
-    const viewLedgerBtn = screen.getByRole('button', { name: /buka di buku besar/i });
+    const viewLedgerBtn = screen.getByRole('button', { name: /buka di riwayat transaksi/i });
     fireEvent.click(viewLedgerBtn);
 
     expect(onNavigateToLedger).toHaveBeenCalledTimes(1);
@@ -240,6 +241,7 @@ describe('AIChatView Component', () => {
         screen.getByText('Layanan sedang mengalami gangguan sementara. Coba beberapa saat lagi.')
       ).toBeInTheDocument();
     });
+    expect((textarea as HTMLTextAreaElement).value).toBe('catat gagal');
   });
 
   it('differentiates loading indicator text for text, receipt, and voice submissions', async () => {
@@ -286,11 +288,11 @@ describe('AIChatView Component', () => {
       expect(screen.getByText('Contoh Pertanyaan Cepat')).toBeInTheDocument();
     });
 
-    const promptBtn = screen.getByText('Berapa saldo bebas saya hari ini?');
+    const promptBtn = screen.getByText('Berapa Saldo Bebas Pakai saya hari ini?');
     fireEvent.click(promptBtn);
 
     const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i) as HTMLTextAreaElement;
-    expect(textarea.value).toBe('Berapa saldo bebas saya hari ini?');
+    expect(textarea.value).toBe('Berapa Saldo Bebas Pakai saya hari ini?');
   });
 
   it('renders back to overview button and triggers onNavigateToOverview', async () => {
@@ -388,8 +390,8 @@ describe('AIChatView Component', () => {
     );
 
     const selectorBtn = await screen.findByRole('button', { name: /Pilih model AI/i });
-    expect(selectorBtn).toHaveTextContent('Shared Platform (Gemini 2.5 Flash)');
-    expect(screen.getByTestId('active-model-badge')).toHaveTextContent('Shared Platform (Gemini 2.5 Flash)');
+    expect(selectorBtn).toHaveTextContent('Model Bawaan Platform (Gemini 2.5 Flash)');
+    expect(screen.getByTestId('active-model-badge')).toHaveTextContent('Model Bawaan Platform (Gemini 2.5 Flash)');
 
     fireEvent.click(selectorBtn);
 
@@ -422,8 +424,8 @@ describe('AIChatView Component', () => {
     );
 
     const selectorBtn = await screen.findByRole('button', { name: /Pilih model AI/i });
-    expect(selectorBtn).toHaveTextContent('Shared Platform (Gemini 2.5 Flash)');
-    expect(screen.getByTestId('active-model-badge')).toHaveTextContent('Shared Platform (Gemini 2.5 Flash)');
+    expect(selectorBtn).toHaveTextContent('Model Bawaan Platform (Gemini 2.5 Flash)');
+    expect(screen.getByTestId('active-model-badge')).toHaveTextContent('Model Bawaan Platform (Gemini 2.5 Flash)');
 
     vi.mocked(apiClient.getSettings).mockResolvedValueOnce({
       telegram: { is_connected: false, telegram_chat_id: null, bot_username: 'RezekifyBot' },
@@ -553,7 +555,7 @@ describe('AIChatView Component', () => {
 
     fireEvent.click(traceToggle);
 
-    const thoughtHeading = await screen.findByText(/Penalaran Asisten/i);
+    const thoughtHeading = await screen.findByText(/Ringkasan Pertimbangan Asisten AI/i);
     const tracePanel = thoughtHeading.closest('div')?.parentElement;
     expect(tracePanel).not.toBeNull();
     expect(tracePanel).toHaveClass('animate-fade-in');

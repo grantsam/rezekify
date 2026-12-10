@@ -59,13 +59,13 @@ export const RunwayMetricCard: React.FC<Props> = ({ summary, isLoading, onOpenAu
                 <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-500">
                   <Gauge className="w-5 h-5" />
                 </div>
-                <h2 className="font-extrabold text-sm text-slate-700 dark:text-slate-300">Batas Belanja Harian (Runway)</h2>
+                <h2 className="font-extrabold text-sm text-slate-700 dark:text-slate-300">Batas Aman Harian</h2>
               </div>
               <p className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white mt-3">
-                Akses Telemetri Keuangan
+                Akses Ringkasan Keuangan
               </p>
               <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium mt-2 leading-relaxed max-w-md">
-                Masuk atau daftarkan akun Anda untuk mengaktifkan telemetri batas belanja harian bebas risiko dan pemantauan kas.
+                Masuk atau daftarkan akun Anda untuk mengaktifkan perhitungan batas aman harian dan pemantauan kas.
               </p>
             </div>
             <Button
@@ -164,7 +164,7 @@ export const RunwayMetricCard: React.FC<Props> = ({ summary, isLoading, onOpenAu
               <div className="p-2 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-500 shadow-xs">
                 <Gauge className="w-5 h-5" />
               </div>
-              <h2 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white">Batas Belanja Harian (Runway)</h2>
+              <h2 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white">Batas Aman Harian</h2>
             </div>
             <Chip
               color={statusConfig.color}
@@ -184,17 +184,17 @@ export const RunwayMetricCard: React.FC<Props> = ({ summary, isLoading, onOpenAu
               className={`text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight tabular-nums font-mono ${statusConfig.valueColor}`}
             >
               Rp {dailyRunway.toLocaleString('id-ID')}
-              <span className="text-base sm:text-lg md:text-xl font-bold text-slate-500 dark:text-zinc-400 ml-1.5 font-sans">/ hari</span>
+              <span className="text-base sm:text-lg md:text-xl font-bold text-slate-600 dark:text-zinc-400 ml-1.5 font-sans">/ hari</span>
             </p>
             <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium mt-2">
-              Jatah belanja bebas risiko untuk <strong className="font-extrabold text-slate-900 dark:text-white">{daysRemaining} hari ke depan</strong> hingga siklus inflow berikutnya.
+              Batas belanja bebas risiko untuk <strong className="font-extrabold text-slate-900 dark:text-white">{daysRemaining} hari ke depan</strong> hingga siklus pemasukan berikutnya.
             </p>
             <Progress
               size="sm"
               radius="full"
               value={daysRemaining ? Math.min(100, Math.max(0, (daysRemaining / 30) * 100)) : 0}
               color={statusConfig.color}
-              aria-label="Progres Hari Runway"
+              aria-label="Progres Sisa Siklus"
               className="mt-3 opacity-90"
             />
           </div>
@@ -203,16 +203,16 @@ export const RunwayMetricCard: React.FC<Props> = ({ summary, isLoading, onOpenAu
         {/* Typographic stat columns with subtle dividers */}
         <div className="grid grid-cols-2 gap-6 pt-5 border-t border-slate-200/80 dark:border-zinc-800/80 mt-4">
           <div>
-            <span className="text-xs text-slate-500 dark:text-zinc-400 flex items-center gap-1.5 mb-1 font-bold">
-              <Wallet className="w-3.5 h-3.5 text-emerald-500" /> Kas Bebas Pakai
+            <span className="text-xs text-slate-600 dark:text-zinc-400 flex items-center gap-1.5 mb-1 font-bold">
+              <Wallet className="w-3.5 h-3.5 text-emerald-500" /> Saldo Bebas Pakai
             </span>
             <p className="text-base sm:text-lg font-extrabold tabular-nums font-mono text-emerald-700 dark:text-emerald-400">
               Rp {operationalFreeCash.toLocaleString('id-ID')}
             </p>
           </div>
           <div className="border-l border-slate-200/80 dark:border-zinc-800/80 pl-6">
-            <span className="text-xs text-slate-500 dark:text-zinc-400 flex items-center gap-1.5 mb-1 font-bold">
-              <Lock className="w-3.5 h-3.5 text-amber-500" /> Cadangan Terkunci
+            <span className="text-xs text-slate-600 dark:text-zinc-400 flex items-center gap-1.5 mb-1 font-bold">
+              <Lock className="w-3.5 h-3.5 text-amber-500" /> Dana Terkunci di Pos
             </span>
             <p className="text-base sm:text-lg font-extrabold tabular-nums font-mono text-amber-800 dark:text-amber-400">
               Rp {vaultLockedCash.toLocaleString('id-ID')}

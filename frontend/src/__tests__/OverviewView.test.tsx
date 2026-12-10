@@ -104,7 +104,7 @@ describe('OverviewView Component', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent('Dashboard tidak dapat dimuat');
     expect(screen.getByRole('button', { name: /coba lagi/i })).toBeEnabled();
-    expect(screen.queryByText('Mulai Hitung Batas Belanja Harian')).not.toBeInTheDocument();
+    expect(screen.queryByText('Mulai Hitung Batas Aman Harian')).not.toBeInTheDocument();
     expect(screen.queryByText(/Rp\s*0\b/)).not.toBeInTheDocument();
     expect(screen.queryByText('Mode Pertahanan Kas')).not.toBeInTheDocument();
   });
@@ -132,9 +132,9 @@ describe('OverviewView Component', () => {
   it('labels pending first load without financial guidance or onboarding', () => {
     render(<OverviewView summary={null} accounts={[]} vaults={[]} isLoading hasLoaded={false}
       refreshTrigger={0} onNavigateToVaults={vi.fn()} onOpenCreateAccount={vi.fn()} />);
-    expect(screen.getByRole('status', { name: /memuat dashboard/i })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('status', { name: /memuat ringkasan/i })).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByTestId('overview-bento-skeleton')).toBeInTheDocument();
-    expect(screen.queryByText('Mulai Hitung Batas Belanja Harian')).not.toBeInTheDocument();
+    expect(screen.queryByText('Mulai Hitung Batas Aman Harian')).not.toBeInTheDocument();
     expect(screen.queryByText('Mode Pertahanan Kas')).not.toBeInTheDocument();
   });
 
@@ -158,22 +158,22 @@ describe('OverviewView Component', () => {
       />
     );
 
-    // Card 1: Jatah Belanja Hari Ini
+    // Card 1: Batas Aman Harian
     const statusTitle = screen.getByText(/Kondisi:\s*Aman Terkendali/i);
     expect(statusTitle).toHaveClass('text-emerald-600');
-    expect(screen.getByText('Jatah Belanja Hari Ini')).toBeInTheDocument();
+    expect(screen.getByText('Batas Aman Harian')).toBeInTheDocument();
     expect(screen.getAllByText(/Rp\s*133\.333/)[0]).toBeInTheDocument();
-    expect(screen.getByText('Batas belanja harianmu biar tetap aman sampai siklus baru.')).toBeInTheDocument();
+    expect(screen.getByText('Batas belanja harian Anda agar tetap aman sampai siklus baru.')).toBeInTheDocument();
     expect(screen.getByText('Terpakai:')).toBeInTheDocument();
     expect(screen.getAllByText(/Rp\s*35\.000/)[0]).toBeInTheDocument();
     expect(screen.getByText(/Sisa Rp\s*98\.333/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Simulasi Belanja$/i })).toBeInTheDocument();
 
-    // Card 2: Uang Bebas Pakai
-    expect(screen.getByText('UANG BEBAS PAKAI')).toBeInTheDocument();
+    // Card 2: Saldo Bebas Pakai
+    expect(screen.getByText('SALDO BEBAS PAKAI')).toBeInTheDocument();
     expect(screen.getByText('Siap Digunakan')).toBeInTheDocument();
     expect(screen.getAllByText(/Rp\s*2\.000\.000/)[0]).toBeInTheDocument();
-    expect(screen.getByText('Sisa uang yang bebas kamu pakai jajan tanpa ganggu tagihan & tabungan.')).toBeInTheDocument();
+    expect(screen.getByText('Sisa dana yang bebas Anda gunakan tanpa mengganggu tagihan dan tabungan.')).toBeInTheDocument();
     expect(screen.getByText('Total Kas:')).toBeInTheDocument();
     expect(screen.getByText(/15 hari lagi/i)).toBeInTheDocument();
 
@@ -182,15 +182,15 @@ describe('OverviewView Component', () => {
     fireEvent.click(manualBtn);
     expect(handleOpenManualModal).toHaveBeenCalledTimes(1);
 
-    // Card 3: Sudah Diamankan di Pos
-    expect(screen.getByText('SUDAH DIAMANKAN DI POS')).toBeInTheDocument();
-    expect(screen.getByText('Tabungan & Tagihan')).toBeInTheDocument();
+    // Card 3: Diamankan di Pos Dana
+    expect(screen.getByText('DIAMANKAN DI POS DANA')).toBeInTheDocument();
+    expect(screen.getByText('Tagihan & Tabungan')).toBeInTheDocument();
     expect(screen.getAllByText(/Rp\s*1\.000\.000/)[0]).toBeInTheDocument();
-    expect(screen.getByText('Disisihkan untuk bayar tagihan dan tabungan impianmu.')).toBeInTheDocument();
-    expect(screen.getByText('2 Pos Aktif')).toBeInTheDocument();
-    expect(screen.getByText('H-7 Bersih')).toBeInTheDocument();
+    expect(screen.getByText('Disisihkan untuk membayar tagihan dan tabungan impian Anda.')).toBeInTheDocument();
+    expect(screen.getByText('2 Pos Dana Aktif')).toBeInTheDocument();
+    expect(screen.getByText('1 Tagihan H-7')).toBeInTheDocument();
 
-    const lumpSumBtn = screen.getByRole('button', { name: /Bagi Uang ke Pos \(Lump-Sum\)/i });
+    const lumpSumBtn = screen.getByRole('button', { name: /Alokasikan Dana ke Pos/i });
     expect(lumpSumBtn).toBeInTheDocument();
     fireEvent.click(lumpSumBtn);
     expect(handleOpenLumpSumModal).toHaveBeenCalledTimes(1);
@@ -200,8 +200,9 @@ describe('OverviewView Component', () => {
     expect(screen.queryByText('Bebas Pakai:')).not.toBeInTheDocument();
   });
 
-  it('renders Account Capsule Strip with active accounts and triggers onOpenCreateAccount', () => {
+  it('renders Account Capsule Strip with active accounts and triggers onOpenCreateAccount and onEditAccount', () => {
     const handleOpenCreateAccount = vi.fn();
+    const handleEditAccount = vi.fn();
     const testAccounts: Account[] = [
       { id: 'acc-1', name: 'BCA Utama', account_type: 'BANK', current_balance: 3000000, is_active: true },
       { id: 'acc-2', name: 'GoPay', account_type: 'EWALLET', current_balance: 500000, is_active: true },
@@ -219,6 +220,7 @@ describe('OverviewView Component', () => {
         refreshTrigger={0}
         onNavigateToVaults={vi.fn()}
         onOpenCreateAccount={handleOpenCreateAccount}
+        onEditAccount={handleEditAccount}
       />
     );
 
@@ -227,6 +229,9 @@ describe('OverviewView Component', () => {
 
     expect(within(strip).getByText('BCA Utama:')).toBeInTheDocument();
     expect(within(strip).getByText('Rp 3.000.000')).toBeInTheDocument();
+
+    fireEvent.click(within(strip).getByRole('button', { name: /Ubah rekening BCA Utama/i }));
+    expect(handleEditAccount).toHaveBeenCalledWith(testAccounts[0]);
 
     expect(within(strip).getByText('GoPay:')).toBeInTheDocument();
     expect(within(strip).getByText('Rp 500.000')).toBeInTheDocument();
@@ -462,8 +467,8 @@ describe('OverviewView Component', () => {
       />
     );
 
-    expect(screen.getByText('Mulai Hitung Batas Belanja Harian')).toBeInTheDocument();
-    const ctaBtn = screen.getByRole('button', { name: /\+ Tambah Rekening Pertama/i });
+    expect(screen.getByText('Mulai Hitung Batas Aman Harian')).toBeInTheDocument();
+    const ctaBtn = screen.getByRole('button', { name: /Tambah Rekening Pertama/i });
     fireEvent.click(ctaBtn);
     expect(handleOpenCreateAccount).toHaveBeenCalledTimes(1);
   });
@@ -484,10 +489,10 @@ describe('OverviewView Component', () => {
     );
 
     expect(screen.queryByText('Asisten AI Rezekify')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Buka AI Copilot/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Buka Asisten AI/i })).not.toBeInTheDocument();
   });
 
-  it('renders serene empty state directly via UpcomingBillsCard when upcoming_bills is empty', () => {
+  it('renders serene empty state and H-7 Bersih badge when upcoming_bills is empty', () => {
     const emptyBillsSummary: DashboardSummaryResponse = {
       ...mockSummary,
       upcoming_bills: [],
@@ -506,6 +511,7 @@ describe('OverviewView Component', () => {
       />
     );
     expect(screen.getByText('Semua Komitmen Aman')).toBeInTheDocument();
+    expect(screen.getAllByText('H-7 Bersih').length).toBeGreaterThanOrEqual(1);
   });
 
   it('triggers onDepositVault and onPayBillVault when action buttons are clicked in priority vaults list', () => {
@@ -533,7 +539,7 @@ describe('OverviewView Component', () => {
     fireEvent.click(payBillBtn);
     expect(handlePayBill).toHaveBeenCalledWith(mockVaults[0]);
 
-    const depositBtn = screen.getByRole('button', { name: /\+ Nabung/i });
+    const depositBtn = screen.getByRole('button', { name: /Tambah Dana/i });
     expect(depositBtn).toBeInTheDocument();
     fireEvent.click(depositBtn);
     expect(handleDeposit).toHaveBeenCalledWith(mockVaults[1]);
@@ -562,7 +568,7 @@ describe('OverviewView Component', () => {
       />
     );
 
-    const input = screen.getByPlaceholderText('Ketik mutasi, drop foto struk kasir, atau rekam suara...');
+    const input = screen.getByPlaceholderText('Ketik mutasi, tempel foto struk kasir, atau rekam suara...');
     expect(input).toBeInTheDocument();
 
     fireEvent.change(input, { target: { value: 'Makan siang 25rb Gopay' } });
@@ -618,7 +624,7 @@ describe('OverviewView Component', () => {
       );
 
       fireEvent.click(screen.getByRole('button', { name: /^Simulasi Belanja$/i }));
-      const input = screen.getByPlaceholderText(/Misal: 150\.000/i);
+      const input = screen.getByPlaceholderText(/Contoh: 150\.000/i);
 
       // Type planned amount: 500,000 -> projected free cash = 1,500,000 -> projected daily = 100,000 -> delta = 33,333
       fireEvent.change(input, { target: { value: '500000' } });
@@ -644,7 +650,7 @@ describe('OverviewView Component', () => {
       );
 
       fireEvent.click(screen.getByRole('button', { name: /^Simulasi Belanja$/i }));
-      const input = screen.getByPlaceholderText(/Misal: 150\.000/i) as HTMLInputElement;
+      const input = screen.getByPlaceholderText(/Contoh: 150\.000/i) as HTMLInputElement;
 
       // Quick chips have descriptive aria-labels
       const chip50k = screen.getByRole('button', { name: /Tambah 50 ribu rupiah/i });
@@ -685,7 +691,7 @@ describe('OverviewView Component', () => {
       );
 
       fireEvent.click(screen.getByRole('button', { name: /^Simulasi Belanja$/i }));
-      const input = screen.getByPlaceholderText(/Misal: 150\.000/i);
+      const input = screen.getByPlaceholderText(/Contoh: 150\.000/i);
 
       // Projected runway: (600,000 - 150,000) / 15 = 30,000.
       // With safe_runway_threshold = 50,000, 30,000 is WARNING (Waspada)
@@ -715,13 +721,13 @@ describe('OverviewView Component', () => {
       );
 
       fireEvent.click(screen.getByRole('button', { name: /^Simulasi Belanja$/i }));
-      const input = screen.getByPlaceholderText(/Misal: 150\.000/i);
+      const input = screen.getByPlaceholderText(/Contoh: 150\.000/i);
 
       // Amount exceeds free cash (200,000 > 100,000)
       fireEvent.change(input, { target: { value: '200000' } });
 
       expect(screen.getByTestId('simulation-status-badge')).toHaveTextContent(/Defisit/i);
-      expect(screen.getByText(/Nominal melebihi saldo bebas pakai saat ini/i)).toBeInTheDocument();
+      expect(screen.getByText(/Nominal melebihi Saldo Bebas Pakai saat ini/i)).toBeInTheDocument();
       expect(screen.getByTestId('projected-free-cash')).toHaveTextContent('Rp 0');
     });
 
@@ -740,7 +746,7 @@ describe('OverviewView Component', () => {
       );
 
       fireEvent.click(screen.getByRole('button', { name: /^Simulasi Belanja$/i }));
-      const input = screen.getByPlaceholderText(/Misal: 150\.000/i);
+      const input = screen.getByPlaceholderText(/Contoh: 150\.000/i);
 
       fireEvent.change(input, { target: { value: 'abc-50.000xyz' } });
       expect(screen.getByTestId('projected-daily-runway')).not.toHaveTextContent('NaN');
@@ -771,7 +777,7 @@ describe('OverviewView Component', () => {
       const bridgeBtn = screen.getByRole('button', { name: /Lanjut Catat Pengeluaran/i });
       expect(bridgeBtn).toBeDisabled();
 
-      const input = screen.getByPlaceholderText(/Misal: 150\.000/i);
+      const input = screen.getByPlaceholderText(/Contoh: 150\.000/i);
       fireEvent.change(input, { target: { value: '150000' } });
 
       expect(bridgeBtn).not.toBeDisabled();
@@ -911,7 +917,7 @@ describe('OverviewView Component', () => {
       expect(screen.getByText(/Rp 18\.000\/hari/)).toBeInTheDocument();
     });
 
-    it('passes onOpenChat to QuickCaptureBar and triggers onOpenChat when sparkles button or copilot chip is clicked', () => {
+    it('passes onOpenChat to QuickCaptureBar and triggers onOpenChat when sparkles button or assistant chip is clicked', () => {
       const handleOpenChat = vi.fn();
       render(
         <OverviewView
@@ -927,11 +933,11 @@ describe('OverviewView Component', () => {
         />
       );
 
-      const copilotChip = screen.getByRole('button', { name: /Buka percakapan dengan AI Copilot/i });
-      fireEvent.click(copilotChip);
+      const assistantChip = screen.getByRole('button', { name: /Buka percakapan dengan Asisten AI/i });
+      fireEvent.click(assistantChip);
       expect(handleOpenChat).toHaveBeenCalledTimes(1);
 
-      const sparklesBtn = screen.getByRole('button', { name: /Buka Percakapan AI Copilot/i });
+      const sparklesBtn = screen.getByRole('button', { name: /Buka Percakapan Asisten AI/i });
       fireEvent.click(sparklesBtn);
       expect(handleOpenChat).toHaveBeenCalledTimes(2);
     });
@@ -956,7 +962,7 @@ describe('OverviewView Component', () => {
       const root = container.firstElementChild as HTMLElement;
       expect(root).not.toHaveStyle({ opacity: '0' });
       expect(container.querySelector('[style*="blur("]')).toBeNull();
-      expect(screen.getByText('Jatah Belanja Hari Ini')).toBeVisible();
+      expect(screen.getByText('Batas Aman Harian')).toBeVisible();
       await waitFor(() => expect(screen.queryByTestId('expense-charts-skeleton')).not.toBeInTheDocument());
     });
 

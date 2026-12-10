@@ -38,8 +38,8 @@ describe('RunwayMetricCard Component', () => {
     const onOpenAuth = vi.fn();
     render(<RunwayMetricCard summary={null} onOpenAuth={onOpenAuth} />);
 
-    expect(screen.getByText('Batas Belanja Harian (Runway)')).toBeInTheDocument();
-    expect(screen.getByText('Akses Telemetri Keuangan')).toBeInTheDocument();
+    expect(screen.getByText('Batas Aman Harian')).toBeInTheDocument();
+    expect(screen.getByText('Akses Ringkasan Keuangan')).toBeInTheDocument();
     const btn = screen.getByRole('button', { name: /Masuk \/ Buat Akun/i });
     expect(btn).toBeInTheDocument();
     fireEvent.click(btn);
@@ -49,16 +49,16 @@ describe('RunwayMetricCard Component', () => {
   it('renders healthy state with "Aman Terkendali", formatted amounts, and breakdown columns', () => {
     const { container } = render(<RunwayMetricCard summary={mockHealthySummary} />);
 
-    expect(screen.getByText('Batas Belanja Harian (Runway)')).toBeInTheDocument();
+    expect(screen.getByText('Batas Aman Harian')).toBeInTheDocument();
     expect(screen.getByText('Aman Terkendali')).toBeInTheDocument();
     expect(screen.getByText(/Rp 80\.000/i)).toBeInTheDocument();
     expect(screen.getByText(/\/ hari/i)).toBeInTheDocument();
     expect(screen.getByText(/25 hari ke depan/i)).toBeInTheDocument();
 
     // Check breakdown columns
-    expect(screen.getByText('Kas Bebas Pakai')).toBeInTheDocument();
+    expect(screen.getByText('Saldo Bebas Pakai')).toBeInTheDocument();
     expect(screen.getByText(/Rp 2\.000\.000/i)).toBeInTheDocument();
-    expect(screen.getByText('Cadangan Terkunci')).toBeInTheDocument();
+    expect(screen.getByText('Dana Terkunci di Pos')).toBeInTheDocument();
     expect(screen.getByText(/Rp 1\.000\.000/i)).toBeInTheDocument();
 
     // Check dynamic emerald glow and border

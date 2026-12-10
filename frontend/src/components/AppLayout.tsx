@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react';
 import { Sidebar } from './Sidebar';
 import { BottomDock } from './BottomDock';
 import { NotificationBell } from './NotificationBell';
@@ -6,12 +7,13 @@ import { RefreshStatus } from './RefreshStatus';
 import { LogOut, User as UserIcon } from 'lucide-react';
 import { Account, UpcomingBill, User } from '../types/api';
 import { useVisualViewport } from '../hooks/useVisualViewport';
+import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
 
 export type DashboardView = 'overview' | 'ledger' | 'vaults' | 'chat' | 'settings';
 
 const VIEW_LABELS: Record<DashboardView, string> = {
   overview: 'Ringkasan',
-  ledger: 'Buku Besar',
+  ledger: 'Riwayat Transaksi',
   vaults: 'Tagihan & Tabungan',
   chat: 'Asisten AI',
   settings: 'Pengaturan',
@@ -32,6 +34,7 @@ export interface AppLayoutProps {
   isDarkMode?: boolean;
   onToggleTheme?: () => void;
   onOpenProfile?: () => void;
+  isSettingsOpen?: boolean;
   lastUpdatedAt?: number | null;
   isRefreshingData?: boolean;
   onRefreshData?: () => void;
@@ -52,11 +55,13 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   isDarkMode,
   onToggleTheme,
   onOpenProfile,
+  isSettingsOpen = false,
   lastUpdatedAt = null,
   isRefreshingData = false,
   onRefreshData,
 }) => {
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isMobileLogoutConfirmOpen, setIsMobileLogoutConfirmOpen] = useState(false);
   const { isKeyboardOpen } = useVisualViewport();
   const upcomingBillsCount = upcomingBills.length;
 
@@ -84,6 +89,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         isDarkMode={isDarkMode}
         onToggleTheme={onToggleTheme}
         onOpenProfile={onOpenProfile}
+        isSettingsOpen={isSettingsOpen}
       />
 
       {/* Main Content Area */}
@@ -111,8 +117,8 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           </div>
 
           <div className="hidden md:block">
-            <span className="text-xs text-slate-500 dark:text-zinc-400 font-bold">
-              {VIEW_LABELS[activeView]}
+            <span className="text-xs text-slate-600 dark:text-zinc-400 font-bold">
+              {isSettingsOpen ? VIEW_LABELS.settings : VIEW_LABELS[activeView]}
             </span>
           </div>
 
@@ -130,10 +136,10 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
             )}
             <button
               type="button"
-              onClick={onLogout}
+              onClick={() => setIsMobileLogoutConfirmOpen(true)}
               aria-label="Keluar"
               title="Keluar"
-              className="md:hidden inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-slate-200/80 dark:border-zinc-800/80 text-slate-600 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/80"
+              className="md:hidden inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-slate-200/80 dark:border-zinc-800/80 text-slate-600 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/80 cursor-pointer"
             >
               <LogOut className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -162,8 +168,55 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           onViewChange={onViewChange}
           upcomingBillsCount={upcomingBillsCount}
           onQuickCapturePress={onQuickCapturePress}
+          isSettingsOpen={isSettingsOpen}
         />
       )}
+
+      {/* Mobile Logout Confirmation Dialog */}
+      <Modal
+        isOpen={isMobileLogoutConfirmOpen}
+        onClose={() => setIsMobileLogoutConfirmOpen(false)}
+        {...APP_MODAL_PROPS}
+        classNames={mergeModalClassNames({
+          base: 'bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-900 dark:text-white rounded-[28px] shadow-2xl',
+        })}
+      >
+        <ModalContent>
+          {() => (
+            <>
+              <ModalHeader>
+                <h3 className="font-extrabold text-base sm:text-lg text-slate-900 dark:text-white">
+                  Konfirmasi Keluar
+                </h3>
+              </ModalHeader>
+              <ModalBody>
+                <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 font-medium leading-relaxed">
+                  Anda akan keluar dari akun Rezekify di perangkat ini. Anda perlu masuk kembali untuk mengakses data keuangan Anda.
+                </p>
+              </ModalBody>
+              <ModalFooter>
+                <Button
+                  variant="light"
+                  onPress={() => setIsMobileLogoutConfirmOpen(false)}
+                  className="text-slate-600 dark:text-slate-300 font-bold rounded-xl text-xs min-h-[38px]"
+                >
+                  Batal
+                </Button>
+                <Button
+                  color="danger"
+                  onPress={() => {
+                    setIsMobileLogoutConfirmOpen(false);
+                    onLogout();
+                  }}
+                  className="bg-rose-600 hover:bg-rose-500 font-extrabold text-white rounded-xl text-xs shadow-md min-h-[38px]"
+                >
+                  Keluar dari Akun
+                </Button>
+              </ModalFooter>
+            </>
+          )}
+        </ModalContent>
+      </Modal>
     </div>
   );
 };

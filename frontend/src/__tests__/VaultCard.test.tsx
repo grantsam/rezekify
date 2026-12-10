@@ -75,7 +75,7 @@ describe('VaultCard Component', () => {
       />
     );
 
-    const toggleButton = screen.getByRole('button', { name: /kunci|kunci vault|kunci dana/i });
+    const toggleButton = screen.getByRole('button', { name: /kunci pos dana/i });
     fireEvent.click(toggleButton);
 
     expect(handleToggleLock).toHaveBeenCalledWith('vault-sav-1');
@@ -92,7 +92,7 @@ describe('VaultCard Component', () => {
       />
     );
 
-    const editButton = screen.getByRole('button', { name: /edit|ubah pos/i });
+    const editButton = screen.getByRole('button', { name: /ubah pos dana/i });
     fireEvent.click(editButton);
 
     expect(handleEdit).toHaveBeenCalledWith(sampleSavingsVault);
@@ -109,7 +109,7 @@ describe('VaultCard Component', () => {
       />
     );
 
-    const deleteButton = screen.getByRole('button', { name: /hapus pos/i });
+    const deleteButton = screen.getByRole('button', { name: /hapus pos dana/i });
     fireEvent.click(deleteButton);
 
     expect(handleDelete).toHaveBeenCalledWith('vault-sav-1');
@@ -126,7 +126,7 @@ describe('VaultCard Component', () => {
       />
     );
 
-    const deleteButton = screen.getByRole('button', { name: /hapus pos/i });
+    const deleteButton = screen.getByRole('button', { name: /hapus pos dana/i });
     expect(deleteButton).toBeDisabled();
     fireEvent.click(deleteButton);
 
@@ -167,7 +167,7 @@ describe('VaultCard Component', () => {
       />
     );
 
-    const toggleButton = screen.getByRole('button', { name: /kunci|kunci vault/i });
+    const toggleButton = screen.getByRole('button', { name: /kunci pos dana/i });
     expect(toggleButton).toBeDisabled();
   });
 
@@ -205,7 +205,7 @@ describe('VaultCard Component', () => {
     expect(fill?.style.transformOrigin).toBe('left');
   });
 
-  it('renders "+ Nabung" button for SAVINGS vault and triggers onDeposit', () => {
+  it('renders "Tambah Dana" button for SAVINGS vault and triggers onDeposit', () => {
     const handleDeposit = vi.fn();
     render(
       <VaultCard
@@ -219,7 +219,7 @@ describe('VaultCard Component', () => {
 
     const depositBtn = screen.getByTestId('vault-deposit-btn');
     expect(depositBtn).toBeInTheDocument();
-    expect(depositBtn).toHaveTextContent('+ Nabung');
+    expect(depositBtn).toHaveTextContent('Tambah Dana');
 
     fireEvent.click(depositBtn);
     expect(handleDeposit).toHaveBeenCalledWith(sampleSavingsVault);

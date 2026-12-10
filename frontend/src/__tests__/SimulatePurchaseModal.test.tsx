@@ -51,11 +51,11 @@ describe('SimulatePurchaseModal Component', () => {
     });
 
     // Check result metrics
-    expect(await screen.findByText(/Jatah Saat Ini/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Batas Aman Saat Ini/i)).toBeInTheDocument();
     expect(screen.getByText(/Rp 150\.000/i)).toBeInTheDocument();
     expect(screen.getByText(/Proyeksi Setelah Belanja/i)).toBeInTheDocument();
     expect(screen.getByText(/Rp 120\.000/i)).toBeInTheDocument();
-    expect(screen.getByText(/Penurunan Jatah Harian/i)).toBeInTheDocument();
+    expect(screen.getByText(/Penurunan Batas Harian/i)).toBeInTheDocument();
     expect(screen.getByText(/-Rp 30\.000\/hari/i)).toBeInTheDocument();
 
     // Check AI Advice text
@@ -82,7 +82,9 @@ describe('SimulatePurchaseModal Component', () => {
     fireEvent.click(screen.getByRole('button', { name: /Hitung Dampak Belanja/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Waspada! Pembelian ini akan memangkas jatah harian ke level kritis\./i)).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        /Waspada! Pembelian ini akan memangkas jatah harian ke level kritis\./i
+      );
     });
 
     expect(screen.getByText(/Rp 50\.000/i)).toBeInTheDocument();
@@ -121,12 +123,15 @@ describe('SimulatePurchaseModal Component', () => {
     });
   });
 
-  it('calls onClose when close button is clicked', () => {
+  it('calls onClose when Close or footer Tutup button is clicked', () => {
     const handleClose = vi.fn();
     render(<SimulatePurchaseModal isOpen={true} onClose={handleClose} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(handleClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Tutup$/i }));
+    expect(handleClose).toHaveBeenCalledTimes(2);
   });
 
   it('renders accessible dialog and closes on Escape key', () => {

@@ -58,13 +58,13 @@ export const UpcomingBillsCard: React.FC<Props> = ({
             <ShieldCheck className="w-6 h-6" />
           </div>
           <h4 className="text-sm font-bold text-slate-900 dark:text-white">Semua Komitmen Aman</h4>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-xs mx-auto">
-            Tidak ada tagihan atau komitmen jatuh tempo dalam 7 hari kedepan.
+          <p className="text-xs text-slate-600 dark:text-zinc-400 max-w-xs mx-auto">
+            Tidak ada tagihan atau komitmen jatuh tempo dalam 7 hari ke depan.
           </p>
         </div>
-        <div className="pt-3 border-t border-slate-200/60 dark:border-zinc-800/80 text-[11px] text-slate-500 dark:text-zinc-400 flex items-center justify-between">
+        <div className="pt-3 border-t border-slate-200/60 dark:border-zinc-800/80 text-[11px] text-slate-600 dark:text-zinc-400 flex items-center justify-between">
           <span>Status Siklus: Terkendali</span>
-          <span className="text-emerald-500 font-semibold">Bebas Tunggakan</span>
+          <span className="text-emerald-700 dark:text-emerald-400 font-semibold">Bebas Tunggakan</span>
         </div>
       </div>
     );
@@ -126,7 +126,7 @@ export const UpcomingBillsCard: React.FC<Props> = ({
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-amber-200/80 font-medium flex items-center gap-1 mt-1">
+                    <p className="text-xs text-slate-600 dark:text-amber-200/80 font-medium flex items-center gap-1 mt-1">
                       <Calendar className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                       Jatuh tempo: <strong className={isUrgent ? 'text-rose-600 dark:text-rose-400 font-extrabold' : 'font-extrabold text-slate-700 dark:text-slate-200'}>{bill.days_until_due} hari lagi</strong>{targetDate ? ` (${targetDate})` : ''}
                     </p>
@@ -142,7 +142,7 @@ export const UpcomingBillsCard: React.FC<Props> = ({
                         ? `Kurang Rp ${shortage.toLocaleString('id-ID')}`
                         : 'Teralokasi Penuh'}
                     </span>
-                    <span className="text-[11px] text-slate-400 dark:text-slate-500 font-mono font-medium tabular-nums block mt-0.5">
+                    <span className="text-[11px] text-slate-600 dark:text-slate-400 font-mono font-medium tabular-nums block mt-0.5">
                       Target: Rp {bill.target_amount.toLocaleString('id-ID')}
                     </span>
                     <div className="flex items-center gap-1.5 mt-2 justify-end">
@@ -151,10 +151,10 @@ export const UpcomingBillsCard: React.FC<Props> = ({
                           size="sm"
                           variant="flat"
                           onPress={() => onDepositVault(matchingVault)}
-                          aria-label={`Nabung ke ${bill.name}`}
-                          className="text-[11px] font-bold h-7 px-2.5 rounded-lg bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-400 min-h-[30px] active:scale-[0.97] transition-all cursor-pointer"
+                          aria-label={`Tambah dana ke ${bill.name}`}
+                          className="text-[11px] font-bold px-3 rounded-xl bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-400 min-h-[38px] active:scale-[0.97] transition-all cursor-pointer"
                         >
-                          + Alokasi
+                          Tambah Dana
                         </Button>
                       )}
                       {onPayBillVault && matchingVault && (
@@ -163,7 +163,7 @@ export const UpcomingBillsCard: React.FC<Props> = ({
                           variant="solid"
                           onPress={() => onPayBillVault(matchingVault)}
                           aria-label={`Bayar tagihan ${bill.name}`}
-                          className="text-[11px] font-extrabold h-7 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white min-h-[30px] shadow-xs active:scale-[0.97] transition-all cursor-pointer"
+                          className="text-[11px] font-extrabold px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white min-h-[38px] shadow-xs active:scale-[0.97] transition-all cursor-pointer"
                         >
                           Bayar
                         </Button>

@@ -144,7 +144,7 @@ describe('AccountModal Component', () => {
       />
     );
 
-    expect(screen.getByText(/Edit Rekening/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ubah Rekening/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Nama Rekening/i)).toHaveValue('BCA Prioritas');
     expect(screen.getByLabelText(/Saldo Saat Ini/i)).toBeDisabled();
     expect(screen.getByDisplayValue(/15\.000\.000/)).toBeInTheDocument();
@@ -316,7 +316,7 @@ describe('AccountModal Component', () => {
       />
     );
 
-    expect(screen.getByText(/Edit Rekening/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ubah Rekening/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Nama Rekening/i)).toHaveValue('Kredivo');
     const liabilityRadio = screen.getByRole('radio', { name: /PayLater \/ Kredit/i });
     expect(liabilityRadio).toHaveAttribute('aria-checked', 'true');

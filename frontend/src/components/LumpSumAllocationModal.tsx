@@ -27,6 +27,7 @@ import { useToast } from '../context/ToastContext';
 import { formatRupiah } from '../utils/formatters';
 import { useHasBeenOpened } from '../utils/motion';
 import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
+import { normalizeApiError } from '../utils/errorMessages';
 
 export interface LumpSumAllocationModalProps {
   isOpen: boolean;
@@ -100,12 +101,12 @@ export function calculatePriorityBillsDistribution(
         let runningDistributed = 0;
         for (const s of savings) {
           const ratio = deficits[s.id] / totalSavingsDeficit;
-          const share = Math.round(remaining * ratio);
+          const share = Math.floor(remaining * ratio);
           allocations[s.id] = (allocations[s.id] || 0) + share;
           runningDistributed += share;
         }
-        const diff = remaining - runningDistributed;
-        if (diff !== 0) {
+        const diff = Math.round(remaining) - runningDistributed;
+        if (diff > 0) {
           const largestSavings = savings.reduce(
             (max, s) => (deficits[s.id] > deficits[max.id] ? s : max),
             savings[0]
@@ -113,15 +114,16 @@ export function calculatePriorityBillsDistribution(
           allocations[largestSavings.id] = (allocations[largestSavings.id] || 0) + diff;
         }
       } else {
-        const baseShare = Math.round(remaining / savings.length);
+        const baseShare = Math.floor(remaining / savings.length);
         let runningDistributed = 0;
         for (const s of savings) {
           allocations[s.id] = (allocations[s.id] || 0) + baseShare;
           runningDistributed += baseShare;
         }
-        const diff = remaining - runningDistributed;
-        if (diff !== 0) {
-          allocations[savings[0].id] = (allocations[savings[0].id] || 0) + diff;
+        const diff = Math.round(remaining) - runningDistributed;
+        if (diff > 0) {
+          allocations[savings[savings.length - 1].id] =
+            (allocations[savings[savings.length - 1].id] || 0) + diff;
         }
       }
     } else if (fixedBills.length > 0) {
@@ -157,12 +159,12 @@ export function calculateProportionalDistribution(
     let runningDistributed = 0;
     for (const v of vaults) {
       const ratio = deficits[v.id] / totalDeficit;
-      const share = Math.round(totalAmount * ratio);
+      const share = Math.floor(totalAmount * ratio);
       allocations[v.id] = share;
       runningDistributed += share;
     }
-    const diff = totalAmount - runningDistributed;
-    if (diff !== 0) {
+    const diff = Math.round(totalAmount) - runningDistributed;
+    if (diff > 0) {
       const largest = vaults.reduce(
         (max, v) => (deficits[v.id] > deficits[max.id] ? v : max),
         vaults[0]
@@ -170,15 +172,15 @@ export function calculateProportionalDistribution(
       allocations[largest.id] += diff;
     }
   } else {
-    const baseShare = Math.round(totalAmount / vaults.length);
+    const baseShare = Math.floor(totalAmount / vaults.length);
     let runningDistributed = 0;
     for (const v of vaults) {
       allocations[v.id] = baseShare;
       runningDistributed += baseShare;
     }
-    const diff = totalAmount - runningDistributed;
-    if (diff !== 0) {
-      allocations[vaults[0].id] += diff;
+    const diff = Math.round(totalAmount) - runningDistributed;
+    if (diff > 0) {
+      allocations[vaults[vaults.length - 1].id] += diff;
     }
   }
 
@@ -337,10 +339,15 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
 
       await distributeToVaults(request);
       await onSuccess();
-      showToast({ type: 'success', message: 'Distribusi dana ke pos dana berhasil disimpan.' });
+      showToast({ type: 'success', message: 'Pembagian dana ke Pos Dana berhasil disimpan.' });
       handleClose();
     } catch (err: any) {
-      setErrorMessage(err?.message || 'Gagal mendistribusikan dana ke pos.');
+      setErrorMessage(
+        normalizeApiError(
+          err,
+          'Dana gagal dibagikan ke Pos Dana karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        )
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -372,10 +379,10 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
               </div>
               <div className="min-w-0">
                 <h2 id={titleId} className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">
-                  Bagi Dana ke Pos (Lump-Sum)
+                  Alokasikan Dana ke Pos Dana
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium mt-0.5">
-                  Distribusikan dana masuk (gaji/proyek) ke semua pos tagihan &amp; tabungan sekaligus secara deterministik.
+                <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium mt-0.5">
+                  Bagikan dana masuk Anda ke semua Pos Dana sekaligus secara otomatis dan terukur.
                 </p>
               </div>
             </ModalHeader>
@@ -402,7 +409,7 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
                     Total Nominal Dana
                   </label>
                   <div className="relative">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-mono font-bold text-slate-400 dark:text-zinc-500 select-none">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-mono font-bold text-slate-600 dark:text-zinc-400 select-none">
                       Rp
                     </span>
                     <input
@@ -453,7 +460,7 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
                     }}
                   >
                     {[
-                      <SelectItem key="none" textValue="Pilih rekening sumber (opsional)" className="text-slate-400 font-medium">
+                      <SelectItem key="none" textValue="Pilih rekening sumber (opsional)" className="text-slate-600 dark:text-slate-400 font-medium">
                         Pilih rekening sumber (opsional)
                       </SelectItem>,
                       ...accounts
@@ -474,15 +481,15 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
 
               {/* Quick Chips */}
               <div className="flex items-center gap-2 flex-wrap py-1 shrink-0">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mr-1 select-none">
-                  Preset:
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-400 mr-1 select-none">
+                  Pilih Cepat:
                 </span>
                 {QUICK_CHIPS.map((chip) => (
                   <button
                     key={chip.label}
                     type="button"
                     onClick={() => handleAddChip(chip.amount)}
-                    className="px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 dark:bg-zinc-800/80 hover:bg-teal-500/15 text-slate-700 dark:text-zinc-300 hover:text-teal-600 dark:hover:text-teal-400 border border-slate-200 dark:border-zinc-700/80 transition-all min-h-[36px] flex items-center justify-center active:scale-[0.97] cursor-pointer select-none"
+                    className="px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 dark:bg-zinc-800/80 hover:bg-teal-500/15 text-slate-700 dark:text-zinc-300 hover:text-teal-600 dark:hover:text-teal-400 border border-slate-200 dark:border-zinc-700/80 transition-all min-h-[38px] flex items-center justify-center active:scale-[0.97] cursor-pointer select-none"
                   >
                     {chip.label}
                   </button>
@@ -538,7 +545,7 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
                     }`}
                   >
                     <PieChart className="w-3.5 h-3.5 shrink-0" />
-                    <span>Prorata Target</span>
+                    <span>Bagi Otomatis Proporsional</span>
                   </button>
                   <button
                     type="button"
@@ -560,12 +567,12 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
               {/* Step 3: Live Allocation Balance Status */}
               <div className="rounded-2xl border p-3.5 transition-all text-xs">
                 {totalAmount <= 0 ? (
-                  <div className="text-slate-500 dark:text-zinc-400 flex items-center gap-2">
+                  <div className="text-slate-600 dark:text-zinc-400 flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-                    <span>Masukkan nominal dana di atas untuk memulai kalkulasi alokasi.</span>
+                    <span>Masukkan nominal dana di atas untuk memulai hitungan alokasi.</span>
                   </div>
                 ) : diff === 0 ? (
-                  <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400 font-extrabold">
+                  <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-400 font-extrabold">
                     <div className="flex items-center gap-2">
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                       <span>Alokasi Pas ({formatRupiah(totalAllocated)} / {formatRupiah(totalAmount)})</span>
@@ -575,7 +582,7 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
                     </span>
                   </div>
                 ) : diff > 0 ? (
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-amber-600 dark:text-amber-400 font-bold">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-amber-800 dark:text-amber-400 font-bold">
                     <div className="flex items-center gap-2">
                       <AlertTriangle className="w-4 h-4 shrink-0" />
                       <span>Sisa dana belum dialokasikan: {formatRupiah(diff)}</span>
@@ -583,13 +590,13 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
                     <button
                       type="button"
                       onClick={handleAllocateRemainder}
-                      className="text-[11px] px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-500/30 transition-all font-extrabold self-start sm:self-auto cursor-pointer min-h-[36px] active:scale-[0.97]"
+                      className="text-[11px] px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-500/30 transition-all font-extrabold self-start sm:self-auto cursor-pointer min-h-[38px] active:scale-[0.97]"
                     >
                       Alokasikan Sisa
                     </button>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400 font-bold">
+                  <div className="flex items-center gap-2 text-rose-700 dark:text-rose-400 font-bold">
                     <AlertCircle className="w-4 h-4 shrink-0" />
                     <span>Alokasi melebihi total dana sebesar {formatRupiah(Math.abs(diff))}</span>
                   </div>
@@ -599,9 +606,9 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
               {/* Step 4: Vault Allocation List */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-zinc-300">
-                  <span>Daftar Pos Target ({vaults.length})</span>
-                  <span className="text-[11px] text-slate-500 dark:text-zinc-400 font-normal">
-                    Total dialokasikan: <strong className="font-mono text-emerald-600 dark:text-emerald-400">{formatRupiah(totalAllocated)}</strong>
+                  <span>Daftar Pos Dana ({vaults.length})</span>
+                  <span className="text-[11px] text-slate-600 dark:text-zinc-400 font-normal">
+                    Total dialokasikan: <strong className="font-mono text-emerald-700 dark:text-emerald-400">{formatRupiah(totalAllocated)}</strong>
                   </span>
                 </div>
 
@@ -610,9 +617,9 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
                     <div className="w-10 h-10 rounded-2xl bg-teal-500/10 border border-teal-500/20 text-teal-600 dark:text-teal-400 flex items-center justify-center">
                       <Layers className="w-5 h-5" />
                     </div>
-                    <p className="text-xs font-bold text-slate-700 dark:text-zinc-300">Belum ada pos tagihan atau tabungan aktif</p>
-                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 max-w-xs">
-                      Buat pos komitmen atau tabungan terlebih dahulu agar dana lump-sum dapat didistribusikan.
+                    <p className="text-xs font-bold text-slate-700 dark:text-zinc-300">Belum ada Pos Dana aktif</p>
+                    <p className="text-[11px] text-slate-600 dark:text-zinc-400 max-w-xs">
+                      Buat Pos Dana terlebih dahulu agar dana masuk Anda dapat dibagikan secara otomatis.
                     </p>
                   </div>
                 ) : (
@@ -644,13 +651,13 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
                                 {isBill ? 'Tagihan Tetap' : 'Tabungan'}
                               </span>
                               {vault.is_locked && (
-                                <Lock className="w-3 h-3 text-slate-400" />
+                                <Lock className="w-3 h-3 text-slate-600 dark:text-slate-400" />
                               )}
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 flex items-center gap-1.5 font-medium">
+                            <div className="text-[11px] text-slate-600 dark:text-zinc-400 flex items-center gap-1.5 font-medium">
                               <span>Terkumpul: {formatRupiah(currentAlloc)} / {formatRupiah(target)}</span>
                               {deficit > 0 && (
-                                <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                                <span className="text-amber-800 dark:text-amber-400 font-semibold">
                                   (Kurang {formatRupiah(deficit)})
                                 </span>
                               )}
@@ -662,10 +669,10 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleFillDeficit(vault)}
-                                className="text-[10px] px-2.5 py-1.5 rounded-xl bg-slate-200/80 dark:bg-zinc-800 hover:bg-teal-500/15 text-slate-700 dark:text-zinc-300 hover:text-teal-600 dark:hover:text-teal-400 border border-slate-300/80 dark:border-zinc-700 font-bold transition-all shrink-0 min-h-[38px] active:scale-[0.97] cursor-pointer"
-                                title="Penuhkan target defisit"
+                                className="text-[10px] px-2.5 py-1.5 rounded-xl bg-slate-200/80 dark:bg-zinc-800 hover:bg-teal-500/15 text-slate-700 dark:text-zinc-300 hover:text-teal-700 dark:hover:text-teal-400 border border-slate-300/80 dark:border-zinc-700 font-bold transition-all shrink-0 min-h-[38px] active:scale-[0.97] cursor-pointer"
+                                title="Penuhi kekurangan target Pos Dana"
                               >
-                                Penuhkan
+                                Penuhi
                               </button>
                             )}
                             <div className="relative flex-1 sm:w-36">

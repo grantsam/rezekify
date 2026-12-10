@@ -34,6 +34,7 @@ export interface SidebarProps {
   isDarkMode?: boolean;
   onToggleTheme?: () => void;
   onOpenProfile?: () => void;
+  isSettingsOpen?: boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -49,6 +50,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isDarkMode = true,
   onToggleTheme,
   onOpenProfile,
+  isSettingsOpen = false,
 }) => {
   const getUserInitials = (name?: string): string => {
     if (!name) return 'U';
@@ -61,10 +63,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const navItems = [
     { id: 'overview' as const, label: 'Ringkasan', icon: LayoutDashboard },
-    { id: 'chat' as const, label: 'AI Copilot', icon: Sparkles },
+    { id: 'chat' as const, label: 'Asisten AI', icon: Sparkles },
     {
       id: 'ledger' as const,
-      label: 'Buku Besar',
+      label: 'Riwayat Transaksi',
       icon: ReceiptText,
       badge: transactionCount !== undefined ? transactionCount : undefined,
     },
@@ -117,7 +119,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               variant="light"
               onPress={onToggleCollapse}
               aria-label={isCollapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
-              className="p-1 min-w-[38px] min-h-[38px] text-slate-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white bg-transparent rounded-xl"
+              className="p-1 min-w-[38px] min-h-[38px] text-slate-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white bg-transparent rounded-xl"
             >
               {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
             </Button>
@@ -128,7 +130,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <nav className="flex flex-col gap-2 shrink-0 items-center w-full" aria-label="Menu Utama">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive = activeView === item.id;
+            const isActive = isSettingsOpen ? item.id === 'settings' : activeView === item.id;
             return (
               <Button
                 key={item.id}
@@ -136,10 +138,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onPress={() => {
                   if (item.id === 'settings' && onOpenSettings) {
                     onOpenSettings();
+                    return;
                   }
                   onViewChange(item.id);
                 }}
                 title={item.label}
+                aria-current={isActive ? 'page' : undefined}
                 className={`transition-all duration-200 font-bold ${
                   isCollapsed
                     ? 'w-12 h-12 min-w-[48px] p-0 rounded-2xl flex items-center justify-center mx-auto'
@@ -147,11 +151,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 } ${
                   isActive
                     ? 'bg-gradient-to-r from-emerald-600 to-teal-500 dark:bg-zinc-800/80 text-white shadow-md shadow-emerald-900/20 border border-emerald-500/30'
-                    : 'text-slate-600 dark:text-zinc-400 hover:text-emerald-500 dark:hover:text-white hover:bg-zinc-800/50 bg-transparent'
+                    : 'text-slate-600 dark:text-zinc-400 hover:text-emerald-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-zinc-800/50 bg-transparent'
                 }`}
               >
                 <div className="flex items-center justify-center gap-3 truncate">
-                  <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-white' : 'text-slate-400 dark:text-zinc-400'}`} />
+                  <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-white' : 'text-slate-600 dark:text-zinc-400'}`} />
                   {!isCollapsed && <span className="truncate">{item.label}</span>}
                 </div>
                 {!isCollapsed && item.badge !== undefined && (
@@ -179,16 +183,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div
             className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11px] font-extrabold border ${
               user?.telegram_chat_id
-                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-                : 'bg-slate-100 dark:bg-zinc-900/60 border-slate-200 dark:border-zinc-800/80 text-slate-500 dark:text-zinc-400'
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
+                : 'bg-slate-100 dark:bg-zinc-900/60 border-slate-200 dark:border-zinc-800/80 text-slate-600 dark:text-zinc-400'
             }`}
           >
             <span
               className={`w-2 h-2 rounded-full ${
-                user?.telegram_chat_id ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                user?.telegram_chat_id ? 'bg-emerald-500 animate-pulse' : 'bg-slate-500'
               }`}
             />
-            <span className="truncate">{user?.telegram_chat_id ? 'Telegram Terhubung' : 'Telegram Off'}</span>
+            <span className="truncate">{user?.telegram_chat_id ? 'Telegram Terhubung' : 'Telegram Belum Terhubung'}</span>
           </div>
         )}
 
@@ -225,7 +229,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onPress={onToggleTheme}
                 aria-label="Ubah Tema"
                 title={isDarkMode ? 'Mode Terang' : 'Mode Gelap'}
-                className="p-1 min-w-[38px] min-h-[38px] text-slate-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white bg-transparent rounded-xl"
+                className="p-1 min-w-[38px] min-h-[38px] text-slate-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white bg-transparent rounded-xl"
               >
                 {isDarkMode ? (
                   <Sun className="w-4 h-4 text-amber-400" />
@@ -242,7 +246,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onPress={onLogout}
               aria-label="Keluar"
               title="Keluar"
-              className="p-1 min-w-[38px] min-h-[38px] text-slate-400 hover:text-rose-500 dark:text-zinc-400 dark:hover:text-rose-400 bg-transparent rounded-xl"
+              className="p-1 min-w-[38px] min-h-[38px] text-slate-600 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400 bg-transparent rounded-xl"
             >
               <LogOut className="w-4 h-4" />
             </Button>

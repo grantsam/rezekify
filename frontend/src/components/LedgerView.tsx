@@ -63,7 +63,10 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
     } catch (err) {
       showToast({
         type: 'error',
-        message: normalizeApiError(err, 'Gagal mengunduh CSV. Coba beberapa saat lagi.'),
+        message: normalizeApiError(
+          err,
+          'File CSV gagal diunduh karena kendala koneksi atau layanan. Periksa jaringan Anda lalu coba lagi.'
+        ),
       });
     } finally {
       setIsExporting(false);
@@ -76,10 +79,10 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 p-5 rounded-[28px] shadow-xl shadow-black/5">
         <div>
           <h2 className="text-lg font-black text-slate-900 dark:text-white tracking-tight">
-            Buku Besar
+            Riwayat Transaksi
           </h2>
           <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium mt-0.5">
-            Semua transaksi masuk &amp; keluar, tercatat otomatis dan rapi.
+            Semua transaksi masuk, keluar, dan transfer Anda tercatat otomatis dan rapi.
           </p>
         </div>
 
@@ -90,8 +93,8 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             isLoading={isExporting}
             isDisabled={isExporting}
             onPress={handleExport}
-            startContent={!isExporting ? <Download className="w-3.5 h-3.5 text-zinc-400" /> : undefined}
-            className="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/80 min-h-[38px] rounded-xl text-xs font-semibold"
+            startContent={!isExporting ? <Download className="w-3.5 h-3.5 text-slate-600 dark:text-zinc-400" /> : undefined}
+            className="bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-zinc-700/80 min-h-[38px] rounded-xl text-xs font-semibold"
           >
             {isExporting ? 'Mengunduh CSV...' : 'Unduh CSV'}
           </Button>
@@ -100,21 +103,21 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             size="sm"
             variant="flat"
             onPress={onOpenCategoryModal}
-            aria-label="+ Kategori"
-            startContent={<Tag className="w-3.5 h-3.5 text-emerald-500" />}
-            className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-extrabold min-h-[40px] rounded-2xl text-xs border border-emerald-500/20 transition-all"
+            aria-label="Kelola Kategori"
+            startContent={<Tag className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />}
+            className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 font-extrabold min-h-[40px] rounded-2xl text-xs border border-emerald-500/20 transition-all"
           >
-            + Kategori
+            Kelola Kategori
           </Button>
 
           <Button
             size="sm"
             onPress={onOpenManualModal}
-            aria-label="+ Catat Manual"
+            aria-label="Catat Manual"
             startContent={<PlusCircle className="w-4 h-4" />}
             className="bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 text-white font-extrabold min-h-[40px] rounded-2xl text-xs shadow-lg shadow-emerald-900/20 transition-all"
           >
-            + Catat Manual
+            Catat Manual
           </Button>
         </div>
       </div>
@@ -134,6 +137,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
         onDelete={onDeleteTransaction}
         onEdit={onEditTransaction}
         isLoading={isLoading}
+        hideHeader
       />
     </div>
   );

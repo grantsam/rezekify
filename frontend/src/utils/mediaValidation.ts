@@ -8,6 +8,8 @@ export const ALLOWED_IMAGE_MIME_TYPES: readonly string[] = [
 ];
 
 export const MAX_UPLOAD_BYTES = 4_500_000;
+export const MAX_RECORDING_SECONDS = 60;
+export const MEDIA_CONSTRAINT_HINT = 'Maks. 4,5 MB · JPEG/PNG/WebP · Suara maks. 60 dtk';
 
 export const MEDIA_ERROR_MESSAGES = {
   UNSUPPORTED_IMAGE: 'Format file belum didukung. Gunakan gambar JPEG, PNG, atau WebP.',

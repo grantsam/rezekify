@@ -140,7 +140,7 @@ describe('All Phases (6, 7, 8, 9, 10) End-to-End Frontend Integration', () => {
     const simPanel = await screen.findByTestId('runway-simulation-panel');
     expect(simPanel).toBeInTheDocument();
 
-    const nominalInput = screen.getByPlaceholderText(/Misal: 150\.000/i);
+    const nominalInput = screen.getByPlaceholderText(/Contoh: 150\.000/i);
     fireEvent.change(nominalInput, { target: { value: '150000' } });
 
     // Verify side-by-side projected runway and daily drop delta
@@ -155,17 +155,17 @@ describe('All Phases (6, 7, 8, 9, 10) End-to-End Frontend Integration', () => {
     const recordBtn = screen.getByRole('button', { name: /Lanjut Catat Pengeluaran/i });
     fireEvent.click(recordBtn);
 
-    const quickCaptureInput = screen.getByPlaceholderText(/Ketik mutasi, drop foto struk kasir/i);
+    const quickCaptureInput = screen.getByPlaceholderText(/Ketik mutasi, tempel foto struk kasir/i);
     expect(quickCaptureInput).toHaveValue('Beli Rp 150.000');
 
     // 4. Phase 10 Test: Verify elevated safe runway badge renders in ExpenseCharts with zero tooltip collision
     const headerBadge = await screen.findByTestId('safe-runway-header-badge');
     expect(headerBadge).toBeInTheDocument();
-    expect(headerBadge).toHaveTextContent(/Batas Aman: Rp 25\.000\/hari/i);
+    expect(headerBadge).toHaveTextContent(/Batas Aman Harian: Rp 25\.000\/hari/i);
 
     // Verify badge is positioned in the chart header outside the bar/tooltip canvas region
     const chartRegion = screen.getByRole('region', {
-      name: /Grafik pengeluaran 7 hari terakhir vs ambang batas aman runway/i,
+      name: /Grafik pengeluaran 7 hari terakhir vs Batas Aman Harian/i,
     });
     expect(chartRegion).not.toContainElement(headerBadge);
   });

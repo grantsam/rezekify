@@ -109,7 +109,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
     await expect(faq1Panel).toHaveAttribute('aria-hidden', 'true');
 
     const faq2Btn = faqSection.getByRole('button', {
-      name: /Bagaimana cara menghubungkan akun bank atau e-wallet\?/i,
+      name: /Bagaimana cara menambahkan rekening bank atau e-wallet\?/i,
     });
     const faq2Panel = faq2Btn.locator('xpath=following-sibling::div[1]');
     await faq2Btn.click();
@@ -166,7 +166,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
     // =========================================================================
     await test.step('Step B: Create BANK, EWALLET, and LIABILITY accounts and verify debt badge', async () => {
       const createFirstBtn = page.getByRole('button', {
-        name: /\+ Tambah Rekening Pertama/i,
+        name: /Tambah Rekening Pertama/i,
       });
       await expect(createFirstBtn).toBeVisible();
       await createAccountViaUi(page, {
@@ -213,9 +213,9 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
     // Step C: Categories Budget CRUD
     // =========================================================================
     await test.step('Step C: Categories budget create, edit, and delete lifecycle', async () => {
-      await page.locator('aside button:has-text("Buku Besar")').click();
+      await page.locator('aside button:has-text("Riwayat Transaksi")').click();
 
-      const addCategoryBtn = page.getByRole('button', { name: '+ Kategori' });
+      const addCategoryBtn = page.getByRole('button', { name: 'Kelola Kategori' });
       await expect(addCategoryBtn).toBeVisible();
       await addCategoryBtn.click();
       const catDialog = await waitForModalSettled(page);
@@ -252,7 +252,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
         catDialog.locator('[data-testid="category-item-name"]:has-text("Hiburan E2E")')
       ).toBeVisible();
 
-      await catDialog.locator('button[aria-label="Edit Hiburan E2E"]').click();
+      await catDialog.locator('button[aria-label="Ubah Hiburan E2E"]').click();
       await catDialog.locator('#category-name-input').fill('Hiburan Updated');
       await Promise.all([
         page.waitForResponse(
@@ -291,7 +291,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
       await page.locator('aside button:has-text("Tagihan & Tabungan")').click();
 
       // 1. Create SAVINGS vault (unlocked)
-      await page.getByRole('button', { name: '+ Tambah Pos' }).click();
+      await page.getByRole('button', { name: 'Tambah Pos Dana' }).click();
       let vaultDialog = await waitForModalSettled(page);
       await vaultDialog.locator('#vault-name').fill('Dana Darurat E2E');
       await vaultDialog
@@ -318,7 +318,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
         .first();
       await expect(savingsCard).toBeVisible();
 
-      // Toggle lock -> verify Terkunci & Buka kunci pos -> toggle unlock back
+      // Toggle lock -> verify Terkunci & Buka kunci pos dana -> toggle unlock back
       await Promise.all([
         page.waitForResponse(
           (res) =>
@@ -326,10 +326,10 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
             res.url().includes('/toggle-lock') &&
             res.status() === 200
         ),
-        savingsCard.locator('button[aria-label="Kunci pos"]').click(),
+        savingsCard.locator('button[aria-label="Kunci pos dana"]').click(),
       ]);
       await expect(savingsCard.getByText('Terkunci')).toBeVisible();
-      await expect(savingsCard.locator('button[aria-label="Buka kunci pos"]')).toBeVisible();
+      await expect(savingsCard.locator('button[aria-label="Buka kunci pos dana"]')).toBeVisible();
 
       await Promise.all([
         page.waitForResponse(
@@ -338,12 +338,12 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
             res.url().includes('/toggle-lock') &&
             res.status() === 200
         ),
-        savingsCard.locator('button[aria-label="Buka kunci pos"]').click(),
+        savingsCard.locator('button[aria-label="Buka kunci pos dana"]').click(),
       ]);
-      await expect(savingsCard.locator('button[aria-label="Kunci pos"]')).toBeVisible();
+      await expect(savingsCard.locator('button[aria-label="Kunci pos dana"]')).toBeVisible();
 
       // Edit vault name -> Dana Darurat Revised
-      await savingsCard.locator('button[aria-label="Ubah pos"]').click();
+      await savingsCard.locator('button[aria-label="Ubah pos dana"]').click();
       vaultDialog = await waitForModalSettled(page);
       await vaultDialog.locator('#vault-name').fill('Dana Darurat Revised');
       await Promise.all([
@@ -389,7 +389,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
         .toISOString()
         .slice(0, 10);
 
-      await page.getByRole('button', { name: '+ Tambah Pos' }).click();
+      await page.getByRole('button', { name: 'Tambah Pos Dana' }).click();
       vaultDialog = await waitForModalSettled(page);
       await vaultDialog.locator('#vault-name').fill('Listrik Kos Bulanan');
       await vaultDialog
@@ -439,7 +439,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
       await expect(payBillDialog).toBeHidden();
 
       // 3. Create temporary unlocked SAVINGS vault and delete it
-      await page.getByRole('button', { name: '+ Tambah Pos' }).click();
+      await page.getByRole('button', { name: 'Tambah Pos Dana' }).click();
       vaultDialog = await waitForModalSettled(page);
       await vaultDialog.locator('#vault-name').fill('Pos Hapus E2E');
       await vaultDialog
@@ -466,9 +466,9 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
         .first();
       await expect(tempDeleteCard).toBeVisible();
 
-      await tempDeleteCard.locator('button[aria-label="Hapus pos"]').click();
+      await tempDeleteCard.locator('button[aria-label="Hapus pos dana"]').click();
       const deleteConfirmDialog = await waitForModalSettled(page);
-      await expect(deleteConfirmDialog.getByText('Konfirmasi Hapus Pos')).toBeVisible();
+      await expect(deleteConfirmDialog.getByText('Konfirmasi Hapus Pos Dana')).toBeVisible();
       await Promise.all([
         page.waitForResponse(
           (res) =>
@@ -571,7 +571,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
       await expectFreeCashToEqual(page, freeCashBeforeAllTx - 75_000 + 500_000);
 
       // 4. Ledger search, edit reconciliation, filter checks, and deterministic delete reversal
-      await page.locator('aside button:has-text("Buku Besar")').click();
+      await page.locator('aside button:has-text("Riwayat Transaksi")').click();
 
       const searchInput = page.locator('input[aria-label="Cari transaksi"]');
       await expect(searchInput).toBeVisible();
@@ -589,7 +589,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
       await expect(kopiRow).toBeVisible();
 
       // Edit Kopi Pagi E2E -> 125000, Kopi Roti E2E
-      await kopiRow.locator('button[aria-label="Edit transaksi"]').click();
+      await kopiRow.locator('button[aria-label="Ubah transaksi"]').click();
       const editTxDialog = await waitForModalSettled(page);
       await editTxDialog.locator('#amount-input').fill('125000');
       await editTxDialog.locator('#desc-input').fill('Kopi Roti E2E');
@@ -838,7 +838,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
       let settingsDialog = await waitForModalSettled(page);
 
       // 1. Cycle & Threshold persistence across reload
-      await settingsDialog.getByRole('button', { name: /Siklus & Ambang Batas/i }).click();
+      await settingsDialog.getByRole('button', { name: /Siklus & Batas Waspada/i }).click();
       await settingsDialog.locator('#monthly-cycle-day-input').fill('25');
       await settingsDialog.locator('#safe-runway-threshold-input').fill('45000');
 
@@ -852,7 +852,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
         settingsDialog.getByRole('button', { name: 'Simpan Preferensi Siklus' }).click(),
       ]);
       await expect(
-        settingsDialog.getByText('Preferensi siklus dan ambang batas berhasil disimpan.')
+        settingsDialog.getByText('Preferensi siklus dan Batas Minimum Waspada berhasil disimpan.')
       ).toBeVisible();
       await closeTopDialog(page, settingsDialog);
 
@@ -867,7 +867,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
         page.locator('aside button:has-text("Pengaturan")').click(),
       ]);
       settingsDialog = await waitForModalSettled(page);
-      await settingsDialog.getByRole('button', { name: /Siklus & Ambang Batas/i }).click();
+      await settingsDialog.getByRole('button', { name: /Siklus & Batas Waspada/i }).click();
       await expect(settingsDialog.locator('#monthly-cycle-day-input')).toHaveValue('25');
       await expect(settingsDialog.locator('#safe-runway-threshold-input')).toHaveValue(
         /^45000(\.0+)?$/
@@ -894,24 +894,24 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
       const pairingCode = ((await pairingCodeEl.textContent()) ?? '').trim();
       expect(pairingCode.length).toBeGreaterThanOrEqual(6);
 
-      // 3. BYOK empty:hidden guard & Shared Platform save
-      await settingsDialog.getByRole('button', { name: /Model & Kunci AI \(BYOK\)/i }).click();
-      await settingsDialog.getByRole('button', { name: /Bring Your Own Key/i }).click();
+      // 3. Kunci API Pribadi empty:hidden guard & Model Bawaan Platform save
+      await settingsDialog.getByRole('button', { name: /Asisten AI & Kunci Pribadi/i }).click();
+      await settingsDialog.getByRole('button', { name: /Kunci API Pribadi/i }).click();
 
       if (!(await settingsDialog.locator('#profile-name-input').isVisible())) {
-        await settingsDialog.getByRole('button', { name: /\+ Tambah Profil/i }).click();
+        await settingsDialog.getByRole('button', { name: /Tambah Profil/i }).click();
       }
       await settingsDialog.locator('#profile-name-input').fill('OpenAI E2E');
       await settingsDialog.locator('#base-url-input').fill('https://api.openai.com/v1');
 
       await settingsDialog.locator('#model-input').fill('gpt-4o-mini');
-      await settingsDialog.getByRole('button', { name: '+ Tambah Model' }).click();
+      await settingsDialog.getByRole('button', { name: 'Tambah Model' }).click();
       const removeModelBtn = settingsDialog.locator('button[aria-label="Hapus model gpt-4o-mini"]');
       await expect(removeModelBtn).toBeVisible();
 
       await settingsDialog.locator('#key-label-input').fill('Key Utama');
       await settingsDialog.locator('#api-key-input').fill('sk-test-e2e-1234');
-      await settingsDialog.getByRole('button', { name: '+ Tambah Key' }).click();
+      await settingsDialog.getByRole('button', { name: 'Tambah Kunci' }).click();
       const removeKeyBtn = settingsDialog.locator('button[aria-label="Hapus Key Utama"]');
       await expect(removeKeyBtn).toBeVisible();
 
@@ -922,9 +922,10 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
       await expect(emptyHiddenLists.nth(0)).toBeHidden();
 
       await removeKeyBtn.click();
+      await settingsDialog.getByRole('button', { name: 'Ya, Hapus Kunci' }).click();
       await expect(emptyHiddenLists.nth(1)).toBeHidden();
 
-      await settingsDialog.getByRole('button', { name: /Shared Platform/i }).click();
+      await settingsDialog.getByRole('button', { name: /Model Bawaan Platform/i }).click();
       await Promise.all([
         page.waitForResponse(
           (res) =>
@@ -937,11 +938,11 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
       await expect(settingsDialog.getByText('Pengaturan AI berhasil disimpan.')).toBeVisible();
       await closeTopDialog(page, settingsDialog);
 
-      // 4. AI Copilot telemetry & omni-input
-      await page.locator('aside button:has-text("AI Copilot")').click();
+      // 4. Asisten AI telemetry & omni-input
+      await page.locator('aside button:has-text("Asisten AI")').click();
       await expect(page.locator('[data-testid="chat-omni-input-container"]')).toBeVisible();
-      await expect(page.getByText('Saldo Bebas', { exact: true })).toBeVisible();
-      await expect(page.getByText('Jatah Aman', { exact: true })).toBeVisible();
+      await expect(page.getByText('Saldo Bebas Pakai', { exact: true })).toBeVisible();
+      await expect(page.getByText('Batas Aman Harian', { exact: true })).toBeVisible();
       await expect(page.getByText('Sisa Siklus', { exact: true })).toBeVisible();
     });
 
@@ -957,9 +958,9 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
 
       const dockLabels = [
         'Ringkasan',
-        'Buku Besar',
-        'Asisten AI (AI Copilot)',
-        'Tagihan & Tabungan',
+        'Riwayat Transaksi',
+        'Asisten AI',
+        'Pos Dana: Tagihan & Tabungan',
         'Pengaturan',
       ];
       for (const label of dockLabels) {
@@ -979,19 +980,19 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
       };
 
       await bottomDock.locator('button[aria-label="Ringkasan"]').click();
-      await expect(page.getByText('UANG BEBAS PAKAI')).toBeVisible();
+      await expect(page.getByText('SALDO BEBAS PAKAI')).toBeVisible();
       await assertNoHorizontalOverflow();
 
-      await bottomDock.locator('button[aria-label="Buku Besar"]').click();
-      await expect(page.getByText('Riwayat Transaksi')).toBeVisible();
+      await bottomDock.locator('button[aria-label="Riwayat Transaksi"]').click();
+      await expect(page.getByRole('heading', { name: 'Riwayat Transaksi' })).toBeVisible();
       await assertNoHorizontalOverflow();
 
-      await bottomDock.locator('button[aria-label="Tagihan & Tabungan"]').click();
+      await bottomDock.locator('button[aria-label="Pos Dana: Tagihan & Tabungan"]').click();
       await expect(page.getByRole('heading', { name: 'Tagihan & Tabungan' })).toBeVisible();
       await assertNoHorizontalOverflow();
 
       await bottomDock.locator('button[aria-label="Ringkasan"]').click();
-      await expect(page.getByText('UANG BEBAS PAKAI')).toBeVisible();
+      await expect(page.getByText('SALDO BEBAS PAKAI')).toBeVisible();
       await assertNoHorizontalOverflow();
     });
   });

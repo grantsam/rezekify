@@ -349,7 +349,16 @@ def update_user_profile(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> UserProfileResponse:
-    """Updates user profile settings like monthly cycle day and safe runway threshold."""
+    """Updates user profile settings like full name, monthly cycle day, and safe runway threshold."""
+    trimmed_full_name: Optional[str] = None
+    if payload.full_name is not None:
+        trimmed_full_name = payload.full_name.strip()
+        if not (2 <= len(trimmed_full_name) <= 100):
+            raise HTTPException(
+                status_code=422,
+                detail="Nama lengkap harus antara 2 dan 100 karakter.",
+            )
+
     if payload.monthly_cycle_day is not None and not (1 <= payload.monthly_cycle_day <= 31):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -358,7 +367,7 @@ def update_user_profile(
     if payload.safe_runway_threshold is not None and payload.safe_runway_threshold <= Decimal("0.00"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Ambang batas runway aman harus lebih besar dari 0.",
+            detail="Batas Minimum Waspada harus lebih besar dari Rp 0.",
         )
 
     user = db.query(User).filter_by(id=current_user.id).first()
@@ -368,6 +377,8 @@ def update_user_profile(
             detail="Pengguna tidak ditemukan.",
         )
 
+    if trimmed_full_name is not None:
+        user.full_name = trimmed_full_name
     if payload.monthly_cycle_day is not None:
         user.monthly_cycle_day = payload.monthly_cycle_day
     if payload.safe_runway_threshold is not None:

@@ -7,37 +7,37 @@ export default function FaqSection() {
   const faqs = [
     {
       question: 'Apakah Rezekify gratis digunakan?',
-      answer: 'Ya, Rezekify menyediakan layanan dasar secara gratis untuk pencatatan transaksi bulanan, pemantauan dompet, dan analisis kecerdasan buatan.',
+      answer: 'Ya, Rezekify menyediakan fitur dasar secara gratis untuk pencatatan transaksi, pengelolaan rekening dan Pos Dana, serta perhitungan Batas Aman Harian.',
     },
     {
-      question: 'Bagaimana cara menghubungkan akun bank atau e-wallet?',
-      answer: 'Kamu dapat menambahkan akun bank dan e-wallet dengan mudah melalui menu "Hubungkan Akun". Semua data terenkripsi aman.',
+      question: 'Bagaimana cara menambahkan rekening bank atau e-wallet?',
+      answer: 'Anda dapat menambahkan rekening bank, e-wallet, maupun kas tunai melalui tombol "Tambah Rekening" di ringkasan dashboard. Saldo akan dihitung otomatis sesuai transaksi Anda.',
     },
     {
       question: 'Apakah data keuangan saya aman di Rezekify?',
-      answer: 'Keamanan data adalah prioritas utama kami. Rezekify menggunakan enkripsi end-to-end standar industri perbankan.',
+      answer: 'Keamanan data adalah prioritas kami. Koneksi sesi dilindungi enkripsi standar industri dan akses akun Anda diautentikasi secara aman.',
     },
     {
       question: 'Apakah bisa digunakan di semua perangkat?',
-      answer: 'Tentu saja! Rezekify berbasis web responsif yang dapat diakses secara lancar melalui HP, tablet, maupun laptop.',
+      answer: 'Tentu saja. Rezekify berbasis web responsif yang dapat diakses lancar melalui ponsel, tablet, maupun laptop, serta terhubung dengan bot Telegram.',
     },
     {
       question: 'Bagaimana jika saya mengalami kendala teknis?',
-      answer: 'Tim bantuan Rezekify siap melayani kamu 24/7 melalui fitur live chat support dan bantuan WhatsApp.',
+      answer: 'Anda dapat menghubungi tim dukungan kami melalui email ke contact@vigrislabs.com untuk mendapatkan bantuan.',
     },
   ];
 
   return (
     <section id="faq" className="relative py-16 lg:py-24 overflow-hidden select-none transition-colors duration-300">
-      
+
       <div className="absolute top-1/2 left-[-5%] -translate-y-1/2 w-[600px] h-[600px] bg-radial from-[#10B981]/15 via-[#0F766E]/10 to-transparent rounded-full blur-[140px] pointer-events-none -z-10" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
-          
+
           <div className="lg:col-span-5 space-y-6">
-            
+
             <div className="text-left">
               <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#10B981]/15 dark:bg-[#10B981]/20 border border-[#10B981]/30 text-[#0F766E] dark:text-[#10B981] text-xs font-bold tracking-wide backdrop-blur-md shadow-sm">
                 <span className="w-2 h-2 rounded-full bg-[#10B981]" />
@@ -47,23 +47,26 @@ export default function FaqSection() {
 
             <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-[1.3] text-slate-900 dark:text-white text-left">
               Pertanyaan yang <br />
-              <span className="text-emerald-500 dark:text-emerald-400">Sering Diajukan</span>
+              <span className="text-emerald-600 dark:text-emerald-400">Sering Diajukan</span>
             </h2>
 
             <div className="bg-[#0F766E]/10 dark:bg-[#141417] backdrop-blur-3xl border border-white/50 dark:border-zinc-800/80 rounded-3xl p-6 shadow-xl space-y-5 text-center relative overflow-hidden">
 
               <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-tr from-[#0F766E] to-[#10B981] text-white flex items-center justify-center text-3xl shadow-lg">
-                <MessageCircle className="w-4 h-4 text-emerald-400" />
+                <MessageCircle className="w-6 h-6 text-white" />
               </div>
 
               <div className="space-y-1">
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white">Masih Ada Pertanyaan?</h3>
-                <p className="text-xs text-slate-600 dark:text-slate-300">Tim kami siap membantu kebutuhan keuanganmu 24/7.</p>
+                <p className="text-xs text-slate-600 dark:text-slate-300">Tim kami siap membantu kebutuhan Anda seputar penggunaan Rezekify.</p>
               </div>
 
-              <button className="w-full py-3 rounded-full text-xs font-bold text-white bg-gradient-to-r from-[#0F766E] to-[#10B981] shadow-lg hover:shadow-xl hover:shadow-[#10B981]/30 transition-all flex items-center justify-center gap-2">
+              <a
+                href="mailto:contact@vigrislabs.com?subject=Pertanyaan%20Rezekify"
+                className="w-full py-3 rounded-full text-xs font-bold text-white bg-gradient-to-r from-[#0F766E] to-[#10B981] shadow-lg hover:shadow-xl hover:shadow-[#10B981]/30 transition-all flex items-center justify-center gap-2 min-h-[44px]"
+              >
                 Hubungi Kami <ArrowRight className="w-4 h-4 ml-1.5 inline" />
-              </button>
+              </a>
             </div>
 
           </div>
@@ -81,8 +84,10 @@ export default function FaqSection() {
                   }`}
                 >
                   <button
+                    type="button"
+                    aria-expanded={isOpen}
                     onClick={() => setOpenIdx(isOpen ? null : idx)}
-                    className="w-full p-4 sm:p-5 flex items-center justify-between gap-4 font-bold text-sm sm:text-base text-slate-900 dark:text-white"
+                    className="w-full p-4 sm:p-5 flex items-center justify-between gap-4 font-bold text-sm sm:text-base text-slate-900 dark:text-white text-left"
                   >
                     <span>{faq.question}</span>
                     <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 transition-transform duration-300 ease-out ${

@@ -30,7 +30,7 @@ export const RefreshStatus: React.FC<RefreshStatusProps> = ({
     <div className="flex items-center gap-1">
       {relative && (
         <span
-          className="hidden sm:inline text-[11px] text-slate-400 dark:text-zinc-500 font-medium whitespace-nowrap"
+          className="hidden sm:inline text-[11px] text-slate-600 dark:text-zinc-400 font-medium whitespace-nowrap"
           aria-live="polite"
         >
           Diperbarui {relative}
@@ -40,9 +40,9 @@ export const RefreshStatus: React.FC<RefreshStatusProps> = ({
         type="button"
         onClick={onRefresh}
         disabled={isRefreshing}
-        aria-label="Muat ulang data dashboard"
-        title="Muat ulang data"
-        className="flex items-center justify-center w-[38px] h-[38px] rounded-xl text-slate-500 dark:text-zinc-400 hover:text-emerald-500 hover:bg-emerald-500/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        aria-label="Muat ulang data ringkasan"
+        title="Muat ulang data ringkasan"
+        className="flex items-center justify-center w-[38px] h-[38px] rounded-xl text-slate-600 dark:text-zinc-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-500/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
       </button>

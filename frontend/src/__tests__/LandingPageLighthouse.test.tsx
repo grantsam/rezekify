@@ -18,7 +18,7 @@ describe('LandingPage Lighthouse, SEO, and Accessibility Optimizations', () => {
     const content = fs.readFileSync(indexPath, 'utf-8');
 
     expect(content).toContain(
-      '<meta name="description" content="Rezekify — Autonomous Multi-Modal Personal Finance Manager & Deterministic Runway Engine. Kelola pengeluaran harian dan tagihan H-7 secara aman dan terukur." />'
+      '<meta name="description" content="Rezekify — Asisten keuangan pribadi berbasis AI dengan hitungan Batas Aman Harian. Pantau pengeluaran harian, Pos Dana, dan tagihan H-7 secara tenang dan terukur." />'
     );
     expect(content).toContain('fonts.googleapis.com');
     expect(content).toContain('fonts.gstatic.com');
@@ -44,7 +44,7 @@ describe('LandingPage Lighthouse, SEO, and Accessibility Optimizations', () => {
     const kontakHeading = screen.getByRole('heading', { level: 3, name: /Kontak/i });
     expect(kontakHeading).toBeDefined();
 
-    const subscribeHeading = screen.getByRole('heading', { level: 3, name: /Berlangganan Update/i });
-    expect(subscribeHeading).toBeDefined();
+    const accessHeading = screen.getByRole('heading', { level: 3, name: /Akses Akun/i });
+    expect(accessHeading).toBeDefined();
   });
 });

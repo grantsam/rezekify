@@ -55,7 +55,7 @@ export default function HeroSection() {
 
             <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-500/30 text-teal-700 dark:text-emerald-400 text-xs font-semibold tracking-wide backdrop-blur-md shadow-sm">
               <svg
-                className="w-4 h-4 text-emerald-400 animate-spin"
+                className="w-4 h-4 text-emerald-500 animate-spin"
                 style={{ animationDuration: '4s' }}
                 fill="none"
                 stroke="currentColor"
@@ -66,26 +66,27 @@ export default function HeroSection() {
               >
                 <path d="M12 3a9 9 0 1 0 9 9" />
               </svg>
-              AI-Powered Personal Finance
+              Asisten Keuangan Pribadi
             </div>
 
             <h1 className="text-4xl sm:text-5xl lg:text-[54px] xl:text-[60px] font-extrabold tracking-tight leading-[1.12] text-slate-900 dark:text-white">
               Kelola Keuangan <br />
-              Lebih Mudah, <br />
-              Raih Masa Depan <br />
-              <span className="text-emerald-500 dark:text-emerald-400">Lebih Baik</span>
+              Lebih Tenang, <br />
+              Jaga <span className="text-emerald-600 dark:text-emerald-400">Batas Aman Harian</span> <br />
+              Anda
             </h1>
 
             <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 max-w-xl leading-relaxed font-normal">
-              Rezekify adalah platform asisten keuangan personal berbasis web dan AI yang membantu kamu mencatat, mengelola, memantau, memahami, dan mengevaluasi kondisi keuangan dengan lebih mudah.
+              Rezekify membantu Anda mencatat pengeluaran lewat chat, memisahkan Pos Dana tagihan, dan menghitung Batas Aman Harian dari Saldo Bebas Pakai secara otomatis.
             </p>
 
             <div className="flex flex-wrap items-center gap-4 pt-1">
               <button
+                type="button"
                 onClick={() => navigate('/register')}
-                className="px-8 py-3.5 rounded-full text-sm font-bold text-white bg-teal-600 hover:bg-teal-500 active:bg-teal-700 shadow-lg shadow-teal-950/30 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-300 flex items-center gap-2 group"
+                className="px-8 py-3.5 rounded-full text-sm font-bold text-white bg-teal-600 hover:bg-teal-500 active:bg-teal-700 shadow-lg shadow-teal-950/30 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-300 flex items-center gap-2 group min-h-[44px]"
               >
-                Mulai Sekarang
+                Buat Akun Gratis
                 <svg
                   className="w-4 h-4 transition-transform group-hover:translate-x-1"
                   fill="none"
@@ -102,10 +103,10 @@ export default function HeroSection() {
               </button>
 
               <a
-                href="#fitur"
-                className="px-8 py-3.5 rounded-full text-sm font-bold text-slate-700 dark:text-slate-200 bg-white/80 dark:bg-white/5 border border-slate-200 dark:border-white/10 hover:border-emerald-500 dark:hover:border-emerald-400 backdrop-blur-md transition-all duration-300"
+                href="#cara-penggunaan"
+                className="px-8 py-3.5 rounded-full text-sm font-bold text-slate-700 dark:text-slate-200 bg-white/80 dark:bg-white/5 border border-slate-200 dark:border-white/10 hover:border-emerald-500 dark:hover:border-emerald-400 backdrop-blur-md transition-all duration-300 min-h-[44px] flex items-center"
               >
-                Pelajari Lebih Lanjut
+                Lihat Cara Kerja
               </a>
             </div>
 
@@ -117,7 +118,7 @@ export default function HeroSection() {
                     <path d="M11 11l1 1l2 -2" />
                   </svg>
                 </div>
-                <span>Aman & Terpercaya</span>
+                <span>Aman &amp; Terenkripsi</span>
               </div>
 
               <div className="flex items-center gap-2 group cursor-default">
@@ -130,7 +131,7 @@ export default function HeroSection() {
                     <path d="M21 10h-2" />
                   </svg>
                 </div>
-                <span>Berbasis AI</span>
+                <span>Asisten AI</span>
               </div>
 
               <div className="flex items-center gap-2 group cursor-default">
@@ -141,7 +142,7 @@ export default function HeroSection() {
                     <path d="M12 17v.01" />
                   </svg>
                 </div>
-                <span>Akses Fleksibel</span>
+                <span>Multi Rekening</span>
               </div>
             </div>
 
@@ -188,11 +189,11 @@ export default function HeroSection() {
 
               <div className="absolute -top-6 left-2 sm:left-6 z-20 bg-white/90 dark:bg-[#141417] backdrop-blur-xl border border-white/60 dark:border-zinc-800/80 p-3.5 rounded-2xl shadow-xl shadow-black/10 transition-transform hover:scale-105">
                 <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center font-bold">
-                    <Wallet className="w-4 h-4 text-emerald-400" />
+                  <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold">
+                    <Wallet className="w-4 h-4" />
                   </div>
                   <div>
-                    <p className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">Total Saldo Terkelola</p>
+                    <p className="text-[10px] font-medium text-slate-600 dark:text-zinc-400">Saldo Bebas Pakai</p>
                     <p className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
                       Rp 5.250.000
                     </p>
@@ -212,26 +213,26 @@ export default function HeroSection() {
                         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-40" />
                         <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500 shadow-sm shadow-emerald-500/50" />
                       </span>
-                      <span className="text-xs font-bold text-slate-800 dark:text-zinc-200">Live AI Telemetry</span>
+                      <span className="text-xs font-bold text-slate-800 dark:text-zinc-200">Ringkasan Siklus Berjalan</span>
                     </div>
                     <span className="text-[10px] bg-emerald-500/15 text-teal-700 dark:text-emerald-400 font-bold px-2.5 py-0.5 rounded-full">
-                      Realtime
+                      Otomatis
                     </span>
                   </div>
 
                   <div className="space-y-3">
-                    {/* Pemasukan */}
+                    {/* Pemasukan Siklus */}
                     <div className="flex items-center justify-between p-3 rounded-xl bg-emerald-500/10 dark:bg-emerald-500/15 border border-emerald-500/20">
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-lg bg-emerald-500 text-white flex items-center justify-center text-xs font-bold">
                           <ArrowUpRight className="w-4 h-4" />
                         </div>
                         <div className="text-left">
-                          <p className="text-[11px] text-slate-600 dark:text-emerald-200">Pemasukan (Payable)</p>
+                          <p className="text-[11px] text-slate-600 dark:text-emerald-200">Pemasukan Siklus</p>
                           <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white tabular-nums">Rp 3.800.000</p>
                         </div>
                       </div>
-                      <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">+12%</span>
+                      <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">+12%</span>
                     </div>
 
                     {/* Pengeluaran Rutin */}
@@ -245,25 +246,25 @@ export default function HeroSection() {
                           <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white tabular-nums">Rp 2.950.000</p>
                         </div>
                       </div>
-                      <span className="text-xs font-bold text-rose-500">-5%</span>
+                      <span className="text-xs font-bold text-rose-600 dark:text-rose-400">-5%</span>
                     </div>
                   </div>
 
-                  {/* Interactive Runway Sandbox */}
+                  {/* Interactive Batas Aman Harian Sandbox */}
                   <div className="mt-3.5 p-3 rounded-2xl bg-slate-50 dark:bg-zinc-900/70 border border-slate-200/70 dark:border-zinc-800/70 text-left">
                     <div className="flex items-center justify-between mb-2">
                       <div>
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
-                          Simulasi Runway Harian
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-zinc-400">
+                          Simulasi Batas Aman Harian
                         </p>
                         <div className="flex items-baseline gap-1 mt-0.5">
                           <span
                             data-testid="hero-sim-runway"
-                            className="font-mono text-base sm:text-lg font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums"
+                            className="font-mono text-base sm:text-lg font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums"
                           >
                             {formatRupiah(simulatedRunway)}
                           </span>
-                          <span className="text-[10px] text-slate-500 dark:text-zinc-400 font-sans">/hari</span>
+                          <span className="text-[10px] text-slate-600 dark:text-zinc-400 font-sans">/hari</span>
                         </div>
                       </div>
                       {simulatedExpense > 0 && (
@@ -271,7 +272,7 @@ export default function HeroSection() {
                           type="button"
                           data-testid="hero-sim-reset"
                           onClick={() => setSimulatedExpense(0)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white bg-slate-200/70 dark:bg-zinc-800 hover:bg-slate-300/70 dark:hover:bg-zinc-700 rounded-lg transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1 min-h-[38px] px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white bg-slate-200/70 dark:bg-zinc-800 hover:bg-slate-300/70 dark:hover:bg-zinc-700 rounded-lg transition-colors cursor-pointer"
                         >
                           <RotateCcw className="w-3 h-3" />
                           <span>Reset</span>
@@ -286,7 +287,7 @@ export default function HeroSection() {
                       <button
                         type="button"
                         onClick={() => setSimulatedExpense((prev) => prev + 25000)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-semibold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 hover:border-emerald-500/40 transition-all active:scale-95 cursor-pointer"
+                        className="inline-flex items-center gap-1 min-h-[38px] px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-semibold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 hover:border-emerald-500/40 transition-all active:scale-95 cursor-pointer"
                       >
                         <UtensilsCrossed className="w-3 h-3" />
                         <span>+25rb Makan Siang</span>
@@ -294,7 +295,7 @@ export default function HeroSection() {
                       <button
                         type="button"
                         onClick={() => setSimulatedExpense((prev) => prev + 30000)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-semibold bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-300 border border-teal-500/20 hover:border-teal-500/40 transition-all active:scale-95 cursor-pointer"
+                        className="inline-flex items-center gap-1 min-h-[38px] px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-semibold bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-300 border border-teal-500/20 hover:border-teal-500/40 transition-all active:scale-95 cursor-pointer"
                       >
                         <Fuel className="w-3 h-3" />
                         <span>+30rb Bensin</span>
@@ -302,7 +303,7 @@ export default function HeroSection() {
                       <button
                         type="button"
                         onClick={() => setSimulatedExpense((prev) => prev + 50000)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-semibold bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20 hover:border-indigo-500/40 transition-all active:scale-95 cursor-pointer"
+                        className="inline-flex items-center gap-1 min-h-[38px] px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-semibold bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20 hover:border-indigo-500/40 transition-all active:scale-95 cursor-pointer"
                       >
                         <ShoppingBag className="w-3 h-3" />
                         <span>+50rb Belanja</span>
@@ -325,11 +326,11 @@ export default function HeroSection() {
 
               <div className="absolute -bottom-5 right-0 z-20 bg-white/90 dark:bg-[#141417] backdrop-blur-xl border border-white/60 dark:border-zinc-800/80 p-3 rounded-2xl shadow-xl flex items-center gap-3">
                 <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-teal-600 to-emerald-500 text-white flex items-center justify-center text-xs font-bold">
-                  <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                  <Sparkles className="w-3.5 h-3.5 text-white" />
                 </div>
                 <div className="text-left">
-                  <p className="text-[10px] font-semibold text-emerald-400">Rekomendasi AI</p>
-                  <p className="text-xs font-bold text-slate-800 dark:text-white">Tabungan Kuartal Ini Aman</p>
+                  <p className="text-[10px] font-semibold text-teal-700 dark:text-emerald-400">Asisten AI</p>
+                  <p className="text-xs font-bold text-slate-800 dark:text-white">Pos Dana &amp; Tagihan Aman</p>
                 </div>
               </div>
 

@@ -1,5 +1,6 @@
 """Pydantic schemas and live validation logic for user settings and AI BYOK."""
 
+import logging
 from decimal import Decimal
 from typing import List, Optional
 
@@ -14,6 +15,8 @@ from rezekify.agent.providers import (
     validate_base_url,
 )
 from rezekify.db.models import AIProtocol, AIProvider
+
+logger = logging.getLogger(__name__)
 
 
 class TelegramSettingsResponse(BaseModel):
@@ -117,6 +120,7 @@ class UserProfileResponse(BaseModel):
 
 
 class UserProfileUpdateRequest(BaseModel):
+    full_name: Optional[str] = Field(None)
     monthly_cycle_day: Optional[int] = Field(None, ge=1, le=31)
     safe_runway_threshold: Optional[Decimal] = Field(None, gt=Decimal("0.00"))
 
@@ -249,10 +253,24 @@ def validate_ai_credentials(
         adapter.ping()
         return True, f"Koneksi ke endpoint {protocol_value} berhasil diverifikasi."
     except AuthError:
-        return False, "Kunci API ditolak (401 Unauthorized). Periksa kembali API key Anda."
+        return (
+            False,
+            "Kunci API ditolak oleh layanan AI karena tidak valid atau kedaluwarsa. Periksa kembali API key Anda lalu coba uji lagi.",
+        )
     except RateLimitError:
-        return False, "Endpoint membatasi permintaan (429 Rate Limit). Coba lagi nanti."
+        return (
+            False,
+            "Layanan AI sedang membatasi permintaan karena kuota atau batas laju tercapai. Tunggu beberapa saat lalu coba uji lagi.",
+        )
     except CapabilityUnsupported as e:
-        return False, str(e)
+        logger.warning("AI capability unsupported for protocol=%s: %s", protocol_value, e)
+        return (
+            False,
+            "Layanan AI yang dipilih belum mendukung fitur atau model ini. Periksa pilihan protokol dan nama model lalu coba uji lagi.",
+        )
     except Exception as e:
-        return False, f"Gagal terhubung ke endpoint: {str(e)}"
+        logger.warning("AI credential validation failed for protocol=%s: %s", protocol_value, e)
+        return (
+            False,
+            "Tidak dapat terhubung ke layanan AI. Periksa URL layanan atau koneksi server lalu coba uji lagi.",
+        )

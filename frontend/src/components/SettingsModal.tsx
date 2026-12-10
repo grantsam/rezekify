@@ -5,6 +5,7 @@ import {
   ModalContent,
   ModalHeader,
   ModalBody,
+  ModalFooter,
   Button,
 } from '@heroui/react';
 import {
@@ -42,6 +43,7 @@ import {
 } from '../types/api';
 import { PILL_SPRING, TAUT_EASE, useHasBeenOpened } from '../utils/motion';
 import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
+import { normalizeApiError } from '../utils/errorMessages';
 
 export interface SettingsModalProps {
   isOpen: boolean;
@@ -82,7 +84,7 @@ function maskDraftKeyHint(rawKey: string): string {
 function createEmptyProfile(index: number): DraftBYOKProfile {
   return {
     id: generateLocalId('prof'),
-    name: index === 1 ? 'Profil Utama' : `Profil BYOK ${index}`,
+    name: index === 1 ? 'Profil Utama' : `Profil AI ${index}`,
     protocol: 'OPENAI',
     base_url: '',
     models: [],
@@ -172,7 +174,7 @@ function mergeDraftInputsIntoProfile(
   if (trimmedKey) {
     const newKey: DraftBYOKKey = {
       id: generateLocalId('key'),
-      label: draftKeyLabel.trim() || `Key ${nextKeys.length + 1}`,
+      label: draftKeyLabel.trim() || `Kunci ${nextKeys.length + 1}`,
       key_hint: maskDraftKeyHint(trimmedKey),
       api_key: trimmedKey,
       is_saved: false,
@@ -201,16 +203,16 @@ function mergeDraftInputsIntoProfile(
 
 function validateProfilesForSave(profiles: DraftBYOKProfile[]): string | null {
   if (profiles.length === 0) {
-    return 'Tambahkan minimal satu profil BYOK sebelum menyimpan.';
+    return 'Tambahkan minimal satu profil Kunci API Pribadi sebelum menyimpan.';
   }
   for (const profile of profiles) {
     if (!profile.name.trim()) return 'Nama profil wajib diisi.';
-    if (!profile.base_url.trim()) return 'Base URL wajib diisi saat mengaktifkan endpoint custom.';
-    if (!profile.base_url.trim().startsWith('https://')) return 'Base URL harus diawali dengan https://';
-    if (profile.models.length === 0) return 'Nama model wajib diisi saat mengaktifkan endpoint custom.';
-    if (profile.keys.length === 0) return 'Kunci API wajib diisi untuk mengaktifkan AI kustom (BYOK).';
+    if (!profile.base_url.trim()) return 'Alamat URL dasar wajib diisi untuk endpoint pribadi.';
+    if (!profile.base_url.trim().startsWith('https://')) return 'Alamat URL dasar harus diawali dengan https://.';
+    if (profile.models.length === 0) return 'Tambahkan minimal satu nama model sebelum menyimpan.';
+    if (profile.keys.length === 0) return 'Masukkan minimal satu kunci API untuk mengaktifkan Kunci API Pribadi.';
     if (!profile.active_key_id || !profile.keys.some((k) => k.id === profile.active_key_id)) {
-      return 'Pilih satu kunci API aktif pada setiap profil BYOK.';
+      return 'Pilih satu kunci API aktif pada setiap profil.';
     }
   }
   return null;
@@ -226,7 +228,7 @@ function toProfileInputs(profiles: DraftBYOKProfile[]): BYOKProfileInput[] {
     active_key_id: p.active_key_id,
     keys: p.keys.map((k) => ({
       id: k.id,
-      label: k.label.trim() || 'API Key',
+      label: k.label.trim() || 'Kunci API',
       ...(k.api_key ? { api_key: k.api_key } : {}),
       is_active: k.id === p.active_key_id,
     })),
@@ -308,7 +310,7 @@ const TelegramTabContent: React.FC<TelegramTabProps> = ({
               variant="light"
               onPress={onCancelUnlink}
               isDisabled={isUnlinking}
-              className="text-zinc-600 dark:text-zinc-300 font-bold rounded-xl text-xs min-h-[34px]"
+              className="text-zinc-600 dark:text-zinc-300 font-bold rounded-xl text-xs min-h-[38px]"
             >
               Batal
             </Button>
@@ -318,7 +320,7 @@ const TelegramTabContent: React.FC<TelegramTabProps> = ({
               onPress={onConfirmUnlink}
               isLoading={isUnlinking}
               isDisabled={isUnlinking}
-              className="bg-rose-600 hover:bg-rose-500 text-white font-extrabold rounded-xl text-xs min-h-[34px]"
+              className="bg-rose-600 hover:bg-rose-500 text-white font-extrabold rounded-xl text-xs min-h-[38px]"
             >
               Putuskan Telegram
             </Button>
@@ -331,9 +333,9 @@ const TelegramTabContent: React.FC<TelegramTabProps> = ({
       <div className="p-4 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800/80 rounded-2xl space-y-4">
         <h4 className="text-xs font-extrabold text-zinc-800 dark:text-zinc-200">Langkah Menghubungkan:</h4>
         <ol className="text-xs text-zinc-700 dark:text-zinc-300 font-medium space-y-2 list-decimal list-inside">
-          <li>Klik tombol <strong>Dapatkan Kode Pairing</strong> di bawah.</li>
+          <li>Klik tombol <strong>Dapatkan Kode Pairing Baru</strong> di bawah.</li>
           <li>Klik tombol tautan instan 1-klik untuk membuka bot Telegram.</li>
-          <li>Tekan <strong>START</strong> di Telegram dan akun Anda langsung terhubung!</li>
+          <li>Tekan <strong>Mulai (Start)</strong> di Telegram dan akun Anda langsung terhubung.</li>
         </ol>
 
         {!pairingCode ? (
@@ -497,7 +499,8 @@ const BYOKModelsSection: React.FC<BYOKModelsSectionProps> = ({
         isDisabled={!draftModel.trim()}
         className="bg-zinc-200 dark:bg-zinc-800 hover:bg-zinc-300 dark:hover:bg-zinc-700 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs font-extrabold min-h-[38px] px-3.5"
       >
-        + Tambah Model
+        <Plus className="w-3.5 h-3.5" />
+        Tambah Model
       </Button>
     </div>
     <p className="text-[11px] text-zinc-600 dark:text-zinc-400 font-medium">
@@ -509,6 +512,7 @@ const BYOKModelsSection: React.FC<BYOKModelsSectionProps> = ({
 interface BYOKKeysSectionProps {
   keys: DraftBYOKKey[];
   activeKeyId: string | null;
+  confirmingDeleteKeyId: string | null;
   draftKeyLabel: string;
   draftApiKey: string;
   showKey: boolean;
@@ -520,12 +524,15 @@ interface BYOKKeysSectionProps {
   onAddKey: () => void;
   onActivateKey: (keyId: string) => void;
   onValidateKeyItem: (key: DraftBYOKKey) => void;
-  onRemoveKey: (keyId: string) => void;
+  onRequestDeleteKey: (keyId: string) => void;
+  onCancelDeleteKey: () => void;
+  onConfirmDeleteKey: (keyId: string) => void;
 }
 
 const BYOKKeysSection: React.FC<BYOKKeysSectionProps> = ({
   keys,
   activeKeyId,
+  confirmingDeleteKeyId,
   draftKeyLabel,
   draftApiKey,
   showKey,
@@ -537,13 +544,15 @@ const BYOKKeysSection: React.FC<BYOKKeysSectionProps> = ({
   onAddKey,
   onActivateKey,
   onValidateKeyItem,
-  onRemoveKey,
+  onRequestDeleteKey,
+  onCancelDeleteKey,
+  onConfirmDeleteKey,
 }) => (
   <div className="space-y-3">
     <div className="flex items-center justify-between gap-2">
       <span className="text-xs font-extrabold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
         <KeyRound className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
-        Daftar Kunci API (Manual Active Key)
+        Daftar Kunci API (Dipilih Manual)
       </span>
       <span className="text-[11px] text-zinc-600 dark:text-zinc-400 font-medium">
         Tanpa rotasi otomatis
@@ -554,6 +563,7 @@ const BYOKKeysSection: React.FC<BYOKKeysSectionProps> = ({
       <AnimatePresence initial={false}>
         {keys.map((k) => {
           const isActive = k.id === activeKeyId;
+          const isConfirmingDelete = confirmingDeleteKeyId === k.id;
           return (
             <motion.div
               key={k.id}
@@ -561,58 +571,92 @@ const BYOKKeysSection: React.FC<BYOKKeysSectionProps> = ({
               initial="initial"
               animate="enter"
               exit="exit"
-              className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+              className={`p-3 rounded-xl border flex flex-col gap-2 ${
                 isActive
                   ? 'bg-teal-50 dark:bg-teal-500/10 border-teal-600 dark:border-teal-500/50'
                   : 'bg-white dark:bg-[#0c0c0e] border-zinc-200 dark:border-zinc-800'
               }`}
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-xs font-extrabold text-zinc-900 dark:text-zinc-100 truncate">
-                  {k.label}
-                </span>
-                <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-800">
-                  {k.key_hint || '...'}
-                </span>
-                {isActive && (
-                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-teal-600 text-white">
-                    Aktif
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-xs font-extrabold text-zinc-900 dark:text-zinc-100 truncate">
+                    {k.label}
                   </span>
+                  <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-800">
+                    {k.key_hint || '...'}
+                  </span>
+                  {isActive && (
+                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-teal-600 text-white">
+                      Aktif
+                    </span>
+                  )}
+                </div>
+
+                {!isConfirmingDelete && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {!isActive && (
+                      <Button
+                        size="sm"
+                        variant="flat"
+                        aria-label={`Aktifkan Kunci ${k.label}`}
+                        onPress={() => onActivateKey(k.id)}
+                        className="bg-teal-600/10 dark:bg-teal-500/15 hover:bg-teal-600/20 text-teal-800 dark:text-teal-300 border border-teal-600/30 rounded-xl text-[11px] font-extrabold min-h-[38px] px-3"
+                      >
+                        Aktifkan Kunci
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="flat"
+                      aria-label={`Uji ${k.label}`}
+                      isDisabled={isValidating}
+                      onPress={() => onValidateKeyItem(k)}
+                      className="bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 rounded-xl text-[11px] font-extrabold min-h-[38px] px-3"
+                    >
+                      Uji
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="flat"
+                      aria-label={`Hapus ${k.label}`}
+                      onPress={() => onRequestDeleteKey(k.id)}
+                      className="bg-rose-50 dark:bg-rose-500/15 hover:bg-rose-100 dark:hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 rounded-xl text-[11px] font-extrabold min-h-[38px] px-2.5"
+                    >
+                      Hapus
+                    </Button>
+                  </div>
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                {!isActive && (
-                  <Button
-                    size="sm"
-                    variant="flat"
-                    aria-label={`Aktifkan Key ${k.label}`}
-                    onPress={() => onActivateKey(k.id)}
-                    className="bg-teal-600/10 dark:bg-teal-500/15 hover:bg-teal-600/20 text-teal-800 dark:text-teal-300 border border-teal-600/30 rounded-xl text-[11px] font-extrabold min-h-[38px] px-3"
-                  >
-                    Aktifkan Key
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  variant="flat"
-                  aria-label={`Uji ${k.label}`}
-                  isDisabled={isValidating}
-                  onPress={() => onValidateKeyItem(k)}
-                  className="bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 rounded-xl text-[11px] font-extrabold min-h-[38px] px-3"
+              {isConfirmingDelete && (
+                <div
+                  role="region"
+                  aria-label={`Konfirmasi hapus kunci ${k.label}`}
+                  className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 flex flex-wrap items-center justify-between gap-2 text-xs"
                 >
-                  Uji
-                </Button>
-                <Button
-                  size="sm"
-                  variant="flat"
-                  aria-label={`Hapus ${k.label}`}
-                  onPress={() => onRemoveKey(k.id)}
-                  className="bg-rose-50 dark:bg-rose-500/15 hover:bg-rose-100 dark:hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 rounded-xl text-[11px] font-extrabold min-h-[38px] px-2.5"
-                >
-                  Hapus
-                </Button>
-              </div>
+                  <span className="font-semibold text-rose-700 dark:text-rose-300">
+                    Hapus kunci &quot;{k.label}&quot;? Anda perlu memasukkan ulang kunci ini jika ingin memakainya lagi.
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="light"
+                      onPress={onCancelDeleteKey}
+                      className="text-zinc-700 dark:text-zinc-300 font-bold rounded-xl text-xs min-h-[38px]"
+                    >
+                      Batal
+                    </Button>
+                    <Button
+                      size="sm"
+                      color="danger"
+                      onPress={() => onConfirmDeleteKey(k.id)}
+                      className="bg-rose-600 hover:bg-rose-500 text-white font-extrabold rounded-xl text-xs min-h-[38px]"
+                    >
+                      Ya, Hapus Kunci
+                    </Button>
+                  </div>
+                </div>
+              )}
             </motion.div>
           );
         })}
@@ -629,13 +673,13 @@ const BYOKKeysSection: React.FC<BYOKKeysSectionProps> = ({
           type="text"
           value={draftKeyLabel}
           onChange={(e) => onDraftKeyLabelChange(e.target.value)}
-          placeholder="mis. Key Utama"
+          placeholder="Contoh: Kunci Utama"
           className="w-full bg-white dark:bg-[#0c0c0e] border border-zinc-300 dark:border-zinc-800 focus:border-teal-600 dark:focus:border-teal-500 rounded-2xl px-3.5 py-2 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-500 outline-none font-medium min-h-[38px]"
         />
       </div>
       <div className="sm:col-span-2 min-w-0">
         <label htmlFor="api-key-input" className="block text-[11px] font-extrabold text-zinc-700 dark:text-zinc-300 mb-1">
-          Kunci API (API Key)
+          Kunci API
         </label>
         <div className="flex flex-col sm:flex-row gap-2 min-w-0">
           <div className="relative flex-1 min-w-0">
@@ -656,8 +700,8 @@ const BYOKKeysSection: React.FC<BYOKKeysSectionProps> = ({
               size="sm"
               variant="light"
               onPress={onToggleShowKey}
-              aria-label={showKey ? 'Sembunyikan API key' : 'Tampilkan API key'}
-              className="absolute right-1 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white min-w-[38px] min-h-[38px] flex items-center justify-center p-0 bg-transparent"
+              aria-label={showKey ? 'Sembunyikan nilai kunci' : 'Tampilkan nilai kunci'}
+              className="absolute right-1 top-1/2 -translate-y-1/2 text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white min-w-[38px] min-h-[38px] flex items-center justify-center p-0 bg-transparent"
             >
               {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </Button>
@@ -669,7 +713,8 @@ const BYOKKeysSection: React.FC<BYOKKeysSectionProps> = ({
             isDisabled={!draftApiKey.trim()}
             className="bg-zinc-200 dark:bg-zinc-800 hover:bg-zinc-300 dark:hover:bg-zinc-700 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs font-extrabold min-h-[38px] px-3 shrink-0"
           >
-            + Tambah Key
+            <Plus className="w-3.5 h-3.5" />
+            Tambah Kunci
           </Button>
         </div>
       </div>
@@ -683,12 +728,12 @@ const BYOKKeysSection: React.FC<BYOKKeysSectionProps> = ({
           rel="noopener noreferrer"
           className="text-[11px] text-teal-800 dark:text-teal-300 hover:underline inline-flex items-center gap-1 font-bold"
         >
-          Dapatkan API Key di Anthropic Console
+          Dapatkan kunci API di Anthropic Console
           <ExternalLink className="w-2.5 h-2.5" />
         </a>
       ) : (
         <span className="text-[11px] text-zinc-600 dark:text-zinc-400 font-medium inline-flex flex-wrap items-center gap-x-1 gap-y-0.5 justify-end">
-          Dapatkan API Key di penyedia endpoint Anda (mis.{' '}
+          Dapatkan kunci API di penyedia layanan AI Anda (mis.{' '}
           <a
             href="https://platform.openai.com/api-keys"
             target="_blank"
@@ -714,89 +759,96 @@ const BYOKKeysSection: React.FC<BYOKKeysSectionProps> = ({
 );
 
 interface CycleThresholdTabProps {
-  monthlyCycleDay: number;
-  safeRunwayThreshold: number;
+  monthlyCycleDayInput: string;
+  safeRunwayThresholdInput: string;
   isSavingProfile: boolean;
-  onCycleDayChange: (val: number) => void;
-  onThresholdChange: (val: number) => void;
+  onCycleDayChange: (val: string) => void;
+  onThresholdChange: (val: string) => void;
   onSaveProfile: () => void;
 }
 
 const CycleThresholdTabContent: React.FC<CycleThresholdTabProps> = ({
-  monthlyCycleDay,
-  safeRunwayThreshold,
+  monthlyCycleDayInput,
+  safeRunwayThresholdInput,
   isSavingProfile,
   onCycleDayChange,
   onThresholdChange,
   onSaveProfile,
-}) => (
-  <div className="space-y-4 pt-1">
-    <div className="p-4 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800/80 rounded-2xl space-y-4">
-      <div>
-        <label htmlFor="monthly-cycle-day-input" className="block text-xs font-extrabold text-zinc-800 dark:text-zinc-200 mb-1">
-          Tanggal Awal Siklus / Gajian Bulanan
-        </label>
-        <p className="text-[11px] text-zinc-600 dark:text-zinc-400 font-medium mb-2.5 leading-relaxed">
-          Menandai tanggal gajian tiap bulan (1–31) untuk menghitung sisa hari siklus. Nominal gaji dicatat melalui transaksi Pemasukan agar saldo rekening tetap riil.
-        </p>
-        <div className="flex items-center gap-3">
-          <input
-            id="monthly-cycle-day-input"
-            type="number"
-            min={1}
-            max={31}
-            value={monthlyCycleDay}
-            onChange={(e) => onCycleDayChange(parseInt(e.target.value, 10) || 1)}
-            className="w-28 bg-white dark:bg-[#0c0c0e] border border-zinc-300 dark:border-zinc-800 focus:border-teal-600 dark:focus:border-teal-500 rounded-2xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none font-mono font-bold min-h-[38px]"
-          />
-          <span className="text-xs text-zinc-700 dark:text-zinc-300 font-bold">
-            Tiap tanggal {monthlyCycleDay} per bulan
-          </span>
-        </div>
-      </div>
+}) => {
+  const parsedDay = parseInt(monthlyCycleDayInput, 10);
+  const displayDay = !isNaN(parsedDay) && parsedDay >= 1 && parsedDay <= 31 ? parsedDay : null;
+  const parsedThreshold = parseFloat(safeRunwayThresholdInput);
+  const displayThreshold = !isNaN(parsedThreshold) && parsedThreshold > 0 ? parsedThreshold : 0;
 
-      <div className="border-t border-zinc-200 dark:border-zinc-800/80 pt-4">
-        <label htmlFor="safe-runway-threshold-input" className="block text-xs font-extrabold text-zinc-800 dark:text-zinc-200 mb-1">
-          Batas Minimum Alarm Harian (Status Waspada)
-        </label>
-        <p className="text-[11px] text-zinc-600 dark:text-zinc-400 font-medium mb-2.5 leading-relaxed">
-          Bukan jatah belanja harian Anda — jatah harian dihitung otomatis dari Uang Bebas ÷ Sisa Hari. Jika jatah harian turun di bawah nominal ini, status berubah menjadi Waspada.
-        </p>
-        <div className="space-y-2">
-          <div className="relative">
-            <span className="absolute left-4 top-2.5 text-xs text-zinc-600 dark:text-zinc-400 font-mono font-bold">Rp</span>
+  return (
+    <div className="space-y-4 pt-1">
+      <div className="p-4 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800/80 rounded-2xl space-y-4">
+        <div>
+          <label htmlFor="monthly-cycle-day-input" className="block text-xs font-extrabold text-zinc-800 dark:text-zinc-200 mb-1">
+            Tanggal Awal Siklus / Gajian Bulanan
+          </label>
+          <p className="text-[11px] text-zinc-600 dark:text-zinc-400 font-medium mb-2.5 leading-relaxed">
+            Menandai tanggal gajian tiap bulan (1–31) untuk menghitung sisa hari siklus. Nominal gaji dicatat melalui transaksi Pemasukan agar saldo rekening tetap riil.
+          </p>
+          <div className="flex items-center gap-3">
             <input
-              id="safe-runway-threshold-input"
+              id="monthly-cycle-day-input"
               type="number"
-              min={1000}
-              step={1000}
-              value={safeRunwayThreshold}
-              onChange={(e) => onThresholdChange(parseFloat(e.target.value) || 0)}
-              className="w-full bg-white dark:bg-[#0c0c0e] border border-zinc-300 dark:border-zinc-800 focus:border-teal-600 dark:focus:border-teal-500 rounded-2xl pl-11 pr-4 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none font-mono font-bold min-h-[38px]"
+              min={1}
+              max={31}
+              value={monthlyCycleDayInput}
+              onChange={(e) => onCycleDayChange(e.target.value)}
+              className="w-28 bg-white dark:bg-[#0c0c0e] border border-zinc-300 dark:border-zinc-800 focus:border-teal-600 dark:focus:border-teal-500 rounded-2xl px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none font-mono font-bold min-h-[38px]"
             />
-          </div>
-          <div className="flex items-center justify-between text-[11px] text-zinc-700 dark:text-zinc-300 bg-white dark:bg-[#0c0c0e] p-3 rounded-xl border border-zinc-200 dark:border-zinc-800">
-            <span className="font-semibold">Pratinjau Batas Alarm Waspada:</span>
-            <span className="font-extrabold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
-              Rp {Number(safeRunwayThreshold || 0).toLocaleString('id-ID')} / hari
+            <span className="text-xs text-zinc-700 dark:text-zinc-300 font-bold">
+              {displayDay ? `Tiap tanggal ${displayDay} per bulan` : 'Masukkan tanggal 1–31'}
             </span>
           </div>
         </div>
+
+        <div className="border-t border-zinc-200 dark:border-zinc-800/80 pt-4">
+          <label htmlFor="safe-runway-threshold-input" className="block text-xs font-extrabold text-zinc-800 dark:text-zinc-200 mb-1">
+            Batas Minimum Waspada (Harian)
+          </label>
+          <p className="text-[11px] text-zinc-600 dark:text-zinc-400 font-medium mb-2.5 leading-relaxed">
+            Bukan Batas Aman Harian Anda — Batas Aman Harian dihitung otomatis dari Saldo Bebas Pakai dibagi Sisa Hari. Jika Batas Aman Harian turun di bawah nominal ini, status berubah menjadi Waspada.
+          </p>
+          <div className="space-y-2">
+            <div className="relative">
+              <span className="absolute left-4 top-2.5 text-xs text-zinc-600 dark:text-zinc-400 font-mono font-bold">Rp</span>
+              <input
+                id="safe-runway-threshold-input"
+                type="number"
+                min={1000}
+                step={1000}
+                value={safeRunwayThresholdInput}
+                onChange={(e) => onThresholdChange(e.target.value)}
+                className="w-full bg-white dark:bg-[#0c0c0e] border border-zinc-300 dark:border-zinc-800 focus:border-teal-600 dark:focus:border-teal-500 rounded-2xl pl-11 pr-4 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 outline-none font-mono font-bold min-h-[38px]"
+              />
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-zinc-700 dark:text-zinc-300 bg-white dark:bg-[#0c0c0e] p-3 rounded-xl border border-zinc-200 dark:border-zinc-800">
+              <span className="font-semibold">Pratinjau Batas Minimum Waspada:</span>
+              <span className="font-extrabold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
+                Rp {displayThreshold.toLocaleString('id-ID')} / hari
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="pt-2 flex justify-end">
+        <Button
+          size="sm"
+          onPress={onSaveProfile}
+          isDisabled={isSavingProfile}
+          className="bg-teal-600 hover:bg-teal-500 text-white font-extrabold rounded-xl text-xs px-5 min-h-[38px] shadow-md shadow-teal-950/20 focus-visible:ring-2 focus-visible:ring-teal-500/70"
+        >
+          {isSavingProfile ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Simpan Preferensi Siklus'}
+        </Button>
       </div>
     </div>
-
-    <div className="pt-2 flex justify-end">
-      <Button
-        size="sm"
-        onPress={onSaveProfile}
-        isDisabled={isSavingProfile}
-        className="bg-teal-600 hover:bg-teal-500 text-white font-extrabold rounded-xl text-xs px-5 min-h-[38px] shadow-md shadow-teal-950/20 focus-visible:ring-2 focus-visible:ring-teal-500/70"
-      >
-        {isSavingProfile ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Simpan Preferensi Siklus'}
-      </Button>
-    </div>
-  </div>
-);
+  );
+};
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
@@ -812,15 +864,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isUnlinking, setIsUnlinking] = useState<boolean>(false);
   const [isConfirmingUnlink, setIsConfirmingUnlink] = useState<boolean>(false);
 
-  // Profile cycle & runway threshold form state
-  const [monthlyCycleDay, setMonthlyCycleDay] = useState<number>(1);
-  const [safeRunwayThreshold, setSafeRunwayThreshold] = useState<number>(30000);
+  // Profile cycle & safe runway threshold form state (stored as string so multi-digit typing & backspace never snap mid-keystroke)
+  const [monthlyCycleDayInput, setMonthlyCycleDayInput] = useState<string>('1');
+  const [safeRunwayThresholdInput, setSafeRunwayThresholdInput] = useState<string>('30000');
   const [isSavingProfile, setIsSavingProfile] = useState<boolean>(false);
 
-  // AI multi-profile BYOK state
+  // AI multi-profile state
   const [isCustomAi, setIsCustomAi] = useState<boolean>(false);
   const [profiles, setProfiles] = useState<DraftBYOKProfile[]>([]);
   const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
+  const [confirmingDeleteProfileId, setConfirmingDeleteProfileId] = useState<string | null>(null);
+  const [confirmingDeleteKeyId, setConfirmingDeleteKeyId] = useState<string | null>(null);
   const [selectedModel, setSelectedModel] = useState<string>('');
   const [draftModel, setDraftModel] = useState<string>('');
   const [draftKeyLabel, setDraftKeyLabel] = useState<string>('');
@@ -856,11 +910,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setSelectedModel(hydrated.activeModel);
       }
       if (data.profile) {
-        setMonthlyCycleDay(data.profile.monthly_cycle_day ?? 1);
-        setSafeRunwayThreshold(data.profile.safe_runway_threshold ?? 30000);
+        setMonthlyCycleDayInput(String(data.profile.monthly_cycle_day ?? 1));
+        setSafeRunwayThresholdInput(String(data.profile.safe_runway_threshold ?? 30000));
       }
     } catch (err: any) {
-      setFeedbackMsg({ isError: true, text: err?.message || 'Gagal memuat pengaturan.' });
+      setFeedbackMsg({
+        isError: true,
+        text: normalizeApiError(
+          err,
+          'Pengaturan gagal dimuat karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        ),
+      });
     } finally {
       setIsLoading(false);
     }
@@ -873,6 +933,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setFeedbackMsg(null);
       setPairingCode(null);
       setIsConfirmingUnlink(false);
+      setConfirmingDeleteProfileId(null);
+      setConfirmingDeleteKeyId(null);
       setDraftModel('');
       setDraftKeyLabel('');
       setDraftApiKey('');
@@ -888,6 +950,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setDraftKeyLabel('');
     setDraftApiKey('');
     setValidationResult(null);
+    setConfirmingDeleteProfileId(null);
+    setConfirmingDeleteKeyId(null);
   };
 
   const handleGeneratePairingCode = async () => {
@@ -897,7 +961,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const res = await getTelegramPairingCode();
       setPairingCode(res.pairing_code);
     } catch (err: any) {
-      setFeedbackMsg({ isError: true, text: err?.message || 'Gagal menghasilkan kode pairing.' });
+      setFeedbackMsg({
+        isError: true,
+        text: normalizeApiError(
+          err,
+          'Kode pairing Telegram gagal dibuat karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        ),
+      });
     } finally {
       setIsGeneratingCode(false);
     }
@@ -930,7 +1000,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       await fetchSettings();
       onSettingsUpdated?.();
     } catch (err: any) {
-      setFeedbackMsg({ isError: true, text: err?.message || 'Gagal memutuskan hubungan Telegram.' });
+      setFeedbackMsg({
+        isError: true,
+        text: normalizeApiError(
+          err,
+          'Tautan Telegram gagal diputuskan karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        ),
+      });
     } finally {
       setIsUnlinking(false);
     }
@@ -1007,7 +1083,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!rawKey || !editingProfile) return;
     const newKey: DraftBYOKKey = {
       id: generateLocalId('key'),
-      label: draftKeyLabel.trim() || `Key ${editingProfile.keys.length + 1}`,
+      label: draftKeyLabel.trim() || `Kunci ${editingProfile.keys.length + 1}`,
       key_hint: maskDraftKeyHint(rawKey),
       api_key: rawKey,
       is_saved: false,
@@ -1020,6 +1096,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setDraftKeyLabel('');
     setDraftApiKey('');
     setValidationResult(null);
+    setConfirmingDeleteKeyId(null);
   };
 
   const handleRemoveKey = (keyId: string) => {
@@ -1031,17 +1108,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       return { ...p, keys: remaining, active_key_id: nextActive };
     });
     setValidationResult(null);
+    setConfirmingDeleteKeyId(null);
   };
 
   const runKeyValidation = async (targetKey?: DraftBYOKKey) => {
     if (!editingProfile) return;
     const cleanUrl = editingProfile.base_url.trim();
     if (!cleanUrl) {
-      setValidationResult({ valid: false, message: 'Base URL wajib diisi untuk menguji koneksi.' });
+      setValidationResult({ valid: false, message: 'Alamat URL dasar wajib diisi untuk menguji koneksi.' });
       return;
     }
     if (!cleanUrl.startsWith('https://')) {
-      setValidationResult({ valid: false, message: 'Base URL harus menggunakan protokol HTTPS (https://).' });
+      setValidationResult({ valid: false, message: 'Alamat URL dasar harus diawali dengan https://.' });
       return;
     }
 
@@ -1085,7 +1163,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const res = await validateAIKey(payload);
       setValidationResult(res);
     } catch (err: any) {
-      setValidationResult({ valid: false, message: err?.message || 'Validasi koneksi gagal.' });
+      setValidationResult({
+        valid: false,
+        message: normalizeApiError(
+          err,
+          'Uji koneksi gagal karena kendala sementara atau kunci API tidak valid. Periksa data Anda lalu coba lagi.'
+        ),
+      });
     } finally {
       setIsValidating(false);
     }
@@ -1111,7 +1195,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         await fetchSettings();
         onSettingsUpdated?.();
       } catch (err: any) {
-        setFeedbackMsg({ isError: true, text: err?.message || 'Gagal menyimpan pengaturan AI.' });
+        setFeedbackMsg({
+          isError: true,
+          text: normalizeApiError(
+            err,
+            'Pengaturan Asisten AI gagal disimpan karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+          ),
+        });
       } finally {
         setIsSaving(false);
       }
@@ -1119,7 +1209,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
 
     if (!editingProfile) {
-      setFeedbackMsg({ isError: true, text: 'Tambahkan minimal satu profil BYOK sebelum menyimpan.' });
+      setFeedbackMsg({ isError: true, text: 'Tambahkan minimal satu profil Kunci API Pribadi sebelum menyimpan.' });
       return;
     }
 
@@ -1155,22 +1245,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       await fetchSettings();
       onSettingsUpdated?.();
     } catch (err: any) {
-      setFeedbackMsg({ isError: true, text: err?.message || 'Gagal menyimpan pengaturan AI.' });
+      setFeedbackMsg({
+        isError: true,
+        text: normalizeApiError(
+          err,
+          'Pengaturan Asisten AI gagal disimpan karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        ),
+      });
     } finally {
       setIsSaving(false);
     }
   };
 
   const handleSaveProfile = async () => {
-    const cycleDay = Number(monthlyCycleDay);
-    const threshold = Number(safeRunwayThreshold);
+    const cycleDay = Number(monthlyCycleDayInput);
+    const threshold = Number(safeRunwayThresholdInput);
 
-    if (isNaN(cycleDay) || cycleDay < 1 || cycleDay > 31) {
-      setFeedbackMsg({ isError: true, text: 'Hari siklus bulanan harus antara tanggal 1 dan 31.' });
+    if (!monthlyCycleDayInput.trim() || !Number.isInteger(cycleDay) || cycleDay < 1 || cycleDay > 31) {
+      setFeedbackMsg({ isError: true, text: 'Tanggal siklus bulanan harus berupa bilangan bulat antara 1 dan 31.' });
       return;
     }
-    if (isNaN(threshold) || threshold <= 0) {
-      setFeedbackMsg({ isError: true, text: 'Ambang batas runway aman harus lebih besar dari 0.' });
+    if (!safeRunwayThresholdInput.trim() || isNaN(threshold) || threshold <= 0) {
+      setFeedbackMsg({ isError: true, text: 'Batas Minimum Waspada harus lebih besar dari 0.' });
       return;
     }
 
@@ -1181,11 +1277,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         monthly_cycle_day: cycleDay,
         safe_runway_threshold: threshold,
       });
-      setFeedbackMsg({ isError: false, text: 'Preferensi siklus dan ambang batas berhasil disimpan.' });
+      setFeedbackMsg({ isError: false, text: 'Preferensi siklus dan Batas Minimum Waspada berhasil disimpan.' });
       await fetchSettings();
       onSettingsUpdated?.();
     } catch (err: any) {
-      setFeedbackMsg({ isError: true, text: err?.message || 'Gagal menyimpan preferensi profil.' });
+      setFeedbackMsg({
+        isError: true,
+        text: normalizeApiError(
+          err,
+          'Preferensi siklus gagal disimpan karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        ),
+      });
     } finally {
       setIsSavingProfile(false);
     }
@@ -1216,7 +1318,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Pengaturan Akun &amp; Sistem
                   </h3>
                   <p className="text-xs text-zinc-600 dark:text-zinc-400 font-medium mt-0.5">
-                    Kelola integrasi bot Telegram, multi-profil AI (BYOK), dan siklus finansial
+                    Kelola integrasi bot Telegram, Asisten AI, dan siklus keuangan Anda
                   </p>
                 </div>
                 {isLoading && <Loader2 className="w-4 h-4 text-teal-600 dark:text-teal-400 animate-spin" />}
@@ -1245,8 +1347,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {(
                     [
                       { id: 'telegram', icon: Send, desktopLabel: 'Integrasi Telegram', mobileLabel: 'Telegram' },
-                      { id: 'ai', icon: Bot, desktopLabel: 'Model & Kunci AI (BYOK)', mobileLabel: 'AI BYOK' },
-                      { id: 'profile', icon: Calendar, desktopLabel: 'Siklus & Ambang Batas', mobileLabel: 'Siklus' },
+                      { id: 'ai', icon: Bot, desktopLabel: 'Asisten AI & Kunci Pribadi', mobileLabel: 'Kunci AI' },
+                      { id: 'profile', icon: Calendar, desktopLabel: 'Siklus & Batas Waspada', mobileLabel: 'Siklus' },
                     ] as const
                   ).map((tab) => {
                     const isActive = activeTab === tab.id;
@@ -1323,11 +1425,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       }`}
                     >
                       <div className="flex items-center gap-2 mb-1.5">
-                        <Server className={`w-4 h-4 ${!isCustomAi ? 'text-teal-700 dark:text-teal-400' : 'text-zinc-500 dark:text-zinc-400'}`} />
-                        <span className="text-xs font-extrabold text-zinc-900 dark:text-white">Shared Platform</span>
+                        <Server className={`w-4 h-4 ${!isCustomAi ? 'text-teal-700 dark:text-teal-400' : 'text-zinc-600 dark:text-zinc-400'}`} />
+                        <span className="text-xs font-extrabold text-zinc-900 dark:text-white">Model Bawaan Platform</span>
                       </div>
                       <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-relaxed font-medium whitespace-normal">
-                        Kuota AI gratis bersama dari Rezekify. Tanpa konfigurasi.
+                        Kuota Asisten AI gratis bawaan Rezekify. Siap pakai tanpa perlu konfigurasi.
                       </p>
                     </Button>
 
@@ -1341,22 +1443,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       }`}
                     >
                       <div className="flex items-center gap-2 mb-1.5">
-                        <Radio className={`w-4 h-4 ${isCustomAi ? 'text-teal-700 dark:text-teal-400' : 'text-zinc-500 dark:text-zinc-400'}`} />
-                        <span className="text-xs font-extrabold text-zinc-900 dark:text-white">Bring Your Own Key</span>
+                        <Radio className={`w-4 h-4 ${isCustomAi ? 'text-teal-700 dark:text-teal-400' : 'text-zinc-600 dark:text-zinc-400'}`} />
+                        <span className="text-xs font-extrabold text-zinc-900 dark:text-white">Kunci API Pribadi</span>
                         {isCustomAi && editingProfile && (
                           <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-teal-600/15 text-teal-800 dark:text-teal-300 border border-teal-600/30">
-                            {editingProfile.protocol === 'OPENAI' ? 'OpenAI-compat' : 'Anthropic-compat'}
+                            {editingProfile.protocol === 'OPENAI' ? 'Kompatibel OpenAI' : 'Kompatibel Anthropic'}
                           </span>
                         )}
                       </div>
                       <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-relaxed font-medium whitespace-normal">
-                        Kelola beberapa profil endpoint (OpenAI/Anthropic), model, dan API key pribadi Anda.
+                        Gunakan penyedia AI, model, dan kunci API pribadi Anda sendiri.
                       </p>
                     </Button>
                   </div>
 
                   {isCustomAi && (
                     <div className="space-y-4 p-4 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800/80 rounded-2xl">
+                      <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-relaxed font-medium bg-white/80 dark:bg-[#0c0c0e]/80 px-3 py-2 rounded-xl border border-zinc-200/80 dark:border-zinc-800">
+                        Kunci API Anda disimpan terenkripsi. Seluruh biaya pemakaian token ditagihkan langsung oleh penyedia AI pilihan Anda.
+                      </p>
+
                       {/* Profile Selector Bar */}
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-200 dark:border-zinc-800">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -1397,14 +1503,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             className="bg-zinc-200 dark:bg-zinc-800 hover:bg-zinc-300 dark:hover:bg-zinc-700 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-xl text-xs font-extrabold min-h-[38px] px-3"
                           >
                             <Plus className="w-3.5 h-3.5 mr-1" />
-                            + Tambah Profil
+                            Tambah Profil
                           </Button>
-                          {editingProfile && (
+                          {editingProfile && confirmingDeleteProfileId !== editingProfile.id && (
                             <Button
                               size="sm"
                               variant="flat"
                               aria-label="Hapus Profil"
-                              onPress={() => handleDeleteProfile(editingProfile.id)}
+                              onPress={() => setConfirmingDeleteProfileId(editingProfile.id)}
                               className="bg-rose-50 dark:bg-rose-500/15 hover:bg-rose-100 dark:hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30 rounded-xl text-xs font-extrabold min-h-[38px] px-3"
                             >
                               <Trash2 className="w-3.5 h-3.5 mr-1" />
@@ -1414,17 +1520,48 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </div>
                       </div>
 
+                      {editingProfile && confirmingDeleteProfileId === editingProfile.id && (
+                        <div
+                          role="region"
+                          aria-label={`Konfirmasi hapus profil ${editingProfile.name}`}
+                          className="p-3 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-xl space-y-2 text-xs"
+                        >
+                          <p className="font-semibold text-rose-700 dark:text-rose-300">
+                            Hapus profil &quot;{editingProfile.name.trim() || 'Profil ini'}&quot;? Daftar model dan kunci API di profil ini ikut terhapus.
+                          </p>
+                          <div className="flex items-center justify-end gap-2">
+                            <Button
+                              size="sm"
+                              variant="light"
+                              onPress={() => setConfirmingDeleteProfileId(null)}
+                              className="text-zinc-700 dark:text-zinc-300 font-bold rounded-xl text-xs min-h-[38px]"
+                            >
+                              Batal
+                            </Button>
+                            <Button
+                              size="sm"
+                              color="danger"
+                              onPress={() => handleDeleteProfile(editingProfile.id)}
+                              className="bg-rose-600 hover:bg-rose-500 text-white font-extrabold rounded-xl text-xs min-h-[38px]"
+                            >
+                              Ya, Hapus Profil
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+
                       {!editingProfile ? (
                         <div className="py-6 text-center space-y-3">
                           <p className="text-xs text-zinc-600 dark:text-zinc-400 font-medium">
-                            Belum ada profil BYOK. Tambahkan profil untuk mulai mengatur endpoint &amp; kunci API.
+                            Belum ada profil Kunci API Pribadi. Tambahkan profil untuk mulai mengatur layanan &amp; kunci API Anda.
                           </p>
                           <Button
                             size="sm"
                             onPress={handleAddProfile}
                             className="bg-teal-600 hover:bg-teal-500 text-white font-extrabold rounded-xl text-xs min-h-[38px] px-4"
                           >
-                            + Tambah Profil
+                            <Plus className="w-3.5 h-3.5 mr-1" />
+                            Tambah Profil
                           </Button>
                         </div>
                       ) : (
@@ -1441,7 +1578,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               onChange={(e) =>
                                 updateEditingProfile((p) => ({ ...p, name: e.target.value }))
                               }
-                              placeholder="mis. OpenAI Personal"
+                              placeholder="Contoh: OpenAI Pribadi"
                               className="w-full bg-white dark:bg-[#0c0c0e] border border-zinc-300 dark:border-zinc-800 focus:border-teal-600 dark:focus:border-teal-500 rounded-2xl px-4 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-500 outline-none font-medium min-h-[38px]"
                             />
                           </div>
@@ -1449,9 +1586,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           {/* Protocol Selector */}
                           <div>
                             <label className="block text-xs font-extrabold text-zinc-700 dark:text-zinc-300 mb-1.5">
-                              Protokol Endpoint
+                              Protokol Layanan
                             </label>
-                            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Protokol Endpoint">
+                            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Protokol Layanan">
                               <Button
                                 role="radio"
                                 aria-checked={editingProfile.protocol === 'OPENAI'}
@@ -1465,7 +1602,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                     : 'bg-white dark:bg-[#0c0c0e] text-zinc-700 dark:text-zinc-400 border-zinc-300 dark:border-zinc-800'
                                 }`}
                               >
-                                OpenAI-compatible
+                                Kompatibel OpenAI
                               </Button>
                               <Button
                                 role="radio"
@@ -1480,7 +1617,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                     : 'bg-white dark:bg-[#0c0c0e] text-zinc-700 dark:text-zinc-400 border-zinc-300 dark:border-zinc-800'
                                 }`}
                               >
-                                Anthropic-compatible
+                                Kompatibel Anthropic
                               </Button>
                             </div>
                           </div>
@@ -1488,7 +1625,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           {/* Base URL Input */}
                           <div>
                             <label htmlFor="base-url-input" className="block text-xs font-extrabold text-zinc-700 dark:text-zinc-300 mb-1.5">
-                              Base URL Endpoint
+                              Alamat URL Dasar (Base URL)
                             </label>
                             <input
                               id="base-url-input"
@@ -1527,6 +1664,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <BYOKKeysSection
                             keys={editingProfile.keys}
                             activeKeyId={editingProfile.active_key_id}
+                            confirmingDeleteKeyId={confirmingDeleteKeyId}
                             draftKeyLabel={draftKeyLabel}
                             draftApiKey={draftApiKey}
                             showKey={showKey}
@@ -1541,7 +1679,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               setValidationResult(null);
                             }}
                             onValidateKeyItem={(keyItem) => runKeyValidation(keyItem)}
-                            onRemoveKey={handleRemoveKey}
+                            onRequestDeleteKey={(keyId) => setConfirmingDeleteKeyId(keyId)}
+                            onCancelDeleteKey={() => setConfirmingDeleteKeyId(null)}
+                            onConfirmDeleteKey={handleRemoveKey}
                           />
 
                           {/* Connection Test Banner */}
@@ -1607,17 +1747,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   {activeTab === 'profile' && (
                     <CycleThresholdTabContent
-                      monthlyCycleDay={monthlyCycleDay}
-                      safeRunwayThreshold={safeRunwayThreshold}
+                      monthlyCycleDayInput={monthlyCycleDayInput}
+                      safeRunwayThresholdInput={safeRunwayThresholdInput}
                       isSavingProfile={isSavingProfile}
-                      onCycleDayChange={setMonthlyCycleDay}
-                      onThresholdChange={setSafeRunwayThreshold}
+                      onCycleDayChange={setMonthlyCycleDayInput}
+                      onThresholdChange={setSafeRunwayThresholdInput}
                       onSaveProfile={handleSaveProfile}
                     />
                   )}
                 </motion.div>
               </AnimatePresence>
             </ModalBody>
+
+            <ModalFooter className="flex items-center justify-end border-t border-zinc-200 dark:border-zinc-800/80">
+              <Button
+                variant="light"
+                onPress={onClose}
+                className="min-h-[38px] px-4 text-xs font-bold text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white rounded-xl"
+              >
+                Tutup
+              </Button>
+            </ModalFooter>
           </div>
         )}
       </ModalContent>

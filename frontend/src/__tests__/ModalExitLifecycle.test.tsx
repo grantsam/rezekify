@@ -113,13 +113,13 @@ describe('ModalExitLifecycle', () => {
       <AccountModal isOpen={true} onClose={vi.fn()} onSuccess={vi.fn()} accountToEdit={mockAccount} />
     );
     expect(screen.getByTestId('heroui-modal')).toHaveAttribute('data-open', 'true');
-    expect(screen.getByText('Edit Rekening')).toBeInTheDocument();
+    expect(screen.getByText('Ubah Rekening')).toBeInTheDocument();
 
     rerender(
       <AccountModal isOpen={false} onClose={vi.fn()} onSuccess={vi.fn()} accountToEdit={null} />
     );
     expect(screen.getByTestId('heroui-modal')).toHaveAttribute('data-open', 'false');
-    expect(screen.getByText('Edit Rekening')).toBeInTheDocument();
+    expect(screen.getByText('Ubah Rekening')).toBeInTheDocument();
     expect(screen.queryByText('Tambah Rekening')).not.toBeInTheDocument();
     expect(screen.getByLabelText(/Nama Rekening/i)).toHaveValue('BCA Prioritas');
   });
@@ -157,7 +157,7 @@ describe('ModalExitLifecycle', () => {
       />
     );
     expect(screen.getByTestId('heroui-modal')).toHaveAttribute('data-open', 'true');
-    expect(screen.getByText(/Nabung ke Dana Darurat/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tambah Dana ke Dana Darurat/i)).toBeInTheDocument();
 
     rerender(
       <DepositVaultModal
@@ -169,7 +169,7 @@ describe('ModalExitLifecycle', () => {
       />
     );
     expect(screen.getByTestId('heroui-modal')).toHaveAttribute('data-open', 'false');
-    expect(screen.getByText(/Nabung ke Dana Darurat/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tambah Dana ke Dana Darurat/i)).toBeInTheDocument();
   });
 
   it('PayBillModal returns null when closed or vault is null, then latches vault during exit', () => {
@@ -253,15 +253,15 @@ describe('ModalExitLifecycle', () => {
       />
     );
     expect(screen.getByTestId('heroui-modal')).toHaveAttribute('data-open', 'true');
-    expect(screen.getByText('Edit Pos')).toBeInTheDocument();
-    expect(screen.getByLabelText(/Nama Pos/i)).toHaveValue('Dana Darurat');
+    expect(screen.getByText('Ubah Pos Dana')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Nama Pos Dana/i)).toHaveValue('Dana Darurat');
 
     rerender(
       <VaultModal isOpen={false} onClose={vi.fn()} onSuccess={vi.fn()} mode="edit" vault={null} />
     );
     expect(screen.getByTestId('heroui-modal')).toHaveAttribute('data-open', 'false');
-    expect(screen.getByText('Edit Pos')).toBeInTheDocument();
-    expect(screen.getByLabelText(/Nama Pos/i)).toHaveValue('Dana Darurat');
+    expect(screen.getByText('Ubah Pos Dana')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Nama Pos Dana/i)).toHaveValue('Dana Darurat');
   });
 
   it('ManualTransactionModal in edit mode returns null when transaction is null, then latches transaction during exit', () => {
@@ -288,7 +288,7 @@ describe('ModalExitLifecycle', () => {
       />
     );
     expect(screen.getByTestId('heroui-modal')).toHaveAttribute('data-open', 'true');
-    expect(screen.getByText('Edit Transaksi')).toBeInTheDocument();
+    expect(screen.getByText('Ubah Transaksi')).toBeInTheDocument();
     expect(screen.getByLabelText(/Keterangan Transaksi/i)).toHaveValue('Makan Siang Soto');
 
     rerender(
@@ -302,7 +302,7 @@ describe('ModalExitLifecycle', () => {
       />
     );
     expect(screen.getByTestId('heroui-modal')).toHaveAttribute('data-open', 'false');
-    expect(screen.getByText('Edit Transaksi')).toBeInTheDocument();
+    expect(screen.getByText('Ubah Transaksi')).toBeInTheDocument();
     expect(screen.getByLabelText(/Keterangan Transaksi/i)).toHaveValue('Makan Siang Soto');
   });
 
@@ -338,13 +338,13 @@ describe('ModalExitLifecycle', () => {
   it('SettingsModal keeps BYOK model and key list wrappers mounted with empty:hidden during 1 -> 0 exit', async () => {
     render(<SettingsModal isOpen={true} onClose={vi.fn()} />);
 
-    const aiTab = await screen.findByRole('button', { name: /Model & Kunci AI \(BYOK\)/i });
+    const aiTab = await screen.findByRole('button', { name: /Asisten AI & Kunci Pribadi/i });
     fireEvent.click(aiTab);
-    fireEvent.click(screen.getByRole('button', { name: /Bring Your Own Key/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Kunci API Pribadi/i }));
 
     // Add 1 model and delete it (1 -> 0)
     fireEvent.change(screen.getByLabelText(/Nama Model/i), { target: { value: 'gpt-4o-mini' } });
-    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Model/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tambah Model/i }));
     expect(screen.getByText('gpt-4o-mini')).toBeInTheDocument();
 
     const modelsWrapper = screen.getByText('gpt-4o-mini').closest('div.flex.flex-wrap.gap-2');
@@ -358,10 +358,10 @@ describe('ModalExitLifecycle', () => {
     expect(modelsWrapper?.isConnected).toBe(true);
     expect(modelsWrapper?.children.length).toBe(0);
 
-    // Add 1 API key and delete it (1 -> 0)
+    // Add 1 API key and delete it (1 -> 0) with inline confirmation
     fireEvent.change(screen.getByLabelText(/Label Kunci/i), { target: { value: 'SingleKey' } });
     fireEvent.change(screen.getByLabelText(/Kunci API/i), { target: { value: 'sk-single-1234' } });
-    fireEvent.click(screen.getByRole('button', { name: /\+ Tambah Key/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tambah Kunci/i }));
     expect(screen.getByText('SingleKey')).toBeInTheDocument();
 
     const keysWrapper = screen.getByText('SingleKey').closest('div.space-y-2');
@@ -369,6 +369,7 @@ describe('ModalExitLifecycle', () => {
     expect(keysWrapper).toHaveClass('empty:hidden');
 
     fireEvent.click(screen.getByRole('button', { name: /Hapus SingleKey/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Ya, Hapus Kunci/i }));
     await waitFor(() => {
       expect(screen.queryByText('SingleKey')).not.toBeInTheDocument();
     });

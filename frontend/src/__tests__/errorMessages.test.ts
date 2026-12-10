@@ -58,7 +58,9 @@ describe('errorMessages utility', () => {
       expect(mapHttpStatusMessage(403, 'Forbidden')).toBe(
         'Akses ditolak. Muat ulang halaman lalu coba lagi.'
       );
-      expect(mapHttpStatusMessage(404)).toBe('Data yang diminta tidak ditemukan.');
+      expect(mapHttpStatusMessage(404)).toBe(
+        'Data yang diminta tidak ditemukan karena mungkin sudah dihapus atau tautan tidak valid. Muat ulang halaman lalu coba lagi.'
+      );
       expect(mapHttpStatusMessage(413)).toBe(
         'Ukuran file melebihi batas maksimal 4,5 MB. Gunakan file yang lebih kecil.'
       );

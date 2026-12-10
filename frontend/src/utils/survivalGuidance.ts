@@ -17,8 +17,8 @@ export function generateSurvivalGuidance(
       tone: 'CRITICAL',
       headline: 'Mode Pertahanan Kas',
       message:
-        'Kas operasional bebas telah habis untuk siklus ini. Seluruh pengeluaran pokok disarankan memanfaatkan dana darurat atau pos simpanan yang tersedia.',
-      tactical_action: `Tinjau pos tabungan atau kurangi belanja non-esensial selama ${safeDays} hari ke depan.`,
+        'Saldo Bebas Pakai telah habis untuk siklus ini. Seluruh pengeluaran pokok disarankan memanfaatkan dana darurat atau pos dana simpanan Anda yang tersedia.',
+      tactical_action: `Tinjau pos dana tabungan Anda atau kurangi belanja non-esensial selama ${safeDays} hari ke depan.`,
     };
   }
 
@@ -26,8 +26,8 @@ export function generateSurvivalGuidance(
     return {
       tone: 'CRITICAL',
       headline: 'Mode Hemat Terarah',
-      message: `Jatah harian Rp ${formattedDaily}/hari berada di bawah standar makan harian. Utamakan makan 1-2x warteg atau memasak sendiri.`,
-      tactical_action: `Tunda pos hiburan/jajan di luar hingga siklus baru ${safeDays} hari lagi.`,
+      message: `Batas Aman Harian Rp ${formattedDaily}/hari berada di bawah standar makan harian. Utamakan makan 1-2x warteg atau memasak sendiri.`,
+      tactical_action: `Tunda pos hiburan atau jajan di luar hingga siklus baru ${safeDays} hari lagi.`,
     };
   }
 
@@ -35,15 +35,15 @@ export function generateSurvivalGuidance(
     return {
       tone: 'WARNING',
       headline: 'Mode Waspada Santai',
-      message: `Jatah harian Rp ${formattedDaily}/hari cukup untuk kebutuhan harian, namun mendekati batas aman.`,
-      tactical_action: 'Pertahankan ritme harian agar cadangan tetap terjaga menuju akhir siklus.',
+      message: `Batas Aman Harian Rp ${formattedDaily}/hari cukup untuk kebutuhan harian, namun mendekati Batas Minimum Waspada.`,
+      tactical_action: 'Pertahankan ritme pengeluaran harian Anda agar cadangan tetap terjaga menuju akhir siklus.',
     };
   }
 
   return {
     tone: 'HEALTHY',
     headline: 'Arus Kas Terkendali',
-    message: `Jatah harian Rp ${formattedDaily}/hari berada dalam zona aman di atas ambang batas.`,
-    tactical_action: 'Kamu berada di jalur yang tepat menuju siklus baru.',
+    message: `Batas Aman Harian Rp ${formattedDaily}/hari berada dalam zona aman di atas Batas Minimum Waspada.`,
+    tactical_action: 'Anda berada di jalur yang tepat menuju siklus baru.',
   };
 }

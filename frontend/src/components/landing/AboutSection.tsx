@@ -7,8 +7,8 @@ export default function AboutSection() {
 
   const capabilities = [
     {
-      title: 'Catat Transaksi Manual & Scan Struk',
-      description: 'Pencatatan serba otomatis menggunakan teknologi OCR AI modern.',
+      title: 'Catat Transaksi & Foto Struk',
+      description: 'Catat pengeluaran lewat teks, pesan suara, atau unggah foto struk belanja secara otomatis.',
       icon: (
         <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
           <path d="M4 7v-1a2 2 0 0 1 2 -2h2" />
@@ -20,8 +20,8 @@ export default function AboutSection() {
       ),
     },
     {
-      title: 'Kelola Anggaran & Pengeluaran',
-      description: 'Atur pos keuangan bulanan agar selalu sesuai rencana.',
+      title: 'Kelola Anggaran & Pos Dana',
+      description: 'Pisahkan Pos Dana untuk tagihan rutin dan tabungan agar uang belanja harian Anda tidak tercampur.',
       icon: (
         <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
           <path d="M17 8v-3a1 1 0 0 0 -1 -1h-10a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a1 1 0 0 0 1 -1v-3" />
@@ -31,7 +31,7 @@ export default function AboutSection() {
     },
     {
       title: 'Pantau Tabungan & Target Finansial',
-      description: 'Capai impian finansial dengan tracker tabungan interaktif.',
+      description: 'Wujudkan target tabungan Anda dengan pemantauan progres yang jelas dan terukur.',
       icon: (
         <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
           <path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
@@ -41,8 +41,8 @@ export default function AboutSection() {
       ),
     },
     {
-      title: 'Analisis Pola Keuangan Berbasis AI',
-      description: 'Identifikasi kebiasaan belanja impulsif dengan bantuan mesin cerdas.',
+      title: 'Analisis Pola Keuangan',
+      description: 'Kenali kebiasaan belanja Anda dengan bantuan Asisten AI yang objektif dan mudah dipahami.',
       icon: (
         <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
           <path d="M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1-.7l-.7 .7m11.4 11.4l.7 .7m-12.1-.7l-.7 .7" />
@@ -51,8 +51,8 @@ export default function AboutSection() {
       ),
     },
     {
-      title: 'Prediksi Kondisi Keuangan',
-      description: 'Dapatkan proyeksi arus kas masa depan berdasarkan tren histori pengeluaran.',
+      title: 'Proyeksi Batas Aman Harian',
+      description: 'Ketahui Batas Aman Harian dan proyeksi arus kas Anda hingga akhir siklus.',
       icon: (
         <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
           <path d="M3 17l6 -6l4 4l8 -8" />
@@ -61,8 +61,8 @@ export default function AboutSection() {
       ),
     },
     {
-      title: 'Laporan & Insight Mudah Dipahami',
-      description: 'Grafik informatif yang bersih tanpa istilah finansial yang rumit.',
+      title: 'Riwayat Transaksi Mudah Dipahami',
+      description: 'Grafik ringkas dan Riwayat Transaksi yang bersih tanpa istilah akuntansi yang rumit.',
       icon: (
         <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
           <path d="M8 5v14l11 -7z" />
@@ -73,7 +73,7 @@ export default function AboutSection() {
 
   return (
     <section id="tentang" className="relative py-16 lg:py-24 overflow-hidden select-none transition-colors duration-300">
-      
+
       <div className="absolute top-1/2 left-[-5%] -translate-y-1/2 w-[600px] h-[600px] bg-radial from-emerald-500/20 via-teal-600/10 to-transparent rounded-full blur-[140px] pointer-events-none -z-10" />
       <div className="absolute top-1/2 right-[-5%] -translate-y-1/2 w-[600px] h-[600px] bg-radial from-emerald-400/15 via-teal-600/15 to-transparent rounded-full blur-[140px] pointer-events-none -z-10" />
 
@@ -90,34 +90,34 @@ export default function AboutSection() {
             </div>
 
             <h2 className="text-3xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight leading-[1.35] text-slate-900 dark:text-white pb-1">
-              Semua yang Kamu <br />
+              Semua yang Anda <br />
               Butuhkan dalam <br />
-              <span className="text-emerald-500 dark:text-emerald-400">Satu Platform</span>
+              <span className="text-emerald-600 dark:text-emerald-400">Satu Platform</span>
             </h2>
 
             <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed font-normal max-w-lg">
-              Rezekify mengintegrasikan teknologi AI dengan sistem manajemen keuangan yang intuitif, sehingga kamu bisa lebih fokus pada tujuan finansialmu.
+              Rezekify memadukan pencatatan cepat berbasis Asisten AI dengan pemisahan Pos Dana yang rapi, sehingga Anda bisa lebih fokus pada tujuan finansial Anda.
             </p>
 
             <div className="pt-2 grid grid-cols-2 gap-3 sm:gap-4 max-w-lg">
 
               <div className="p-3.5 sm:p-4 rounded-2xl bg-white/50 dark:bg-[#141417] backdrop-blur-xl border border-white/80 dark:border-zinc-800/80 shadow-md shadow-black/5 flex items-center gap-3 group hover:border-zinc-700/60 transition-all duration-300">
                 <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-600 to-emerald-500 text-white flex items-center justify-center font-bold text-sm shadow-md shrink-0">
-                  <Zap className="w-5 h-5 text-emerald-400" />
+                  <Zap className="w-5 h-5 text-white" />
                 </div>
                 <div>
                   <p ref={refAuto} className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums">{countAuto}</p>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium leading-tight">Otomatis & Terintegrasi</p>
+                  <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium leading-tight">Otomatis &amp; Terintegrasi</p>
                 </div>
               </div>
 
               <div className="p-3.5 sm:p-4 rounded-2xl bg-white/50 dark:bg-[#141417] backdrop-blur-xl border border-white/80 dark:border-zinc-800/80 shadow-md shadow-black/5 flex items-center gap-3 group hover:border-zinc-700/60 transition-all duration-300">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-400 text-slate-900 flex items-center justify-center font-bold text-sm shadow-md shrink-0">
-                  <Bot className="w-5 h-5 text-emerald-400" />
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-400 text-white flex items-center justify-center font-bold text-sm shadow-md shrink-0">
+                  <Bot className="w-5 h-5 text-white" />
                 </div>
                 <div>
                   <p ref={ref247} className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight tabular-nums">{count247}</p>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-medium leading-tight">Monitoring AI Realtime</p>
+                  <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium leading-tight">Pemantauan Asisten AI</p>
                 </div>
               </div>
 

@@ -1,23 +1,10 @@
-import { useState } from 'react';
-import { MapPin, Mail, Phone, CheckCircle2 } from 'lucide-react';
+import { MapPin, Mail, ArrowRight } from 'lucide-react';
 // @ts-ignore
 import rezekifyLogo from '../../assets/icon_text_rezekify.webp';
 // @ts-ignore
 import vigrisLabsLogo from '../../assets/icon_text_vigrislabs.webp';
 
 export default function FooterSection() {
-  const [email, setEmail] = useState('');
-  const [subscribed, setSubscribed] = useState(false);
-
-  const handleSubscribe = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (email) {
-      setSubscribed(true);
-      setEmail('');
-      setTimeout(() => setSubscribed(false), 4000);
-    }
-  };
-
   const navLinks = [
     { name: 'Beranda', href: '#beranda' },
     { name: 'Tentang', href: '#tentang' },
@@ -102,7 +89,7 @@ export default function FooterSection() {
             </div>
 
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed font-normal">
-              Platform manajemen keuangan cerdas berbasis AI untuk membantu individu mengoptimalkan aset finansial masa depan.
+              Asisten keuangan pribadi berbasis AI untuk membantu Anda menjaga Batas Aman Harian dan Pos Dana dengan tenang.
             </p>
 
             <div className="p-3 rounded-2xl bg-white/80 dark:bg-[#141417] backdrop-blur-xl border border-slate-200/80 dark:border-zinc-800/80 shadow-md flex items-center gap-3">
@@ -120,9 +107,9 @@ export default function FooterSection() {
               </div>
 
               <div className="space-y-0.5 border-l border-slate-200 dark:border-zinc-800/80 pl-2.5">
-                <p className="text-[9px] uppercase font-bold text-[#10B981] tracking-wider">Developed By</p>
+                <p className="text-[9px] uppercase font-bold text-teal-700 dark:text-[#10B981] tracking-wider">Dikembangkan Oleh</p>
                 <p className="text-xs font-extrabold text-slate-900 dark:text-white leading-snug">Vigris Labs</p>
-                <p className="text-[9px] text-slate-500 dark:text-slate-400">Software & AI Innovations</p>
+                <p className="text-[9px] text-slate-600 dark:text-slate-400">Solusi Perangkat Lunak &amp; AI</p>
               </div>
             </div>
           </div>
@@ -136,7 +123,7 @@ export default function FooterSection() {
                 <li key={idx}>
                   <a
                     href={link.href}
-                    className="text-slate-600 dark:text-slate-300 hover:text-[#10B981] dark:hover:text-[#34D399] transition-colors"
+                    className="text-slate-600 dark:text-slate-300 hover:text-[#0F766E] dark:hover:text-[#34D399] transition-colors"
                   >
                     {link.name}
                   </a>
@@ -151,19 +138,13 @@ export default function FooterSection() {
             </h3>
             <ul className="space-y-2.5 text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-normal">
               <li className="flex items-start gap-2">
-                <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                <MapPin className="w-4 h-4 text-teal-700 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <span>Surabaya, Jawa Timur, Indonesia</span>
               </li>
               <li className="flex items-center gap-2">
-                <Mail className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <a href="mailto:contact@vigrislabs.com" className="hover:text-emerald-400 transition-colors break-all">
+                <Mail className="w-4 h-4 text-teal-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+                <a href="mailto:contact@vigrislabs.com" className="hover:text-teal-700 dark:hover:text-emerald-400 transition-colors break-all">
                   contact@vigrislabs.com
-                </a>
-              </li>
-              <li className="flex items-center gap-2">
-                <Phone className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <a href="tel:+6281234567890" className="hover:text-emerald-400 transition-colors">
-                  +62 812-3456-7890
                 </a>
               </li>
             </ul>
@@ -171,45 +152,33 @@ export default function FooterSection() {
 
           <div className="w-full lg:w-[26%] space-y-4">
             <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-white">
-              Berlangganan Update
+              Akses Akun
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-normal">
-              Dapatkan berita rilis fitur terbaru dan tips finansial bulanan dari Vigris Labs.
+              Mulai catat pengeluaran dan pantau Batas Aman Harian Anda secara gratis.
             </p>
-
-            <form onSubmit={handleSubscribe} className="space-y-2">
-              <div className="relative">
-                <input
-                  type="email"
-                  required
-                  placeholder="Masukkan email kamu..."
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-full bg-white/80 dark:bg-[#0c0c0e] border border-slate-200/80 dark:border-zinc-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-zinc-600 shadow-sm pr-20"
-                />
-                <button
-                  type="submit"
-                  className="absolute right-1 top-1 bottom-1 px-4 rounded-full bg-teal-600 hover:bg-teal-500 active:bg-teal-700 text-white font-bold text-xs transition-all shadow-sm"
-                >
-                  Kirim
-                </button>
-              </div>
-
-              {subscribed && (
-                <p className="text-[11px] font-bold text-emerald-400 animate-fade-in flex items-center">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 mr-1.5 inline" />
-                  Terima kasih! Email kamu telah terdaftar.
-                </p>
-              )}
-            </form>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <a
+                href="/register"
+                className="px-5 py-2.5 rounded-full text-xs font-bold text-white bg-teal-600 hover:bg-teal-500 active:bg-teal-700 shadow-sm transition-all inline-flex items-center gap-1.5 min-h-[40px]"
+              >
+                Buat Akun Gratis <ArrowRight className="w-3.5 h-3.5" />
+              </a>
+              <a
+                href="/login"
+                className="px-4 py-2.5 rounded-full text-xs font-semibold text-slate-800 dark:text-white border border-slate-300 dark:border-zinc-700 hover:border-teal-500 transition-all inline-flex items-center min-h-[40px]"
+              >
+                Masuk
+              </a>
+            </div>
           </div>
 
         </div>
 
-        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
+        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-600 dark:text-slate-400">
 
           <p className="text-center sm:text-left">
-            © {new Date().getFullYear()} <strong className="text-slate-800 dark:text-white">Rezekify</strong>. All rights reserved. Powered by <span className="text-[#10B981] font-bold">Vigris Labs</span>.
+            © {new Date().getFullYear()} <strong className="text-slate-800 dark:text-white">Rezekify</strong>. Seluruh hak cipta dilindungi. Dikembangkan oleh <span className="text-teal-700 dark:text-[#10B981] font-bold">Vigris Labs</span>.
           </p>
 
           <div className="flex items-center gap-3">
@@ -220,7 +189,7 @@ export default function FooterSection() {
                 target="_blank"
                 rel="noreferrer"
                 aria-label={social.name}
-                className="w-9 h-9 rounded-full bg-white/80 dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-600 dark:text-slate-300 hover:text-[#10B981] dark:hover:text-[#34D399] hover:border-[#10B981] hover:scale-110 transition-all flex items-center justify-center shadow-sm"
+                className="w-10 h-10 rounded-full bg-white/80 dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 text-slate-600 dark:text-slate-300 hover:text-[#0F766E] dark:hover:text-[#34D399] hover:border-[#10B981] hover:scale-110 transition-all flex items-center justify-center shadow-sm"
               >
                 {social.icon}
               </a>

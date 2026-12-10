@@ -3,7 +3,7 @@ const ABORT_ERROR_MESSAGE =
 const NETWORK_ERROR_MESSAGE =
   'Koneksi internet terputus. Periksa jaringan Anda lalu coba lagi.';
 const DEFAULT_ERROR_MESSAGE =
-  'Gagal memproses permintaan. Silakan coba beberapa saat lagi.';
+  'Permintaan gagal diproses karena kendala sementara. Silakan coba beberapa saat lagi.';
 
 const RAW_SYSTEM_DETAILS = new Set([
   'not authenticated',
@@ -24,6 +24,14 @@ const RAW_SYSTEM_DETAILS = new Set([
   'failed to read request body',
 ]);
 
+const RAW_AUTH_DETAIL_MAP: Record<string, string> = {
+  'token expired': 'Sesi Anda telah berakhir. Silakan masuk kembali.',
+  'jwt expired': 'Sesi Anda telah berakhir. Silakan masuk kembali.',
+  'invalid token': 'Sesi Anda telah berakhir. Silakan masuk kembali.',
+  'email already exists': 'Email ini sudah terdaftar. Silakan masuk atau gunakan Lupa Kata Sandi.',
+  'email already registered': 'Email ini sudah terdaftar. Silakan masuk atau gunakan Lupa Kata Sandi.',
+};
+
 const RAW_REQUEST_STATUS_RE = /^Request failed with status (\d+)$/i;
 const NETWORK_ERROR_RE =
   /failed to fetch|networkerror|load failed|network request failed|fetch failed|net::err_/i;
@@ -31,13 +39,13 @@ const NETWORK_ERROR_RE =
 function getStatusFallback(status: number): string {
   switch (status) {
     case 400:
-      return 'Permintaan tidak valid. Periksa kembali data yang Anda kirim.';
+      return 'Permintaan tidak valid karena format data belum sesuai. Periksa kembali data yang Anda kirim.';
     case 401:
       return 'Sesi Anda telah berakhir. Silakan masuk kembali.';
     case 403:
       return 'Akses ditolak. Muat ulang halaman lalu coba lagi.';
     case 404:
-      return 'Data yang diminta tidak ditemukan.';
+      return 'Data yang diminta tidak ditemukan karena mungkin sudah dihapus atau tautan tidak valid. Muat ulang halaman lalu coba lagi.';
     case 413:
       return 'Ukuran file melebihi batas maksimal 4,5 MB. Gunakan file yang lebih kecil.';
     case 422:
@@ -121,6 +129,10 @@ function translateValidationItem(item: unknown): string | null {
 export function mapHttpStatusMessage(status: number, detail?: unknown): string {
   if (typeof detail === 'string') {
     const trimmed = detail.trim();
+    const mappedAuth = RAW_AUTH_DETAIL_MAP[trimmed.toLowerCase()];
+    if (mappedAuth) {
+      return mappedAuth;
+    }
     if (!isRawSystemDetail(trimmed)) {
       return trimmed;
     }
@@ -168,6 +180,11 @@ export function normalizeApiError(error: unknown, fallback?: string): string {
 
   if (NETWORK_ERROR_RE.test(trimmed)) {
     return NETWORK_ERROR_MESSAGE;
+  }
+
+  const mappedAuth = RAW_AUTH_DETAIL_MAP[trimmed.toLowerCase()];
+  if (mappedAuth) {
+    return mappedAuth;
   }
 
   const statusMatch = trimmed.match(RAW_REQUEST_STATUS_RE);

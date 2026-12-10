@@ -7,16 +7,19 @@ import {
   Square,
   X,
   CheckCircle2,
+  Send,
   AlertCircle,
   Loader2,
   UtensilsCrossed,
   Fuel,
   Wifi,
   Sparkles,
+  ArrowRight,
 } from 'lucide-react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
   MAX_UPLOAD_BYTES,
+  MEDIA_CONSTRAINT_HINT,
   MEDIA_ERROR_MESSAGES,
   formatRecordingDuration,
   resolveSupportedAudioMimeType,
@@ -31,8 +34,11 @@ const TOAST_VARIANTS = {
 };
 
 export interface QuickCaptureBarProps {
-  onSubmit: (input: string | { text: string; file: File | null }, file?: File | null) => Promise<void> | void;
-  onVoiceSubmit: (blob: Blob, caption?: string) => Promise<void> | void;
+  onSubmit: (
+    input: string | { text: string; file: File | null },
+    file?: File | null
+  ) => Promise<void | boolean> | void | boolean;
+  onVoiceSubmit: (blob: Blob, caption?: string) => Promise<boolean | void> | boolean | void;
   isLoading?: boolean;
   toastMessage?: { text: string; isError?: boolean } | null;
   onDismissToast?: () => void;
@@ -53,6 +59,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
 }) => {
   const [text, setText] = useState<string>('');
   const [file, setFile] = useState<File | null>(null);
+  const [pendingAudio, setPendingAudio] = useState<{ blob: Blob; caption?: string } | null>(null);
   const [isRecording, setIsRecording] = useState<boolean>(false);
   const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
   const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
@@ -125,26 +132,53 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
     }
   };
 
-  const submitPayload = () => {
+  const submitPayload = async () => {
     const trimmed = text.trim();
     if (!trimmed && !file) return;
     if (isLoading) return;
 
-    if (onSubmit.length === 2) {
-      (onSubmit as (t: string, f: File | null) => void)(trimmed, file);
-    } else {
-      (onSubmit as (p: { text: string; file: File | null }) => void)({ text: trimmed, file });
-    }
+    try {
+      let result: void | boolean;
+      if (onSubmit.length === 2) {
+        result = await (onSubmit as (t: string, f: File | null) => Promise<void | boolean> | void | boolean)(
+          trimmed,
+          file
+        );
+      } else {
+        result = await (
+          onSubmit as (p: { text: string; file: File | null }) => Promise<void | boolean> | void | boolean
+        )({ text: trimmed, file });
+      }
 
-    setText('');
-    setFile(null);
-    if (fileInputRef.current) fileInputRef.current.value = '';
+      if (result !== false) {
+        setText('');
+        setFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
+    } catch {
+      // Preserve draft text and attached receipt when submission rejects so the user can retry.
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      submitPayload();
+      void submitPayload();
+    }
+  };
+
+  const submitVoiceBlob = async (blob: Blob, caption?: string) => {
+    try {
+      const result = await onVoiceSubmit(blob, caption);
+      if (result === false) {
+        setPendingAudio({ blob, caption });
+        return;
+      }
+      setPendingAudio(null);
+      setText('');
+    } catch {
+      // Preserve recorded audio and caption so the user can retry without re-recording.
+      setPendingAudio({ blob, caption });
     }
   };
 
@@ -154,6 +188,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
       return;
     }
     setInputError(null);
+    setPendingAudio(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
@@ -169,19 +204,19 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
         }
       };
 
-      recorder.onstop = () => {
+      recorder.onstop = async () => {
         const audioBlob = new Blob(audioChunksRef.current, {
           type: recorder.mimeType || 'audio/webm',
         });
+        cleanupRecordingState();
         if (audioBlob.size > MAX_UPLOAD_BYTES) {
           setInputError(MEDIA_ERROR_MESSAGES.FILE_TOO_LARGE);
-          cleanupRecordingState();
           return;
         }
         if (audioBlob.size > 0) {
-          onVoiceSubmit(audioBlob, text.trim() || undefined);
+          const caption = text.trim() || undefined;
+          await submitVoiceBlob(audioBlob, caption);
         }
-        cleanupRecordingState();
       };
 
       recorder.start(250);
@@ -254,7 +289,33 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
             type="button"
             onClick={() => setInputError(null)}
             aria-label="Tutup pesan kesalahan"
-            className="text-rose-600 dark:text-rose-300 hover:text-rose-800 dark:hover:text-white p-0.5 rounded shrink-0"
+            className="text-rose-700 dark:text-rose-300 hover:text-rose-900 dark:hover:text-white min-w-[38px] min-h-[38px] flex items-center justify-center p-1.5 rounded-xl shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Pending voice recording retry chip */}
+      {pendingAudio && !isRecording && (
+        <div className="mb-2 flex items-center gap-1.5 px-2.5 py-0.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs font-bold text-amber-800 dark:text-amber-300 w-fit max-w-full">
+          <button
+            type="button"
+            disabled={isLoading}
+            onClick={() => void submitVoiceBlob(pendingAudio.blob, text.trim() || pendingAudio.caption)}
+            aria-label="Kirim ulang rekaman suara"
+            className="min-h-[38px] px-1.5 inline-flex items-center gap-1.5 hover:text-amber-950 dark:hover:text-amber-100 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Mic className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Kirim ulang rekaman suara</span>
+          </button>
+          <button
+            type="button"
+            disabled={isLoading}
+            onClick={() => setPendingAudio(null)}
+            aria-label="Hapus rekaman suara"
+            title="Hapus rekaman suara"
+            className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-zinc-400 hover:text-rose-600 transition-colors cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -316,7 +377,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                 variant="light"
                 onPress={handleCancelRecording}
                 aria-label="Batalkan rekaman"
-                className="p-1 min-w-[38px] min-h-[38px] text-slate-400 hover:text-slate-900 dark:hover:text-white bg-transparent flex items-center justify-center rounded-xl"
+                className="p-1 min-w-[38px] min-h-[38px] text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white bg-transparent flex items-center justify-center rounded-xl"
               >
                 <X className="w-4 h-4" />
               </Button>
@@ -337,7 +398,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
 
             {/* Attached receipt chip preview */}
             {file && (
-              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-bold text-emerald-600 dark:text-emerald-400 shrink-0 max-w-[140px] sm:max-w-[200px] truncate">
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-bold text-emerald-700 dark:text-emerald-400 shrink-0 max-w-[140px] sm:max-w-[200px] truncate">
                 <span className="truncate">{file.name}</span>
                 <Button
                   isIconOnly
@@ -349,7 +410,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                   }}
                   aria-label="Hapus struk"
                   title="Hapus struk"
-                  className="text-slate-400 hover:text-rose-500 ml-0.5 min-w-[38px] min-h-[38px] flex items-center justify-center p-1 bg-transparent"
+                  className="text-slate-600 dark:text-zinc-400 hover:text-rose-600 ml-0.5 min-w-[38px] min-h-[38px] flex items-center justify-center p-1 bg-transparent"
                 >
                   <X className="w-3.5 h-3.5" />
                 </Button>
@@ -363,8 +424,8 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
               onChange={(e) => setText(e.target.value)}
               onKeyDown={handleKeyDown}
               disabled={isLoading}
-              placeholder="Ketik mutasi, drop foto struk kasir, atau rekam suara..."
-              className="bg-transparent flex-1 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 font-medium focus:outline-none min-w-0"
+              placeholder="Ketik mutasi, tempel foto struk kasir, atau rekam suara..."
+              className="bg-transparent flex-1 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 font-medium focus:outline-none min-w-0"
             />
 
             <div className="flex items-center gap-1 shrink-0">
@@ -384,7 +445,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                 isDisabled={isLoading}
                 aria-label="Pilih struk belanja"
                 title="Pilih struk belanja"
-                className="p-1 min-w-[38px] min-h-[38px] text-slate-500 dark:text-slate-400 hover:text-emerald-500 bg-transparent rounded-xl flex items-center justify-center"
+                className="p-1 min-w-[38px] min-h-[38px] text-slate-600 dark:text-slate-400 hover:text-emerald-600 bg-transparent rounded-xl flex items-center justify-center"
               >
                 <Camera className="w-4 h-4" />
               </Button>
@@ -397,7 +458,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                 isDisabled={isLoading}
                 aria-label="Rekam pesan suara"
                 title="Rekam pesan suara"
-                className="p-1 min-w-[38px] min-h-[38px] text-slate-500 dark:text-slate-400 hover:text-emerald-500 bg-transparent rounded-xl flex items-center justify-center"
+                className="p-1 min-w-[38px] min-h-[38px] text-slate-600 dark:text-slate-400 hover:text-emerald-600 bg-transparent rounded-xl flex items-center justify-center"
               >
                 <Mic className="w-4 h-4" />
               </Button>
@@ -406,18 +467,18 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                 isIconOnly
                 size="sm"
                 variant="light"
-                onPress={submitPayload}
+                onPress={() => void submitPayload()}
                 isDisabled={isLoading || (!text.trim() && !file)}
                 aria-label="Kirim mutasi"
                 title="Kirim mutasi"
-                className="p-1 min-w-[38px] min-h-[38px] text-emerald-500 hover:text-emerald-400 bg-transparent rounded-xl flex items-center justify-center"
+                className="p-1 min-w-[38px] min-h-[38px] text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 bg-transparent rounded-xl flex items-center justify-center"
               >
-                {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
               </Button>
               {isLoading ? (
                 <Loader2 className="w-4 h-4 text-emerald-500 animate-spin ml-1" />
               ) : (
-                <span className="hidden sm:inline-block px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800/80 text-[10px] text-slate-500 dark:text-slate-400 font-mono font-bold ml-1">
+                <span className="hidden sm:inline-block px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800/80 text-[10px] text-slate-600 dark:text-slate-400 font-mono font-bold ml-1">
                   ↵ Enter
                 </span>
               )}
@@ -428,9 +489,9 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                   size="sm"
                   variant="light"
                   onPress={() => onOpenChat(text)}
-                  aria-label="Buka Percakapan AI Copilot"
-                  title="Buka Percakapan AI Copilot"
-                  className="p-1 min-w-[38px] min-h-[38px] text-teal-600 dark:text-emerald-400 hover:bg-emerald-500/10 bg-transparent rounded-xl flex items-center justify-center ml-0.5"
+                  aria-label="Buka Percakapan Asisten AI"
+                  title="Buka Percakapan Asisten AI"
+                  className="p-1 min-w-[38px] min-h-[38px] text-teal-700 dark:text-emerald-400 hover:bg-emerald-500/10 bg-transparent rounded-xl flex items-center justify-center ml-0.5"
                 >
                   <Sparkles className="w-4 h-4" />
                 </Button>
@@ -440,9 +501,14 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
         )}
       </div>
 
+      {/* Subtle Media & Voice Constraint Hint */}
+      <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium px-1 pt-1.5">
+        {MEDIA_CONSTRAINT_HINT}
+      </p>
+
       {/* Suggestion Chips */}
       <div data-testid="quick-capture-suggestions" className="flex items-center gap-2 flex-wrap pt-2 px-1 text-xs">
-        <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-zinc-500 select-none mr-0.5">
+        <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-400 select-none mr-0.5">
           COBA:
         </span>
         {[
@@ -450,7 +516,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
           { label: 'Bensin 30rb', icon: Fuel, ariaLabel: 'Gunakan saran bensin 30 ribu' },
           { label: 'Bayar wifi 350rb', icon: Wifi, ariaLabel: 'Gunakan saran bayar wifi 350 ribu' },
           ...(onOpenChat
-            ? [{ label: 'Tanya Copilot...', icon: Sparkles, ariaLabel: 'Buka percakapan dengan AI Copilot', isCopilot: true }]
+            ? [{ label: 'Tanya Asisten AI...', icon: Sparkles, ariaLabel: 'Buka percakapan dengan Asisten AI', isAssistant: true }]
             : []),
         ].map((chip) => {
           const Icon = chip.icon;
@@ -460,7 +526,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
               type="button"
               disabled={isLoading}
               onClick={() => {
-                if ('isCopilot' in chip && chip.isCopilot) {
+                if ('isAssistant' in chip && chip.isAssistant) {
                   onOpenChat?.();
                 } else {
                   setText(chip.label);
@@ -481,6 +547,8 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
       <AnimatePresence>
         {toastMessage && (
           <motion.div
+            role={toastMessage.isError ? 'alert' : 'status'}
+            aria-live={toastMessage.isError ? 'assertive' : 'polite'}
             variants={TOAST_VARIANTS}
             initial="initial"
             animate="enter"
@@ -497,7 +565,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
               <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
             )}
             <div className="flex-1 text-xs sm:text-sm">
-              <p className="font-extrabold text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-0.5">
+              <p className="font-extrabold text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-0.5">
                 {toastMessage.isError ? 'Gagal Memproses' : 'Hasil Konfirmasi AI'}
               </p>
               <p className="font-medium text-slate-800 dark:text-slate-100 whitespace-pre-line">
@@ -506,9 +574,10 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenChat()}
-                    className="underline ml-1.5 hover:text-emerald-300 font-extrabold cursor-pointer"
+                    className="underline ml-1.5 hover:text-emerald-600 dark:hover:text-emerald-300 font-extrabold cursor-pointer min-h-[38px] inline-flex items-center gap-0.5"
                   >
-                    Buka Chat →
+                    <span>Buka Asisten AI</span>
+                    <ArrowRight className="w-3 h-3" aria-hidden="true" />
                   </button>
                 )}
               </p>
@@ -520,7 +589,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                 variant="light"
                 onPress={onDismissToast}
                 aria-label="Tutup notifikasi"
-                className="text-slate-400 hover:text-slate-900 dark:hover:text-white p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-zinc-800 min-w-[38px] min-h-[38px] flex items-center justify-center bg-transparent"
+                className="text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-zinc-800 min-w-[38px] min-h-[38px] flex items-center justify-center bg-transparent"
               >
                 <X className="w-4 h-4" />
               </Button>

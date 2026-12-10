@@ -14,7 +14,7 @@ describe('LandingPage Icon and Emoji Harmonization', () => {
     );
 
     await waitFor(() => {
-      expect(container.querySelector('svg.lucide-phone')).not.toBeNull();
+      expect(container.querySelector('svg.lucide-mail')).not.toBeNull();
     });
 
     const textContent = container.textContent || '';
@@ -45,7 +45,6 @@ describe('LandingPage Icon and Emoji Harmonization', () => {
       'lucide-circle-check',
       'lucide-map-pin',
       'lucide-mail',
-      'lucide-phone',
     ];
 
     await waitFor(() => {

@@ -150,8 +150,8 @@ describe('CategoryManagerModal Component', () => {
     const nameInput = screen.getByLabelText(/Nama Kategori/i);
     fireEvent.change(nameInput, { target: { value: 'Asuransi Medis' } });
 
-    // Pick Pink color (#ec4899)
-    const pinkColorBtn = screen.getByLabelText(/Warna Pink/i);
+    // Pick Merah Muda color (#ec4899)
+    const pinkColorBtn = screen.getByLabelText(/Warna Merah Muda/i);
     fireEvent.click(pinkColorBtn);
 
     // Pick Heart icon
@@ -199,7 +199,7 @@ describe('CategoryManagerModal Component', () => {
     );
 
     // Click edit button for "Makanan & Minuman"
-    const editBtn = screen.getByLabelText(/Edit Makanan & Minuman/i);
+    const editBtn = screen.getByLabelText(/Ubah Makanan & Minuman/i);
     fireEvent.click(editBtn);
 
     // Input should be populated
@@ -209,7 +209,7 @@ describe('CategoryManagerModal Component', () => {
     // Change name and icon
     fireEvent.change(nameInput, { target: { value: 'Kuliner & Jajan' } });
     fireEvent.click(screen.getByLabelText(/Ikon Kopi/i));
-    fireEvent.click(screen.getByLabelText(/Warna Amber/i));
+    fireEvent.click(screen.getByLabelText(/Warna Kuning Amber/i));
 
     // Button should now say "Perbarui Kategori"
     const updateSubmitBtn = screen.getByRole('button', { name: /Perbarui Kategori/i });
@@ -240,12 +240,12 @@ describe('CategoryManagerModal Component', () => {
       />
     );
 
-    fireEvent.click(screen.getByLabelText(/Edit Makanan & Minuman/i));
+    fireEvent.click(screen.getByLabelText(/Ubah Makanan & Minuman/i));
     expect(screen.getByRole('button', { name: /Perbarui Kategori/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Batal Edit/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Batal Ubah/i })).toBeInTheDocument();
 
-    // Click Batal
-    fireEvent.click(screen.getByRole('button', { name: /Batal Edit/i }));
+    // Click Batal Ubah
+    fireEvent.click(screen.getByRole('button', { name: /Batal Ubah/i }));
 
     expect(screen.queryByRole('button', { name: /Perbarui Kategori/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Tambah Kategori/i })).toBeInTheDocument();
@@ -271,8 +271,10 @@ describe('CategoryManagerModal Component', () => {
     const deleteBtn = screen.getByLabelText(/Hapus Transportasi/i);
     fireEvent.click(deleteBtn);
 
-    // Confirmation UI appears
-    expect(screen.getByText(/Hapus kategori "Transportasi"\?/i)).toBeInTheDocument();
+    // Confirmation UI appears without hidden sm:inline
+    const confirmPrompt = screen.getByText(/Hapus kategori "Transportasi"\?/i);
+    expect(confirmPrompt).toBeInTheDocument();
+    expect(confirmPrompt).not.toHaveClass('hidden');
     const confirmDeleteBtn = screen.getByRole('button', { name: /Hapus Kategori/i });
     fireEvent.click(confirmDeleteBtn);
 
@@ -426,7 +428,23 @@ describe('CategoryManagerModal Component', () => {
     );
 
     expect(screen.getByText('Rp 1.500.000/bln')).toBeInTheDocument();
-    expect(screen.getByText('Tanpa limit')).toBeInTheDocument();
+    expect(screen.getByText('Tanpa batas')).toBeInTheDocument();
+  });
+
+  it('renders explicit Tutup footer button and calls onClose', () => {
+    const handleClose = vi.fn();
+    render(
+      <CategoryManagerModal
+        isOpen={true}
+        onClose={handleClose}
+        onSuccess={vi.fn()}
+        categories={sampleCategories}
+      />
+    );
+
+    const closeFooterBtn = screen.getByRole('button', { name: /^Tutup$/i });
+    fireEvent.click(closeFooterBtn);
+    expect(handleClose).toHaveBeenCalledTimes(1);
   });
 
   it('COLOR_SWATCHES enforces non-telemetry categorical hues (bans pure red and pure emerald)', () => {

@@ -8,6 +8,7 @@ import { useToast } from '../context/ToastContext';
 import { formatRupiah } from '../utils/formatters';
 import { PILL_SPRING, TAUT_EASE, useHasBeenOpened, useLatchedValue } from '../utils/motion';
 import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
+import { normalizeApiError } from '../utils/errorMessages';
 
 const FIELD_SWITCH_VARIANTS = {
   initial: { opacity: 0, y: 8 },
@@ -192,16 +193,16 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
 
     if (isEdit) {
       if (isNaN(parsedAmount) || parsedAmount <= 0) {
-        setErrorMsg('Nominal harus berupa angka positif lebih dari 0.');
+        setErrorMsg('Nominal transaksi harus lebih besar dari 0. Masukkan nominal yang valid lalu coba lagi.');
         return;
       }
       if (!description.trim()) {
-        setErrorMsg('Deskripsi transaksi tidak boleh kosong.');
+        setErrorMsg('Keterangan transaksi wajib diisi. Masukkan keterangan transaksi Anda lalu coba lagi.');
         return;
       }
     } else {
       if (isNaN(parsedAmount) || parsedAmount <= 0) {
-        setErrorMsg('Nominal harus lebih besar dari 0');
+        setErrorMsg('Nominal transaksi harus lebih besar dari 0. Masukkan nominal yang valid lalu coba lagi.');
         return;
       }
     }
@@ -258,7 +259,14 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
         onClose();
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || (isEdit ? 'Gagal memperbarui transaksi.' : 'Gagal menyimpan transaksi.'));
+      setErrorMsg(
+        normalizeApiError(
+          err,
+          isEdit
+            ? 'Transaksi gagal diperbarui karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+            : 'Transaksi gagal disimpan karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        )
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -291,10 +299,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                     {isEdit ? (
                       <>
                         <Save className="w-5 h-5 text-emerald-500" />
-                        <span>Edit Transaksi</span>
-                        <span className="text-[10px] font-mono font-bold uppercase bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-lg border border-emerald-500/20">
-                          Reconciliation
-                        </span>
+                        <span>Ubah Transaksi</span>
                       </>
                     ) : (
                       <>
@@ -304,8 +309,8 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                     )}
                   </h3>
                   {isEdit && (
-                    <p className="text-xs text-slate-500 dark:text-zinc-400 font-medium mt-0.5">
-                      Perubahan nominal atau rekening akan merekonsiliasi saldo secara otomatis.
+                    <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium mt-0.5">
+                      Perubahan nominal atau rekening akan memperbarui saldo secara otomatis.
                     </p>
                   )}
                 </div>
@@ -356,7 +361,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
 
                 <div>
                   <label htmlFor="amount-input" className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Nominal Transaksi (Rp) <span className="sr-only">Nominal</span>*
+                    Nominal Transaksi (Rp) *
                   </label>
                   <input
                     id="amount-input"
@@ -375,7 +380,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                 <div>
                   <label htmlFor="desc-input" className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
                     <FileText className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>Keterangan Transaksi <span className="sr-only">Deskripsi</span>*</span>
+                    <span>Keterangan Transaksi *</span>
                   </label>
                   <input
                     id="desc-input"
@@ -404,7 +409,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                         <div>
                           <label htmlFor="account-select" className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
                             <CreditCard className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                        <span>Pilih Rekening <span className="sr-only">Rekening</span>*</span>
+                        <span>Pilih Rekening *</span>
                       </label>
                       <Select
                         id="account-select"
@@ -476,7 +481,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                         }}
                       >
                         {[
-                          <SelectItem key="none" textValue={isEdit ? 'Tanpa Kategori' : 'Pilih Kategori'} className="text-slate-400 font-medium">
+                          <SelectItem key="none" textValue={isEdit ? 'Tanpa Kategori' : 'Pilih Kategori'} className="text-slate-600 dark:text-slate-400 font-medium">
                             -- {isEdit ? 'Tanpa Kategori' : 'Pilih Kategori'} --
                           </SelectItem>,
                           ...(categoryId && !categories.some((c) => (!c.category_type || c.category_type.toUpperCase() === type) && c.id === categoryId) ? [
@@ -646,7 +651,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                         }}
                       >
                         {[
-                          <SelectItem key="none" textValue="Tidak dihubungkan" className="text-slate-400 font-medium">
+                          <SelectItem key="none" textValue="Tidak dihubungkan" className="text-slate-600 dark:text-slate-400 font-medium">
                             -- Tidak dihubungkan --
                           </SelectItem>,
                           ...fixedBillVaults.map((vault) => {
@@ -671,7 +676,7 @@ export const ManualTransactionModal: React.FC<TransactionModalProps> = ({
                 <div>
                   <label htmlFor="date-input" className="block text-xs font-extrabold text-slate-600 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
                     <Calendar className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>Waktu Transaksi <span className="sr-only">Tanggal Transaksi</span></span>
+                    <span>Waktu Transaksi</span>
                   </label>
                   <input
                     id="date-input"

@@ -18,24 +18,27 @@ describe('VaultModal Component', () => {
   it('renders all form fields when isOpen is true', () => {
     render(<VaultModal isOpen={true} onClose={vi.fn()} onSuccess={vi.fn()} />);
 
-    expect(screen.getByText(/Tambah Pos Baru/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Nama Pos/i)).toBeInTheDocument();
-    expect(screen.getByText(/Tipe Pos/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tambah Pos Dana Baru/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Nama Pos Dana/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tipe Pos Dana/i)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Tagihan Tetap/i })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Tabungan/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/Target \(Rp\)/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Terkumpul/i)).toBeInTheDocument();
+    expect(
+      screen.getByText('Kosongkan jika belum ada dana disisihkan (Rp 0).')
+    ).toBeInTheDocument();
     expect(screen.getByLabelText(/Tanggal Jatuh Tempo/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Simpan Pos/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Simpan Pos Dana/i })).toBeInTheDocument();
   });
 
-  it('submits vault creation with default FIXED_BILL and allocated_amount defaulting to target_amount', async () => {
+  it('submits vault creation with default FIXED_BILL and blank allocated_amount defaulting to 0', async () => {
     const apiFetchSpy = vi.spyOn(apiClient, 'apiFetch').mockResolvedValue({
       id: 'v-1',
       name: 'Sewa Kos',
       vault_type: 'FIXED_BILL',
       target_amount: 1500000,
-      allocated_amount: 1500000,
+      allocated_amount: 0,
       target_date: '2026-10-01',
       is_locked: false,
     });
@@ -44,18 +47,18 @@ describe('VaultModal Component', () => {
 
     render(<VaultModal isOpen={true} onClose={handleClose} onSuccess={handleSuccess} />);
 
-    fireEvent.change(screen.getByLabelText(/Nama Pos/i), {
+    fireEvent.change(screen.getByLabelText(/Nama Pos Dana/i), {
       target: { value: 'Sewa Kos' },
     });
     fireEvent.change(screen.getByLabelText(/Target \(Rp\)/i), {
       target: { value: '1500000' },
     });
-    // allocated_amount is intentionally left blank to verify default behavior
+    // allocated_amount is intentionally left blank to verify P0 fix (defaults to 0, NOT target_amount)
     fireEvent.change(screen.getByLabelText(/Tanggal Jatuh Tempo/i), {
       target: { value: '2026-10-01' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Simpan Pos/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Simpan Pos Dana/i }));
 
     await waitFor(() => {
       expect(apiFetchSpy).toHaveBeenCalledWith(
@@ -66,7 +69,7 @@ describe('VaultModal Component', () => {
             name: 'Sewa Kos',
             vault_type: 'FIXED_BILL',
             target_amount: 1500000,
-            allocated_amount: 1500000,
+            allocated_amount: 0,
             target_date: '2026-10-01',
             is_locked: false,
           }),
@@ -136,7 +139,7 @@ describe('VaultModal Component', () => {
 
     // Empty name
     fireEvent.click(submitBtn);
-    expect(screen.getByText(/Nama pos wajib diisi/i)).toBeInTheDocument();
+    expect(screen.getByText(/Nama Pos Dana wajib diisi/i)).toBeInTheDocument();
 
     // Fill name, but target amount is 0
     fireEvent.change(screen.getByLabelText(/Nama Pos/i), {
@@ -215,8 +218,8 @@ describe('VaultModal Component', () => {
       target: { value: '-1000' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Simpan Pos/i }));
-    expect(screen.getByText(/Terkumpul tidak boleh negatif/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Simpan Pos Dana/i }));
+    expect(screen.getByText(/Nominal terkumpul tidak boleh bernilai negatif/i)).toBeInTheDocument();
   });
 
   it('calls onClose when close button or cancel button is clicked', () => {
@@ -257,8 +260,8 @@ describe('VaultModal Component', () => {
 
     render(<VaultModal isOpen={true} onClose={handleClose} onSuccess={handleSuccess} />);
 
-    const nameInput = screen.getByLabelText(/Nama Pos/i);
-    const targetInput = screen.getByLabelText(/Target Nominal/i);
+    const nameInput = screen.getByLabelText(/Nama Pos Dana/i);
+    const targetInput = screen.getByLabelText(/Target \(Rp\)/i);
     const lockToggle = screen.getByLabelText(/Kunci Dana Pos/i);
 
     fireEvent.change(nameInput, { target: { value: 'Dana Darurat Terkunci' } });
@@ -302,8 +305,8 @@ describe('VaultModal Component', () => {
       />
     );
 
-    expect(screen.getByText('Edit Pos')).toBeInTheDocument();
-    expect(screen.getByLabelText(/Nama Pos/i)).toHaveValue('Cicilan Rumah');
+    expect(screen.getByText('Ubah Pos Dana')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Nama Pos Dana/i)).toHaveValue('Cicilan Rumah');
     expect(screen.getByLabelText(/Target \(Rp\)/i)).toHaveValue(3000000);
     expect(screen.getByLabelText(/Terkumpul/i)).toHaveValue(1500000);
 
@@ -352,7 +355,7 @@ describe('VaultModal Component', () => {
     fireEvent.click(screen.getByRole('button', { name: /Simpan Perubahan/i }));
 
     expect(
-      await screen.findByText(/Dana pada pos terkunci tidak boleh dikurangi/i)
+      await screen.findByText(/Dana pada Pos Dana terkunci tidak boleh dikurangi/i)
     ).toBeInTheDocument();
   });
 });

@@ -14,6 +14,8 @@ import { LedgerView } from '../components/LedgerView';
 import { VaultsView } from '../components/VaultsView';
 import { AIChatView } from '../components/AIChatView';
 import { TAUT_EASE, useHasBeenOpened, useLatchedValue } from '../utils/motion';
+import { updateUserProfile } from '../services/apiClient';
+import { normalizeApiError } from '../utils/errorMessages';
 
 const ManualTransactionModal = React.lazy(() => import('../components/ManualTransactionModal').then(m => ({ default: m.ManualTransactionModal })));
 const AccountModal = React.lazy(() => import('../components/AccountModal').then(m => ({ default: m.AccountModal })));
@@ -37,7 +39,7 @@ const VIEW_SWITCH_VARIANTS = {
 };
 
 export const DashboardPage = () => {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -143,7 +145,7 @@ export const DashboardPage = () => {
       showToast({
         type: 'success',
         message: updated.is_locked
-          ? 'Pos dana dikunci — alokasi diamankan dari batas belanja harian.'
+          ? 'Pos dana dikunci — alokasi diamankan dari Batas Aman Harian.'
           : 'Kunci pos dana dibuka.',
       });
     }
@@ -165,10 +167,15 @@ export const DashboardPage = () => {
         await dashboard.refreshAll();
         showToast({ type: 'success', message: 'Transaksi dihapus. Saldo rekening telah dikembalikan.' });
       } else {
-        setTxErrorMessage('Gagal menghapus transaksi.');
+        setTxErrorMessage('Transaksi gagal dihapus karena kendala sementara. Periksa jaringan Anda lalu coba lagi.');
       }
-    } catch (err: any) {
-      setTxErrorMessage(err?.message || 'Gagal menghapus transaksi.');
+    } catch (err: unknown) {
+      setTxErrorMessage(
+        normalizeApiError(
+          err,
+          'Transaksi gagal dihapus karena gangguan koneksi atau layanan. Periksa jaringan Anda lalu coba lagi.'
+        )
+      );
     }
   };
 
@@ -191,6 +198,7 @@ export const DashboardPage = () => {
         isDarkMode={isDarkMode}
         onToggleTheme={handleToggleTheme}
         onOpenProfile={() => setIsProfileOpen(true)}
+        isSettingsOpen={modals.isSettingsModalOpen}
         lastUpdatedAt={dashboard.lastUpdatedAt}
         isRefreshingData={dashboard.isLoading || ledger.isLoading}
         onRefreshData={refreshAllData}
@@ -202,7 +210,7 @@ export const DashboardPage = () => {
               : 'max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6 relative z-10'
           }
         >
-          <h1 className="sr-only">Dashboard Keuangan Rezekify</h1>
+          <h1 className="sr-only">Ringkasan Keuangan Rezekify</h1>
 
           {activeTxError && (
             <div
@@ -230,7 +238,7 @@ export const DashboardPage = () => {
                 variant="light"
                 onPress={handleDismissTxError}
                 aria-label="Tutup pesan kesalahan transaksi"
-                className="text-slate-500 hover:text-rose-600 dark:text-rose-300 dark:hover:text-white text-xs px-2.5 py-1 min-h-[32px] rounded-xl bg-transparent"
+                className="text-slate-600 hover:text-rose-600 dark:text-rose-300 dark:hover:text-white text-xs px-2.5 py-1 min-w-[38px] min-h-[38px] rounded-xl bg-transparent"
               >
                 <X className="w-4 h-4" />
               </Button>
@@ -261,6 +269,7 @@ export const DashboardPage = () => {
                   onNavigateToLedger={() => handleViewChange('ledger')}
                   onNavigateToVaults={() => handleViewChange('vaults')}
                   onOpenCreateAccount={modals.openCreateAccount}
+                  onEditAccount={modals.openEditAccount}
                   onOpenSimulateModal={modals.openSimulateModal}
                   onOpenManualModal={modals.onOpenManualModal}
                   onOpenLumpSumModal={() => setIsLumpSumModalOpen(true)}
@@ -453,8 +462,16 @@ export const DashboardPage = () => {
               isOpen={isProfileOpen}
               onClose={() => setIsProfileOpen(false)}
               user={user}
-              onUpdateProfile={async () => {
+              onUpdateProfile={async (updatedData) => {
+                const trimmedName = updatedData.full_name?.trim();
+                if (!trimmedName) return;
+                await updateUserProfile({ full_name: trimmedName });
+                await refreshUser?.();
                 await refreshAllData();
+              }}
+              onOpenSettings={() => {
+                setIsProfileOpen(false);
+                modals.openSettingsModal();
               }}
             />
           )}

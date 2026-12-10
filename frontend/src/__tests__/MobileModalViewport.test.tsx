@@ -317,8 +317,8 @@ describe('MobileModalViewport', () => {
       expect(onClose).not.toHaveBeenCalled();
 
       // Verify responsive API key row stacking classes
-      fireEvent.click(screen.getByRole('button', { name: /Model & Kunci AI \(BYOK\)/i }));
-      fireEvent.click(screen.getByRole('button', { name: /Bring Your Own Key/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Asisten AI & Kunci Pribadi/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Kunci API Pribadi/i }));
       const apiKeyInput = screen.getByLabelText(/Kunci API/i);
       const apiKeyRow = apiKeyInput.parentElement?.parentElement;
       expect(apiKeyRow).toHaveClass('flex-col', 'sm:flex-row');
@@ -445,7 +445,7 @@ describe('MobileModalViewport', () => {
           />
         ),
         openModal: () => {
-          fireEvent.click(screen.getByRole('button', { name: 'Hapus pos' }));
+          fireEvent.click(screen.getByRole('button', { name: 'Hapus pos dana' }));
         },
       },
     ];

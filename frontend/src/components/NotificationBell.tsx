@@ -41,16 +41,16 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
           variant="light"
           aria-label={
             count > 0
-              ? `Notifikasi Tagihan: ${count} jatuh tempo dalam 7 hari`
-              : 'Notifikasi Tagihan: Tidak ada tagihan mendesak'
+              ? `Notifikasi Tagihan Pos Dana: ${count} jatuh tempo dalam 7 hari`
+              : 'Notifikasi Tagihan Pos Dana: Tidak ada tagihan mendesak'
           }
-          className="relative min-w-[38px] min-h-[38px] text-zinc-400 hover:text-white bg-transparent transition-colors"
+          className="relative min-w-[38px] min-h-[38px] text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white bg-transparent transition-colors"
         >
           <Bell className="w-5 h-5" />
           {count > 0 && (
             <span
               data-testid="notification-badge"
-              className="absolute -top-1 -right-1 bg-amber-500 text-amber-950 font-bold text-[10px] min-w-[18px] h-[18px] flex items-center justify-center rounded-full ring-2 ring-[#0c0c0e]"
+              className="absolute -top-1 -right-1 bg-amber-500 text-amber-950 font-bold text-[10px] min-w-[18px] h-[18px] flex items-center justify-center rounded-full ring-2 ring-white dark:ring-[#0c0c0e]"
             >
               {count}
             </span>

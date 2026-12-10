@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } fr
 import { Transaction, TransactionFilterParams } from '../types/api';
 import { getTransactions, getAuthToken, apiFetch } from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
+import { normalizeApiError } from '../utils/errorMessages';
 
 export interface UseTransactionsLedgerOptions {
   initialFilters?: TransactionFilterParams;
@@ -71,10 +72,17 @@ export function useTransactionsLedger(options: UseTransactionsLedgerOptions = {}
           pagination: { total: res.total, page: res.page, total_pages: res.total_pages },
         });
       } else {
-        throw new Error('Respons data transaksi tidak valid.');
+        throw new Error('Data riwayat transaksi belum valid. Muat ulang halaman lalu coba lagi.');
       }
     } catch (err: unknown) {
-      if (isCurrent()) setError(err instanceof Error ? err.message : 'Gagal memuat transaksi.');
+      if (isCurrent()) {
+        setError(
+          normalizeApiError(
+            err,
+            'Riwayat transaksi belum dapat dimuat karena gangguan koneksi atau layanan. Periksa jaringan Anda lalu coba lagi.'
+          )
+        );
+      }
     } finally {
       if (isCurrent()) setIsLoading(false);
     }
@@ -103,7 +111,14 @@ export function useTransactionsLedger(options: UseTransactionsLedgerOptions = {}
       await loadTransactions();
       return isActive();
     } catch (err: unknown) {
-      if (isCurrent()) setError(err instanceof Error ? err.message : 'Gagal menghapus transaksi.');
+      if (isCurrent()) {
+        setError(
+          normalizeApiError(
+            err,
+            'Transaksi gagal dihapus karena gangguan koneksi atau layanan. Periksa jaringan Anda lalu coba lagi.'
+          )
+        );
+      }
       return false;
     } finally {
       if (isCurrent()) setIsDeleting(false);

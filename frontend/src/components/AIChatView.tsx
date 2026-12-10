@@ -16,21 +16,36 @@ import { ChatOmniInput, getModelOptionKey } from './ChatOmniInput';
 const DEFAULT_SYSTEM_MODEL: AvailableAIModel = {
   source: 'SYSTEM',
   profile_id: null,
-  profile_name: 'Shared Platform',
+  profile_name: 'Model Bawaan Platform',
   model: 'gemini-2.5-flash',
-  label: 'Shared Platform (Gemini 2.5 Flash)',
+  label: 'Model Bawaan Platform (Gemini 2.5 Flash)',
 };
+
+function normalizeModelOption(opt: AvailableAIModel): AvailableAIModel {
+  if (opt.source === 'SYSTEM') {
+    const normalizedLabel = opt.label
+      ? opt.label.replace(/^Shared Platform/i, 'Model Bawaan Platform')
+      : DEFAULT_SYSTEM_MODEL.label;
+    return {
+      ...opt,
+      profile_name: 'Model Bawaan Platform',
+      label: normalizedLabel,
+    };
+  }
+  return opt;
+}
 
 function resolveActiveModelState(
   ai?: AISettingsResponse | null,
   fallbackModels: AvailableAIModel[] = [DEFAULT_SYSTEM_MODEL]
 ): { models: AvailableAIModel[]; activeKey: string; activeLabel: string } {
-  const models =
+  const rawModels =
     ai?.available_models && ai.available_models.length > 0
       ? ai.available_models
       : fallbackModels.length > 0
         ? fallbackModels
         : [DEFAULT_SYSTEM_MODEL];
+  const models = rawModels.map(normalizeModelOption);
 
   if (!ai) {
     return {
@@ -53,9 +68,9 @@ function resolveActiveModelState(
     const customFallback: AvailableAIModel = {
       source: 'CUSTOM',
       profile_id: ai.active_profile_id ?? null,
-      profile_name: 'Custom BYOK',
-      model: ai.model || 'custom-model',
-      label: ai.model || 'Custom BYOK',
+      profile_name: 'Kunci API Pribadi',
+      model: ai.model || 'model-pribadi',
+      label: ai.model || 'Kunci API Pribadi',
     };
     return {
       models,
@@ -232,11 +247,9 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
     }
   };
 
-  const handleSubmit = async (text: string, file: File | null) => {
+  const handleSubmit = async (text: string, file: File | null): Promise<boolean> => {
     const trimmed = text.trim();
-    if (!trimmed && !file) return;
-
-    setActivePrompt('');
+    if (!trimmed && !file) return false;
 
     const tempUserMsgId = `user-${Date.now()}`;
     const userMsgContent = file
@@ -262,6 +275,8 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
         res = await apiClient.submitChatMessage(trimmed);
       }
 
+      setActivePrompt('');
+
       const assistantMsg: ChatMessageItem = {
         id: res.message_id || `asst-${Date.now()}`,
         role: 'assistant',
@@ -279,23 +294,26 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
       if (res.transaction || res.telemetry) {
         await onDataMutated();
       }
+      return true;
     } catch (err: any) {
       const errorMsg: ChatMessageItem = {
         id: `err-${Date.now()}`,
         role: 'assistant',
-        content: normalizeApiError(err, 'Gagal memproses pesan saat ini. Periksa koneksi Anda lalu coba kirim ulang.'),
+        content: normalizeApiError(
+          err,
+          'Pesan Anda gagal diproses karena kendala sementara. Periksa koneksi Anda lalu coba kirim ulang.'
+        ),
         created_at: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, errorMsg]);
+      return false;
     } finally {
       setIsLoading(false);
       setLoadingMode(null);
     }
   };
 
-  const handleVoiceSubmit = async (blob: Blob, caption?: string) => {
-    setActivePrompt('');
-
+  const handleVoiceSubmit = async (blob: Blob, caption?: string): Promise<boolean> => {
     const tempUserMsgId = `user-voice-${Date.now()}`;
     const userMsgContent = caption
       ? `[Pesan Suara]: ${caption}`
@@ -315,6 +333,8 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
     try {
       const res = await apiClient.submitChatVoice(blob, caption);
 
+      setActivePrompt('');
+
       const assistantMsg: ChatMessageItem = {
         id: res.message_id || `asst-${Date.now()}`,
         role: 'assistant',
@@ -332,14 +352,19 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
       if (res.transaction || res.telemetry) {
         await onDataMutated();
       }
+      return true;
     } catch (err: any) {
       const errorMsg: ChatMessageItem = {
         id: `err-${Date.now()}`,
         role: 'assistant',
-        content: normalizeApiError(err, 'Gagal memproses pesan saat ini. Periksa koneksi Anda lalu coba kirim ulang.'),
+        content: normalizeApiError(
+          err,
+          'Pesan suara Anda gagal diproses karena kendala sementara. Periksa koneksi Anda lalu coba kirim ulang.'
+        ),
         created_at: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, errorMsg]);
+      return false;
     } finally {
       setIsLoading(false);
       setLoadingMode(null);
@@ -362,8 +387,13 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
       setIsLoadingOlder(false);
       setLoadOlderError(null);
       setIsConfirmingReset(false);
-    } catch {
-      setClearChatError('Gagal menghapus riwayat percakapan. Periksa koneksi lalu coba lagi.');
+    } catch (err: unknown) {
+      setClearChatError(
+        normalizeApiError(
+          err,
+          'Riwayat percakapan gagal dihapus karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        )
+      );
     } finally {
       setIsResetting(false);
     }
@@ -403,7 +433,12 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
       await onModelChanged?.();
       showToast({ type: 'success', message: 'Model AI aktif berhasil diubah.' });
     } catch (err: any) {
-      setModelSwitchError(err?.message || 'Gagal mengganti model AI.');
+      setModelSwitchError(
+        normalizeApiError(
+          err,
+          'Model AI aktif gagal diganti karena kendala sementara. Periksa koneksi Anda lalu coba lagi.'
+        )
+      );
     } finally {
       setIsSwitchingModel(false);
     }
@@ -437,14 +472,14 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
           className="shrink-0 px-4 sm:px-6 py-2.5 bg-rose-500/10 border-b border-rose-500/30 flex flex-wrap items-center justify-between gap-2 text-xs z-20"
         >
           <span className="font-bold text-rose-700 dark:text-rose-300">
-            Hapus seluruh riwayat percakapan? Riwayat chat akan dihapus permanen, sedangkan transaksi di Buku Besar tetap tersimpan.
+            Hapus seluruh riwayat percakapan? Riwayat percakapan akan dihapus permanen, sedangkan transaksi di Riwayat Transaksi tetap tersimpan.
           </span>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setIsConfirmingReset(false)}
               disabled={isResetting}
-              className="px-3 py-1.5 rounded-xl font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800 min-h-[34px] transition-colors"
+              className="px-3 py-1.5 rounded-xl font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-zinc-800 min-h-[38px] transition-colors"
             >
               Batal
             </button>
@@ -452,7 +487,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
               type="button"
               onClick={handleConfirmResetChat}
               disabled={isResetting}
-              className="px-3 py-1.5 rounded-xl font-extrabold bg-rose-600 hover:bg-rose-500 text-white min-h-[34px] disabled:opacity-50 transition-colors"
+              className="px-3 py-1.5 rounded-xl font-extrabold bg-rose-600 hover:bg-rose-500 text-white min-h-[38px] disabled:opacity-50 transition-colors"
             >
               Hapus Riwayat
             </button>
@@ -473,7 +508,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
             type="button"
             onClick={() => setClearChatError(null)}
             aria-label="Tutup pesan kesalahan riwayat"
-            className="text-rose-600 dark:text-rose-300 hover:text-rose-800 dark:hover:text-white p-0.5 rounded"
+            className="text-rose-700 dark:text-rose-300 hover:text-rose-900 dark:hover:text-white p-1.5 min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-xl shrink-0"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -516,7 +551,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
                 type="button"
                 onClick={() => setModelSwitchError(null)}
                 aria-label="Tutup pesan kesalahan model"
-                className="text-rose-600 dark:text-rose-300 hover:text-rose-800 dark:hover:text-white p-0.5 rounded"
+                className="text-rose-700 dark:text-rose-300 hover:text-rose-900 dark:hover:text-white p-1.5 min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-xl shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
