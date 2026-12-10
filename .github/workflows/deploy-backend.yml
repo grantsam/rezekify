@@ -205,7 +205,7 @@ jobs:
           docker compose -f docker-compose.backend.yml ps
 
           for attempt in $(seq 1 12); do
-            if docker compose -f docker-compose.backend.yml exec -T backend curl -fsS http://127.0.0.1:8000/healthz >/dev/null; then
+            if docker compose -f docker-compose.backend.yml exec -T backend curl -fsS http://127.0.0.1:8000/healthz </dev/null >/dev/null; then
               echo "Internal backend /healthz passed on attempt $attempt."
               break
             fi
@@ -222,7 +222,11 @@ jobs:
             for raw_admin_email in $(printf '%s' "$ADMIN_EMAILS_VALUE" | tr ',' ' '); do
               admin_email="$(printf '%s' "$raw_admin_email" | tr -d '[:space:]')"
               if [ -n "$admin_email" ]; then
-                docker compose -f docker-compose.backend.yml exec -T backend python -m rezekify.scripts.set_admin --email "$admin_email" || true
+                if docker compose -f docker-compose.backend.yml exec -T backend python -m rezekify.scripts.set_admin --email "$admin_email" </dev/null; then
+                  echo "Admin bootstrap: promoted existing account."
+                else
+                  echo "Admin bootstrap: user not yet in DB (will promote automatically on verified Google OAuth login)."
+                fi
               fi
             done
           fi
