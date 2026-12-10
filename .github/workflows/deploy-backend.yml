@@ -61,6 +61,7 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REDIRECT_URI: ${{ secrets.GOOGLE_REDIRECT_URI }}
+          ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}
           SKIP_BACKUP: ${{ inputs.skip_backup }}
         run: |
           mkdir -p ~/.ssh
@@ -75,12 +76,13 @@ jobs:
           GOOGLE_CLIENT_ID_B64="$(printf '%s' "${GOOGLE_CLIENT_ID:-}" | base64 -w0)"
           GOOGLE_CLIENT_SECRET_B64="$(printf '%s' "${GOOGLE_CLIENT_SECRET:-}" | base64 -w0)"
           GOOGLE_REDIRECT_URI_B64="$(printf '%s' "${GOOGLE_REDIRECT_URI:-}" | base64 -w0)"
+          ADMIN_EMAILS_B64="$(printf '%s' "${ADMIN_EMAILS:-}" | base64 -w0)"
 
           ssh -i ~/.ssh/deploy_key \
             -o StrictHostKeyChecking=accept-new \
             -p "${VPS_PORT:-22}" \
             "${VPS_USER}@${VPS_HOST}" \
-            "APP_DOMAIN_B64='${APP_DOMAIN_B64}' GATEWAY_SECRET_B64='${GATEWAY_SECRET_B64}' FRONTEND_ORIGIN_B64='${FRONTEND_ORIGIN_B64}' GOOGLE_CLIENT_ID_B64='${GOOGLE_CLIENT_ID_B64}' GOOGLE_CLIENT_SECRET_B64='${GOOGLE_CLIENT_SECRET_B64}' GOOGLE_REDIRECT_URI_B64='${GOOGLE_REDIRECT_URI_B64}' SKIP_BACKUP='${SKIP_BACKUP:-false}' VPS_APP_DIR='${VPS_APP_DIR:-}' bash -s" <<'EOF'
+            "APP_DOMAIN_B64='${APP_DOMAIN_B64}' GATEWAY_SECRET_B64='${GATEWAY_SECRET_B64}' FRONTEND_ORIGIN_B64='${FRONTEND_ORIGIN_B64}' GOOGLE_CLIENT_ID_B64='${GOOGLE_CLIENT_ID_B64}' GOOGLE_CLIENT_SECRET_B64='${GOOGLE_CLIENT_SECRET_B64}' GOOGLE_REDIRECT_URI_B64='${GOOGLE_REDIRECT_URI_B64}' ADMIN_EMAILS_B64='${ADMIN_EMAILS_B64}' SKIP_BACKUP='${SKIP_BACKUP:-false}' VPS_APP_DIR='${VPS_APP_DIR:-}' bash -s" <<'EOF'
           set -euo pipefail
           APP_DIR="${VPS_APP_DIR:-$HOME/rezekify}"
           APP_DOMAIN="$(printf '%s' "$APP_DOMAIN_B64" | base64 -d)"
@@ -94,7 +96,7 @@ jobs:
           git checkout -f main
           git reset --hard origin/main
 
-          APP_DOMAIN_B64="$APP_DOMAIN_B64" GATEWAY_SECRET_B64="$GATEWAY_SECRET_B64" FRONTEND_ORIGIN_B64="$FRONTEND_ORIGIN_B64" GOOGLE_CLIENT_ID_B64="$GOOGLE_CLIENT_ID_B64" GOOGLE_CLIENT_SECRET_B64="$GOOGLE_CLIENT_SECRET_B64" GOOGLE_REDIRECT_URI_B64="$GOOGLE_REDIRECT_URI_B64" python3 - <<'PYEOF'
+          APP_DOMAIN_B64="$APP_DOMAIN_B64" GATEWAY_SECRET_B64="$GATEWAY_SECRET_B64" FRONTEND_ORIGIN_B64="$FRONTEND_ORIGIN_B64" GOOGLE_CLIENT_ID_B64="$GOOGLE_CLIENT_ID_B64" GOOGLE_CLIENT_SECRET_B64="$GOOGLE_CLIENT_SECRET_B64" GOOGLE_REDIRECT_URI_B64="$GOOGLE_REDIRECT_URI_B64" ADMIN_EMAILS_B64="$ADMIN_EMAILS_B64" python3 - <<'PYEOF'
           from pathlib import Path
           import base64, os, secrets
 
@@ -110,6 +112,7 @@ jobs:
           google_client_id = decode_b64_env("GOOGLE_CLIENT_ID_B64")
           google_client_secret = decode_b64_env("GOOGLE_CLIENT_SECRET_B64")
           google_redirect_uri = decode_b64_env("GOOGLE_REDIRECT_URI_B64")
+          admin_emails = decode_b64_env("ADMIN_EMAILS_B64")
 
           managed = {
               "ENVIRONMENT": "production",
@@ -128,6 +131,8 @@ jobs:
               managed["GOOGLE_CLIENT_SECRET"] = google_client_secret
           if google_redirect_uri:
               managed["GOOGLE_REDIRECT_URI"] = google_redirect_uri
+          if admin_emails:
+              managed["ADMIN_EMAILS"] = admin_emails
 
           if not env_path.exists():
               fernet_key = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
@@ -151,6 +156,7 @@ jobs:
                   f"GOOGLE_CLIENT_ID={google_client_id}",
                   f"GOOGLE_CLIENT_SECRET={google_client_secret}",
                   f"GOOGLE_REDIRECT_URI={google_redirect_uri}",
+                  f"ADMIN_EMAILS={admin_emails}",
                   "GEMINI_API_KEYS=",
                   "GROQ_API_KEYS=",
                   "TELEGRAM_BOT_TOKEN=",
@@ -210,6 +216,16 @@ jobs:
             fi
             sleep 5
           done
+
+          if [ -n "${ADMIN_EMAILS_B64:-}" ]; then
+            ADMIN_EMAILS_VALUE="$(printf '%s' "$ADMIN_EMAILS_B64" | base64 -d)"
+            for raw_admin_email in $(printf '%s' "$ADMIN_EMAILS_VALUE" | tr ',' ' '); do
+              admin_email="$(printf '%s' "$raw_admin_email" | tr -d '[:space:]')"
+              if [ -n "$admin_email" ]; then
+                docker compose -f docker-compose.backend.yml exec -T backend python -m rezekify.scripts.set_admin --email "$admin_email" || true
+              fi
+            done
+          fi
 
           # Verify Caddy 1-door enforcement & TLS readiness
           for attempt in $(seq 1 12); do
