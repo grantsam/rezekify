@@ -39,7 +39,7 @@ export const ChatTelemetryStrip: React.FC<ChatTelemetryStripProps> = ({
   onNavigateToOverview,
 }) => {
   return (
-    <header className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 sm:gap-4 text-left select-none">
+    <header className="w-full px-4 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 sm:gap-4 text-left select-none">
       <div className="flex items-center justify-between gap-2 sm:contents">
         {onNavigateToOverview && (
           <Button
@@ -59,7 +59,7 @@ export const ChatTelemetryStrip: React.FC<ChatTelemetryStripProps> = ({
           {providerLabel && (
             <span
               data-testid="active-model-badge"
-              className="inline-flex items-center px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold tracking-wide bg-teal-500/10 text-teal-700 dark:text-teal-400 border border-teal-500/30 max-w-[140px] sm:max-w-[220px] truncate"
+              className="inline-flex items-center px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold tracking-wide bg-teal-500/10 text-teal-700 dark:text-teal-400 border border-teal-500/30 max-w-[140px] sm:max-w-[320px] truncate"
             >
               {providerLabel}
             </span>

@@ -518,9 +518,9 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
       {/* Middle Scrollable Feed */}
       <div
         ref={feedScrollRef}
-        className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-8 py-4 sm:py-6"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 lg:px-8 py-4 sm:py-6"
       >
-        <div data-testid="chat-feed-column" className="max-w-4xl mx-auto w-full min-h-full flex flex-col space-y-5">
+        <div data-testid="chat-feed-column" className="w-full min-h-full flex flex-col space-y-5">
           <ChatMessageList
             messages={messages}
             isAiLoading={isLoading}
@@ -539,8 +539,8 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
       </div>
 
       {/* Pinned Bottom Omni Input */}
-      <div className="shrink-0 px-4 sm:px-8 py-3 sm:py-4 bg-white/85 dark:bg-[#141417]/95 backdrop-blur-2xl border-t border-slate-200/80 dark:border-zinc-800/80 shadow-lg relative z-20">
-        <div data-testid="chat-composer-column" className="max-w-4xl mx-auto w-full">
+      <div className="shrink-0 px-4 sm:px-6 lg:px-8 py-3 sm:py-4 bg-white/85 dark:bg-[#141417]/95 backdrop-blur-2xl border-t border-slate-200/80 dark:border-zinc-800/80 shadow-lg relative z-20">
+        <div data-testid="chat-composer-column" className="w-full">
           {modelSwitchError && (
             <div
               role="alert"

@@ -462,7 +462,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
                       data-testid="in-chat-model-selector"
                       startContent={<Cpu className="w-3.5 h-3.5 shrink-0 text-teal-600 dark:text-teal-400" />}
                       endContent={<ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-600 dark:text-zinc-400" />}
-                      className="min-h-[38px] h-9 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-zinc-900 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800 text-slate-800 dark:text-zinc-100 text-xs font-semibold max-w-[140px] sm:max-w-[240px]"
+                      className="min-h-[38px] h-9 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-zinc-900 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800 text-slate-800 dark:text-zinc-100 text-xs font-semibold max-w-[160px] sm:max-w-[360px]"
                     >
                       <span className="truncate">
                         {isSwitchingModel

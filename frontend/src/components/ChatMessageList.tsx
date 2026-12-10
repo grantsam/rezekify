@@ -128,12 +128,12 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
           <Sparkles className="w-7 h-7 text-emerald-500" />
         </div>
         <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">Asisten AI</h3>
-        <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 font-medium max-w-md mt-1 mb-6 leading-relaxed">
+        <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 font-medium max-w-2xl mt-1 mb-6 leading-relaxed">
           Catat transaksi cepat, unggah foto struk, kirim pesan suara, atau konsultasikan Batas Aman Harian dan Pos Dana Anda.
         </p>
 
         {onSelectPrompt && (
-          <div className="w-full max-w-md space-y-2 text-left">
+          <div className="w-full max-w-2xl space-y-2 text-left">
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-400 block px-1">
               Contoh Pertanyaan Cepat
             </span>
@@ -155,7 +155,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
           </div>
         )}
 
-        <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium max-w-md mt-6 leading-relaxed">
+        <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium max-w-2xl mt-6 leading-relaxed">
           Asisten AI membantu merapikan catatan keuangan Anda dan bukan penasihat keuangan profesional. Periksa kembali nominal transaksi sebelum mengambil keputusan penting.
         </p>
       </div>

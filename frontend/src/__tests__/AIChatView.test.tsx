@@ -312,16 +312,18 @@ describe('AIChatView Component', () => {
     fireEvent.click(backBtn);
     expect(handleNavigate).toHaveBeenCalledTimes(1);
 
-    // Verify glass cockpit container styling and centered reading/composer columns
+    // Verify glass cockpit container styling and full-width reading/composer columns
     const rootDiv = container.firstChild as HTMLElement;
     expect(rootDiv).toHaveClass('rounded-[28px]', 'flex-1', 'min-h-0', 'h-full');
     expect(rootDiv).not.toHaveClass('h-[calc(100vh-10rem)]');
 
     const feedColumn = screen.getByTestId('chat-feed-column');
-    expect(feedColumn).toHaveClass('max-w-4xl', 'mx-auto', 'min-h-full', 'flex', 'flex-col');
+    expect(feedColumn).toHaveClass('w-full', 'min-h-full', 'flex', 'flex-col');
+    expect(feedColumn).not.toHaveClass('max-w-4xl');
 
     const composerColumn = screen.getByTestId('chat-composer-column');
-    expect(composerColumn).toHaveClass('max-w-4xl', 'mx-auto', 'w-full');
+    expect(composerColumn).toHaveClass('w-full');
+    expect(composerColumn).not.toHaveClass('max-w-4xl');
   });
 
   it('loads available AI models and switches active model in-chat via HeroUI dropdown', async () => {
