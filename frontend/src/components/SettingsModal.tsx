@@ -1330,7 +1330,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div
                   role={feedbackMsg.isError ? 'alert' : 'status'}
                   aria-live="polite"
-                  className={`p-3.5 rounded-2xl text-xs font-semibold flex items-center gap-2 ${
+                  className={`shrink-0 p-3.5 rounded-2xl text-xs font-semibold flex items-center gap-2 ${
                     feedbackMsg.isError
                       ? 'bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300'
                       : 'bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
@@ -1343,7 +1343,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {/* Navigation Tabs */}
               <LayoutGroup id="settings-modal-tabs">
-                <div className="relative grid grid-cols-3 gap-2 bg-zinc-100 dark:bg-zinc-900/60 p-1.5 rounded-2xl border border-zinc-200 dark:border-zinc-800/80 text-xs overflow-hidden">
+                <div className="relative grid grid-cols-3 gap-2 bg-zinc-100 dark:bg-zinc-900/60 p-1.5 rounded-2xl border border-zinc-200 dark:border-zinc-800/80 text-xs overflow-hidden shrink-0">
                   {(
                     [
                       { id: 'telegram', icon: Send, desktopLabel: 'Integrasi Telegram', mobileLabel: 'Telegram' },
