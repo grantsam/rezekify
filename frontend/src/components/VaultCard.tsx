@@ -12,7 +12,8 @@ import {
   Loader2,
 } from 'lucide-react';
 import { Vault } from '../types/api';
-import { formatRupiah } from '../utils/formatters';
+import { formatRupiah, formatDateId } from '../utils/formatters';
+import { isPaidForCurrentPeriod } from '../utils/billStatus';
 import { TAUT_EASE } from '../utils/motion';
 
 export interface VaultCardProps {
@@ -25,21 +26,6 @@ export interface VaultCardProps {
   isTogglingLock?: boolean;
   isDeleting?: boolean;
 }
-
-// ponytail: simplified date display using native toLocaleDateString; add when relative date-fns needed
-const formatDate = (dateStr: string): string => {
-  try {
-    const d = new Date(dateStr);
-    if (isNaN(d.getTime())) return dateStr;
-    return d.toLocaleDateString('id-ID', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
-  } catch {
-    return dateStr;
-  }
-};
 
 export const VaultCard: React.FC<VaultCardProps> = ({
   vault,
@@ -57,6 +43,7 @@ export const VaultCard: React.FC<VaultCardProps> = ({
   const isComplete = allocated >= target && target > 0;
 
   const isFixedBill = vault.vault_type === 'FIXED_BILL';
+  const isPaid = isFixedBill && isPaidForCurrentPeriod(vault.last_paid_at, vault.target_date);
 
   return (
     <div
@@ -84,7 +71,7 @@ export const VaultCard: React.FC<VaultCardProps> = ({
                   : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30'
               }`}
             >
-              {isFixedBill ? 'Tagihan Tetap' : 'Tabungan'}
+              {isFixedBill ? 'Rencana Tagihan' : 'Target Tabungan'}
             </Chip>
 
             {vault.is_locked && (
@@ -167,9 +154,23 @@ export const VaultCard: React.FC<VaultCardProps> = ({
         </div>
       </div>
 
+      {isPaid && (
+        <div className="space-y-1">
+          <span className="inline-flex items-center bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[11px] font-extrabold px-2.5 py-1 rounded-lg">
+            Lunas · dibayar {formatDateId(vault.last_paid_at)}
+            {vault.last_paid_amount != null ? `, ${formatRupiah(Number(vault.last_paid_amount))}` : ''}
+          </span>
+          {vault.target_date && (
+            <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium">
+              Jatuh tempo berikutnya: {formatDateId(vault.target_date)}
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Progress & Amounts */}
       <div className="space-y-2 bg-slate-50/80 dark:bg-zinc-900/60 p-3.5 rounded-2xl border border-slate-200/80 dark:border-zinc-800/80 shadow-2xs">
-        <div className="flex items-baseline justify-between text-xs font-medium">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs font-medium">
           <div className="flex items-baseline gap-1 text-slate-600 dark:text-zinc-400">
             <span>Terkumpul:</span>
             <span className="font-extrabold text-slate-900 dark:text-white tabular-nums font-mono">
@@ -212,7 +213,7 @@ export const VaultCard: React.FC<VaultCardProps> = ({
           {vault.target_date && (
             <div className="flex items-center gap-1.5 text-slate-600 dark:text-zinc-300 font-medium">
               <Calendar className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-              <span>{formatDate(vault.target_date)}</span>
+              <span>{formatDateId(vault.target_date)}</span>
             </div>
           )}
         </div>

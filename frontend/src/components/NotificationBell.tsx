@@ -121,7 +121,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
               endContent={<ArrowRight className="w-3.5 h-3.5" />}
               className="w-full bg-zinc-800 hover:bg-zinc-700 text-zinc-200 min-h-[38px] rounded-xl text-xs font-semibold"
             >
-              Buka Tagihan & Tabungan
+              Buka Rencana Dana
             </Button>
           </div>
         </div>

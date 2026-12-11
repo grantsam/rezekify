@@ -138,7 +138,7 @@ describe('OverviewView Component', () => {
     expect(screen.queryByText('Mode Pertahanan Kas')).not.toBeInTheDocument();
   });
 
-  it('renders 3-Card Bento KPI Header with correct telemetry and action triggers', async () => {
+  it('renders Total Dana hero, pecahan, and Kondisi with correct telemetry and action triggers', async () => {
     const handleOpenManualModal = vi.fn();
     const handleOpenLumpSumModal = vi.fn();
 
@@ -169,12 +169,12 @@ describe('OverviewView Component', () => {
     expect(screen.getByText(/Sisa Rp\s*98\.333/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Simulasi Belanja$/i })).toBeInTheDocument();
 
-    // Card 2: Saldo Bebas Pakai
-    expect(screen.getByText('SALDO BEBAS PAKAI')).toBeInTheDocument();
-    expect(screen.getByText('Siap Digunakan')).toBeInTheDocument();
+    // Pecahan: Saldo Bebas Pakai
+    expect(screen.getByText('Total Dana')).toBeInTheDocument();
+    expect(screen.getByText('dari 1 rekening aktif')).toBeInTheDocument();
+    expect(screen.getByText('Saldo Bebas Pakai')).toBeInTheDocument();
     expect(screen.getAllByText(/Rp\s*2\.000\.000/)[0]).toBeInTheDocument();
-    expect(screen.getByText('Sisa dana yang bebas Anda gunakan tanpa mengganggu tagihan dan tabungan.')).toBeInTheDocument();
-    expect(screen.getByText('Total Kas:')).toBeInTheDocument();
+    expect(screen.getByText(/Sisa dana yang bebas Anda gunakan tanpa mengganggu tagihan dan tabungan\./)).toBeInTheDocument();
     expect(screen.getByText(/15 hari lagi/i)).toBeInTheDocument();
 
     const manualBtn = screen.getByRole('button', { name: /Catat Manual/i });
@@ -182,13 +182,10 @@ describe('OverviewView Component', () => {
     fireEvent.click(manualBtn);
     expect(handleOpenManualModal).toHaveBeenCalledTimes(1);
 
-    // Card 3: Diamankan di Pos Dana
-    expect(screen.getByText('DIAMANKAN DI POS DANA')).toBeInTheDocument();
-    expect(screen.getByText('Tagihan & Tabungan')).toBeInTheDocument();
+    // Pecahan: Diamankan di Pos Dana
+    expect(screen.getByText('Diamankan di Pos Dana')).toBeInTheDocument();
     expect(screen.getAllByText(/Rp\s*1\.000\.000/)[0]).toBeInTheDocument();
-    expect(screen.getByText('Disisihkan untuk membayar tagihan dan tabungan impian Anda.')).toBeInTheDocument();
-    expect(screen.getByText('2 Pos Dana Aktif')).toBeInTheDocument();
-    expect(screen.getByText('1 Tagihan H-7')).toBeInTheDocument();
+    expect(screen.getByText(/Disisihkan untuk membayar tagihan dan tabungan impian Anda\. 2 Pos Dana Aktif, 1 Tagihan H-7\./)).toBeInTheDocument();
 
     const lumpSumBtn = screen.getByRole('button', { name: /Alokasikan Dana ke Pos/i });
     expect(lumpSumBtn).toBeInTheDocument();
@@ -308,7 +305,7 @@ describe('OverviewView Component', () => {
     expect(within(strip).queryByRole('button', { name: /Lunasi tagihan Shopee PayLater/i })).not.toBeInTheDocument();
   });
 
-  it('renders liability debt badge in Uang Bebas Pakai card when total_liability_debt > 0', () => {
+  it('renders Utang/PayLater pecahan when total_liability_debt > 0', () => {
     const summaryWithDebt: DashboardSummaryResponse = {
       ...mockSummary,
       total_liability_debt: 750000,
@@ -329,10 +326,11 @@ describe('OverviewView Component', () => {
 
     const badge = screen.getByTestId('liability-debt-badge');
     expect(badge).toBeInTheDocument();
-    expect(badge).toHaveTextContent(/Tagihan Berjalan:\s*Rp\s*750\.000/);
+    expect(badge).toHaveTextContent(/Utang\/PayLater/);
+    expect(badge).toHaveTextContent(/Rp\s*750\.000/);
   });
 
-  it('renders negative remaining budget correctly when today_spent exceeds daily runway in 3-Card Bento layout', () => {
+  it('renders negative remaining budget correctly when today_spent exceeds daily runway in Kondisi card', () => {
     const overspentSummary: DashboardSummaryResponse = {
       ...mockSummary,
       daily_safe_runway: 100000,
@@ -985,4 +983,207 @@ describe('OverviewView Component', () => {
       await waitFor(() => expect(screen.queryByTestId('expense-charts-skeleton')).not.toBeInTheDocument());
     });
   });
+
+  describe('hierarki Ringkasan D3', () => {
+    const d3Accounts: Account[] = [
+      { id: 'acc-1', name: 'BCA Utama', account_type: 'BANK', current_balance: 2000000, is_active: true },
+      { id: 'acc-2', name: 'GoPay', account_type: 'EWALLET', current_balance: 1000000, is_active: true },
+      { id: 'acc-3', name: 'Rekening Lama', account_type: 'BANK', current_balance: 3100000, is_active: false },
+      { id: 'acc-4', name: 'Shopee PayLater', account_type: 'LIABILITY', current_balance: 450000, is_active: true },
+    ];
+    const d3Summary: DashboardSummaryResponse = {
+      ...mockSummary,
+      // Sengaja berbeda dari jumlah rekening: hero satu sumber dari backend.
+      total_liquid_cash: 9999999,
+      operational_free_cash: 1550000,
+      vault_locked_cash: 1000000,
+      total_liability_debt: 450000,
+    };
+    const renderD3 = (summary: DashboardSummaryResponse = d3Summary, onOpenCreateAccount = vi.fn()) =>
+      render(
+        <OverviewView
+          summary={summary}
+          vaults={mockVaults}
+          accounts={d3Accounts}
+          transactions={mockTransactions}
+          isLoading={false}
+          refreshTrigger={0}
+          onNavigateToVaults={vi.fn()}
+          onOpenCreateAccount={onOpenCreateAccount}
+        />
+      );
+    const isBefore = (a: HTMLElement, b: HTMLElement) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+    it('membuka Ringkasan dengan Total Dana satu sumber dari summary backend', () => {
+      renderD3();
+      const hero = screen.getByTestId('total-dana-hero');
+      expect(within(hero).getByText('Total Dana')).toBeInTheDocument();
+      expect(within(hero).getByText('Rp 9.999.999')).toBeInTheDocument();
+      expect(within(hero).getByText('dari 2 rekening aktif')).toBeInTheDocument();
+      expect(within(hero).queryByText(/Rp\s*6\.100\.000|Rp\s*3\.450\.000/)).not.toBeInTheDocument();
+    });
+
+    it('fallback Total Dana hitung frontend bila summary.total_liquid_cash tidak ada', () => {
+      renderD3({ ...d3Summary, total_liquid_cash: undefined as any });
+      const hero = screen.getByTestId('total-dana-hero');
+      expect(within(hero).getByText('Rp 3.000.000')).toBeInTheDocument();
+      expect(within(hero).getByText('dari 2 rekening aktif')).toBeInTheDocument();
+    });
+
+    it('pecahan melebihi Total Dana (bebas ter-clamp 0) diberi copy penjelas, bukan klaim proporsi', () => {
+      renderD3({
+        ...d3Summary,
+        total_liquid_cash: 1000000,
+        operational_free_cash: 0,
+        vault_locked_cash: 1000000,
+        total_liability_debt: 450000,
+      });
+      const breakdown = screen.getByTestId('dana-breakdown');
+      expect(within(breakdown).getByText(/melebihi Total Dana/i)).toBeInTheDocument();
+      const bar = within(breakdown).getByRole('img');
+      expect(bar.getAttribute('aria-label')).not.toMatch(/^Proporsi Total Dana/);
+      expect(bar.getAttribute('aria-label')).toMatch(/melebihi Total Dana/i);
+    });
+
+    it('menampilkan pecahan Saldo Bebas, Pos Dana, Utang/PayLater dan bar proporsi ber-aria-label', () => {
+      renderD3();
+      const breakdown = screen.getByTestId('dana-breakdown');
+      expect(within(screen.getByTestId('saldo-bebas-tile')).getByText('Saldo Bebas Pakai')).toBeInTheDocument();
+      expect(within(screen.getByTestId('saldo-bebas-tile')).getByText('Rp 1.550.000')).toBeInTheDocument();
+      expect(within(screen.getByTestId('pos-dana-tile')).getByText('Diamankan di Pos Dana')).toBeInTheDocument();
+      expect(within(screen.getByTestId('pos-dana-tile')).getByText('Rp 1.000.000')).toBeInTheDocument();
+      expect(within(screen.getByTestId('utang-tile')).getByText('Utang/PayLater')).toBeInTheDocument();
+      expect(within(screen.getByTestId('utang-tile')).getByText('Rp 450.000')).toBeInTheDocument();
+      const bar = within(breakdown).getByRole('img', { name: /Proporsi Total Dana/i });
+      expect(bar.getAttribute('aria-label')).toMatch(
+        /Saldo Bebas Pakai Rp\s*1\.550\.000.*Diamankan di Pos Dana Rp\s*1\.000\.000.*Utang\/PayLater Rp\s*450\.000/
+      );
+    });
+
+    it('menyembunyikan Utang/PayLater bila nol', () => {
+      renderD3({ ...d3Summary, total_liability_debt: 0, operational_free_cash: 2000000 });
+      const breakdown = screen.getByTestId('dana-breakdown');
+      expect(screen.queryByTestId('utang-tile')).not.toBeInTheDocument();
+      expect(screen.queryByText('Utang/PayLater')).not.toBeInTheDocument();
+      expect(within(breakdown).getByRole('img', { name: /Proporsi Total Dana/i }).getAttribute('aria-label'))
+        .not.toMatch(/Utang/);
+    });
+
+    it('hero Total Dana diperkaya rincian per rekening aktif dan statistik siklus', () => {
+      renderD3();
+      const hero = screen.getByTestId('total-dana-hero');
+      const rincian = within(hero).getByTestId('hero-account-breakdown');
+      expect(within(rincian).getByText(/BCA Utama/)).toBeInTheDocument();
+      expect(within(rincian).getByText('Rp 2.000.000')).toBeInTheDocument();
+      expect(within(rincian).getByText(/GoPay/)).toBeInTheDocument();
+      expect(within(rincian).getByText('Rp 1.000.000')).toBeInTheDocument();
+      // Rekening nonaktif tidak masuk rincian hero.
+      expect(within(rincian).queryByText(/Rekening Lama/)).not.toBeInTheDocument();
+      expect(within(hero).getByText(/1 rekening nonaktif/)).toBeInTheDocument();
+      expect(within(hero).getByText(/15 hari tersisa/)).toBeInTheDocument();
+      expect(within(hero).getByText(/Jatah Aman/)).toBeInTheDocument();
+    });
+
+    it('mengurutkan DOM: QuickCapture, Pemasukan/Pengeluaran/Selisih, Total Dana, Saldo Bebas, Kondisi, Pos Dana, Rekening, Analitik, Transaksi, Pengingat, Pos Prioritas', () => {
+      const onOpenCreateAccount = vi.fn();
+      renderD3(d3Summary, onOpenCreateAccount);
+      const quick = screen.getByPlaceholderText('Ketik mutasi, tempel foto struk kasir, atau rekam suara...');
+      const cycleBand = screen.getByTestId('cycle-summary-band-skeleton');
+      expect(screen.getAllByTestId('cycle-summary-band-skeleton')).toHaveLength(1);
+      const total = screen.getByText('Total Dana');
+      const saldo = screen.getByText('Saldo Bebas Pakai');
+      const kondisi = screen.getByText(/Kondisi:\s*Aman Terkendali/i);
+      const posTile = screen.getByTestId('pos-dana-tile');
+      const rekening = screen.getByText('Rekening & Dompet');
+      const analitik = screen.getByTestId('analitik-tile');
+      const transaksi = screen.getByText('Transaksi Terakhir');
+      const pengingat = screen.getByText(/Pengingat Tagihan/i);
+      const posDana = screen.getByText('Pos Dana Prioritas');
+      expect(isBefore(quick, cycleBand)).toBe(true);
+      expect(isBefore(cycleBand, total)).toBe(true);
+      expect(isBefore(total, saldo)).toBe(true);
+      expect(isBefore(saldo, kondisi)).toBe(true);
+      expect(isBefore(kondisi, posTile)).toBe(true);
+      expect(isBefore(posTile, rekening)).toBe(true);
+      expect(isBefore(rekening, analitik)).toBe(true);
+      expect(isBefore(analitik, transaksi)).toBe(true);
+      expect(isBefore(transaksi, pengingat)).toBe(true);
+      expect(isBefore(pengingat, posDana)).toBe(true);
+
+      fireEvent.click(screen.getByRole('button', { name: /^Kelola$/i }));
+      expect(onOpenCreateAccount).toHaveBeenCalledTimes(1);
+    });
+
+    it('bento asimetris 12 kolom: span hero 8x2, Saldo/Kondisi 4, Pos 5, Utang 3, Rekening 4, Pengingat 7, Transaksi 5, Pos Prioritas 5, Analitik 7', () => {
+      renderD3();
+      expect(screen.getByTestId('total-dana-tile').className).toContain('lg:col-span-8');
+      expect(screen.getByTestId('total-dana-tile').className).toContain('lg:row-span-2');
+      expect(screen.getByTestId('saldo-bebas-tile').className).toContain('lg:col-span-4');
+      expect(screen.getByTestId('kondisi-tile').className).toContain('lg:col-span-4');
+      expect(screen.getByTestId('pos-dana-tile').className).toContain('lg:col-span-5');
+      expect(screen.getByTestId('utang-tile').className).toContain('lg:col-span-3');
+      expect(screen.getByTestId('rekening-tile').className).toContain('lg:col-span-4');
+      expect(screen.getByTestId('pengingat-tile').className).toContain('lg:col-span-7');
+      expect(screen.getByTestId('transaksi-tile').className).toContain('lg:col-span-5');
+      expect(screen.getByTestId('pos-prioritas-tile').className).toContain('lg:col-span-5');
+      expect(screen.getByTestId('analitik-tile').className).toContain('lg:col-span-7');
+    });
+
+    it('tanpa utang tile Pos Dana melebar span 8, bukan lubang', () => {
+      renderD3({ ...d3Summary, total_liability_debt: 0, operational_free_cash: 2000000 });
+      expect(screen.queryByTestId('utang-tile')).not.toBeInTheDocument();
+      expect(screen.getByTestId('pos-dana-tile').className).toContain('lg:col-span-8');
+    });
+  });
+
+  it('Pos Dana Prioritas: tagihan lunas periode berjalan tampil chip Lunas meski 0%', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 11, 10, 0, 0));
+    try {
+      const paidVaults: Vault[] = [
+        {
+          id: 'v-paid', name: 'Listrik PLN', vault_type: 'FIXED_BILL',
+          target_amount: 150000, allocated_amount: 0, target_date: '2027-01-11',
+          is_locked: false, last_paid_at: '2026-12-10T10:00:00', last_paid_amount: 150000,
+        },
+        {
+          id: 'v-unpaid', name: 'Internet', vault_type: 'FIXED_BILL',
+          target_amount: 200000, allocated_amount: 0, target_date: '2026-12-16',
+          is_locked: false, last_paid_at: null,
+        },
+      ];
+      render(
+        <OverviewView
+          summary={mockSummary} vaults={paidVaults} accounts={mockAccounts}
+          transactions={mockTransactions} isLoading={false} refreshTrigger={0}
+          onNavigateToVaults={vi.fn()} onOpenCreateAccount={vi.fn()}
+          onPayBillVault={vi.fn()} onDepositVault={vi.fn()}
+        />
+      );
+      const paidRow = screen.getByText('Listrik PLN').closest('.bg-slate-50\\/90') as HTMLElement;
+      expect(within(paidRow).getByText('Lunas')).toBeInTheDocument();
+      expect(within(paidRow).getByText('0%')).toBeInTheDocument();
+      const unpaidRow = screen.getByText('Internet').closest('.bg-slate-50\\/90') as HTMLElement;
+      expect(within(unpaidRow).queryByText('Lunas')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('L3: Pos Dana Prioritas list starts at top (no my-auto / justify-between centering)', () => {
+    render(
+      <OverviewView
+        summary={mockSummary} vaults={mockVaults} accounts={mockAccounts}
+        transactions={mockTransactions} isLoading={false} refreshTrigger={0}
+        onNavigateToVaults={vi.fn()} onOpenCreateAccount={vi.fn()} onOpenSimulateModal={vi.fn()}
+      />
+    );
+    const list = screen.getByText('Simpanan Pajak').closest('.space-y-3') as HTMLElement;
+    expect(list).not.toBeNull();
+    expect(list.className).not.toContain('my-auto');
+    const cardBody = screen.getByText('Pos Dana Prioritas').closest('.p-6') as HTMLElement;
+    expect(cardBody.className).not.toContain('justify-between');
+  });
+
 });

@@ -220,12 +220,13 @@ class RunwayService:
 
         user = self.db.query(User).filter_by(id=user_id).one()
 
-        # Total liquid cash from CASH, BANK, EWALLET
+        # Total liquid cash from active CASH, BANK, EWALLET accounts only (D1)
         liquid_sum = (
             self.db.query(func.coalesce(func.sum(Account.current_balance), Decimal("0.00")))
             .filter(
                 Account.user_id == user_id,
                 Account.account_type.in_([AccountType.CASH, AccountType.BANK, AccountType.EWALLET]),
+                Account.is_active == True,
             )
             .scalar()
         )

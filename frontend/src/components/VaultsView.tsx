@@ -97,10 +97,10 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 p-5 rounded-[28px] shadow-xl shadow-black/5">
         <div>
           <h2 className="text-lg font-black text-slate-900 dark:text-white tracking-tight">
-            Tagihan &amp; Tabungan
+            Rencana Dana
           </h2>
           <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium mt-0.5">
-            Kelola pos tagihan rutin dan tabungan untuk mengamankan Saldo Bebas Pakai Anda.
+            Sisihkan uang untuk tagihan rutin dan target tabungan.
           </p>
         </div>
 
@@ -185,7 +185,7 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
               : 'text-slate-600 dark:text-zinc-400 hover:text-emerald-500 hover:bg-slate-100 dark:hover:bg-zinc-800/50 bg-transparent'
           }`}
         >
-          <span>Tagihan Tetap</span>
+          <span>Rencana Tagihan</span>
           <span className={`text-[10px] py-0.5 px-2 rounded-lg font-mono ${
             activeTab === 'FIXED_BILL' ? 'bg-white/20 text-white' : 'bg-slate-200/80 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300'
           }`}>
@@ -203,7 +203,7 @@ export const VaultsView: React.FC<VaultsViewProps> = ({
               : 'text-slate-600 dark:text-zinc-400 hover:text-emerald-500 hover:bg-slate-100 dark:hover:bg-zinc-800/50 bg-transparent'
           }`}
         >
-          <span>Tabungan</span>
+          <span>Target Tabungan</span>
           <span className={`text-[10px] py-0.5 px-2 rounded-lg font-mono ${
             activeTab === 'SAVINGS' ? 'bg-white/20 text-white' : 'bg-slate-200/80 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300'
           }`}>

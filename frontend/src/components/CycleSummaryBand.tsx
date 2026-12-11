@@ -137,7 +137,7 @@ export const CycleSummaryBand: React.FC<CycleSummaryBandProps> = ({
               <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-400 flex items-center gap-1">
                 <TrendingUp className="w-3 h-3 text-emerald-500" /> Pemasukan
               </p>
-              <p className="text-sm sm:text-base font-mono font-black text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5 truncate">
+              <p className="text-xs min-[420px]:text-sm sm:text-base font-mono font-black text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5 whitespace-nowrap">
                 +{formatRupiah(data.total_income)}
               </p>
             </div>
@@ -145,7 +145,7 @@ export const CycleSummaryBand: React.FC<CycleSummaryBandProps> = ({
               <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-400 flex items-center gap-1">
                 <TrendingDown className="w-3 h-3 text-rose-500" /> Pengeluaran
               </p>
-              <p className="text-sm sm:text-base font-mono font-black text-rose-700 dark:text-rose-400 tabular-nums mt-0.5 truncate">
+              <p className="text-xs min-[420px]:text-sm sm:text-base font-mono font-black text-rose-700 dark:text-rose-400 tabular-nums mt-0.5 whitespace-nowrap">
                 -{formatRupiah(data.total_expense)}
               </p>
             </div>
@@ -154,7 +154,7 @@ export const CycleSummaryBand: React.FC<CycleSummaryBandProps> = ({
                 <Wallet className="w-3.5 h-3.5 text-emerald-500" /> Selisih
               </p>
               <p
-                className={`text-sm sm:text-base font-mono font-black tabular-nums mt-0.5 truncate ${
+                className={`text-xs min-[420px]:text-sm sm:text-base font-mono font-black tabular-nums mt-0.5 whitespace-nowrap ${
                   netPositive ? 'text-slate-900 dark:text-white' : 'text-rose-700 dark:text-rose-400'
                 }`}
               >

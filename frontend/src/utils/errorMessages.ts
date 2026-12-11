@@ -30,6 +30,10 @@ const RAW_AUTH_DETAIL_MAP: Record<string, string> = {
   'invalid token': 'Sesi Anda telah berakhir. Silakan masuk kembali.',
   'email already exists': 'Email ini sudah terdaftar. Silakan masuk atau gunakan Lupa Kata Sandi.',
   'email already registered': 'Email ini sudah terdaftar. Silakan masuk atau gunakan Lupa Kata Sandi.',
+  'saldo sudah sesuai, tidak ada penyesuaian.': 'Saldo sudah sesuai, tidak ada penyesuaian.',
+  'rekening nonaktif tidak dapat disesuaikan saldonya.':
+    'Rekening nonaktif tidak dapat disesuaikan saldonya.',
+  'rekening tidak ditemukan.': 'Rekening tidak ditemukan. Muat ulang halaman lalu coba lagi.',
 };
 
 const RAW_REQUEST_STATUS_RE = /^Request failed with status (\d+)$/i;

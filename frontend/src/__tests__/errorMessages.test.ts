@@ -103,6 +103,21 @@ describe('errorMessages utility', () => {
       ).toBe('Email ini sudah terdaftar. Silakan masuk atau gunakan Lupa Kata Sandi.');
     });
 
+    it('maps adjust-balance backend errors', () => {
+      expect(mapHttpStatusMessage(400, 'Saldo sudah sesuai, tidak ada penyesuaian.')).toBe(
+        'Saldo sudah sesuai, tidak ada penyesuaian.'
+      );
+      expect(
+        mapHttpStatusMessage(400, 'Rekening nonaktif tidak dapat disesuaikan saldonya.')
+      ).toBe('Rekening nonaktif tidak dapat disesuaikan saldonya.');
+      expect(mapHttpStatusMessage(404, 'Rekening tidak ditemukan.')).toBe(
+        'Rekening tidak ditemukan. Muat ulang halaman lalu coba lagi.'
+      );
+      expect(normalizeApiError(new Error('Rekening tidak ditemukan.'))).toBe(
+        'Rekening tidak ditemukan. Muat ulang halaman lalu coba lagi.'
+      );
+    });
+
     it('formats FastAPI/Pydantic validation error arrays without raw JSON', () => {
       const msg = mapHttpStatusMessage(422, [
         { loc: ['body', 'email'], msg: 'value is not a valid email address', type: 'value_error' },

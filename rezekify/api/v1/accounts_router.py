@@ -4,11 +4,13 @@ from decimal import Decimal
 from typing import List, Optional
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy.orm import Session
 
 from rezekify.api.deps import get_current_user, get_db
-from rezekify.db.models import Account, AccountType, LedgerEntry, User
+from rezekify.db.models import Account, AccountType, Category, CategoryType, LedgerEntry, User
+from rezekify.services.ledger import LedgerService
+from rezekify.services.runway import RunwayService
 
 accounts_router = APIRouter()
 
@@ -23,6 +25,26 @@ class AccountCreateRequest(BaseModel):
 class AccountUpdateRequest(BaseModel):
     name: Optional[str] = None
     account_type: Optional[AccountType] = None
+
+
+class AdjustBalanceRequest(BaseModel):
+    actual_balance: Decimal
+    notes: Optional[str] = None
+
+    @field_validator("actual_balance")
+    @classmethod
+    def validate_actual_balance(cls, value: Decimal) -> Decimal:
+        # Negatif diizinkan (overdraft/kelebihan bayar); sub-sen ditolak
+        # agar input user tidak diam-diam diubah oleh pembulatan.
+        if not value.is_finite() or abs(value) >= Decimal("10000000000000"):
+            raise ValueError(
+                "Saldo sebenarnya terlalu besar. Masukkan nominal di bawah Rp 10.000.000.000.000."
+            )
+        if value != value.quantize(Decimal("0.01")):
+            raise ValueError(
+                "Saldo sebenarnya maksimal 2 angka desimal. Periksa kembali nominal yang dimasukkan."
+            )
+        return value.quantize(Decimal("0.01"))
 
 
 class AccountResponse(BaseModel):
@@ -108,6 +130,69 @@ def update_account(
     return account
 
 
+def _get_adjustable_account(db: Session, user_id: UUID, account_id: UUID) -> Account:
+    """Rekening milik user, terkunci; 404 bila bukan miliknya, 400 bila nonaktif."""
+    account = (
+        db.query(Account)
+        .filter_by(id=account_id, user_id=user_id)
+        .with_for_update()
+        .populate_existing()
+        .one_or_none()
+    )
+    if not account:
+        raise HTTPException(status_code=404, detail="Rekening tidak ditemukan.")
+    if not account.is_active:
+        raise HTTPException(status_code=400, detail="Rekening nonaktif tidak dapat disesuaikan saldonya.")
+    return account
+
+
+def _get_or_create_adjustment_category(
+    db: Session, user_id: UUID, category_type: CategoryType
+) -> Category:
+    """Kategori "Penyesuaian Saldo" per tipe, dibuat otomatis bila belum ada."""
+    category = (
+        db.query(Category)
+        .filter_by(user_id=user_id, name="Penyesuaian Saldo", category_type=category_type)
+        .first()
+    )
+    if not category:
+        category = Category(user_id=user_id, name="Penyesuaian Saldo", category_type=category_type)
+        db.add(category)
+        db.flush()
+    return category
+
+
+@accounts_router.post("/{account_id}/adjust-balance", response_model=AccountResponse)
+def adjust_balance(
+    account_id: UUID,
+    req: AdjustBalanceRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Sesuaikan saldo ke saldo sebenarnya lewat transaksi koreksi ledger."""
+    account = _get_adjustable_account(db, current_user.id, account_id)
+    difference = req.actual_balance - account.current_balance
+    if difference == 0:
+        raise HTTPException(status_code=400, detail="Saldo sudah sesuai, tidak ada penyesuaian.")
+    # Ledger: income menaikkan aset tapi menurunkan LIABILITY, expense sebaliknya.
+    is_income = (difference > 0) != (account.account_type == AccountType.LIABILITY)
+    category_type = CategoryType.INCOME if is_income else CategoryType.EXPENSE
+    category = _get_or_create_adjustment_category(db, current_user.id, category_type)
+    description = "Penyesuaian Saldo"
+    if req.notes and req.notes.strip():
+        description = f"Penyesuaian Saldo: {req.notes.strip()}"
+    ledger = LedgerService(db, auto_commit=False)
+    record = ledger.record_income if is_income else ledger.record_expense
+    record(
+        user_id=current_user.id, account_id=account.id, category_id=category.id,
+        amount=abs(difference), description=description, source_channel="WEB_UI",
+    )
+    db.commit()
+    db.refresh(account)
+    RunwayService.clear_cache(user_id=current_user.id)
+    return account
+
+
 @accounts_router.delete("/{account_id}")
 def deactivate_account(
     account_id: UUID,
@@ -120,4 +205,5 @@ def deactivate_account(
 
     account.is_active = False
     db.commit()
+    RunwayService.clear_cache(user_id=current_user.id)
     return {"detail": "Rekening berhasil dinonaktifkan."}

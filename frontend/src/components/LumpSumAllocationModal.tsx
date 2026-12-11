@@ -648,7 +648,7 @@ export const LumpSumAllocationModal: React.FC<LumpSumAllocationModalProps> = ({
                                     : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
                                 }`}
                               >
-                                {isBill ? 'Tagihan Tetap' : 'Tabungan'}
+                                {isBill ? 'Rencana Tagihan' : 'Target Tabungan'}
                               </span>
                               {vault.is_locked && (
                                 <Lock className="w-3 h-3 text-slate-600 dark:text-slate-400" />

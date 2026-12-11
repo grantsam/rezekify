@@ -78,7 +78,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
       <Button
         variant="light"
         onPress={() => onViewChange('vaults')}
-        aria-label="Pos Dana: Tagihan & Tabungan"
+        aria-label="Rencana Dana"
         aria-current={isVaultsActive ? 'page' : undefined}
         className={`flex flex-col items-center justify-center min-w-[44px] min-h-[44px] h-auto p-1 gap-1 bg-transparent rounded-xl active:scale-90 transition-all ${
           isVaultsActive
@@ -92,7 +92,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
             <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-white dark:ring-[#141417]" />
           )}
         </div>
-        <span className="text-[10px]">Pos Dana</span>
+        <span className="text-[10px]">Rencana Dana</span>
       </Button>
 
       <Button

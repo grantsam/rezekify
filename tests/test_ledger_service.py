@@ -647,7 +647,7 @@ def test_update_expense_with_vault_id(db_session, sample_user):
     )
 
     # 1. Reject linking non-FIXED_BILL vault
-    with pytest.raises(ValueError, match="Pos dana tagihan tetap"):
+    with pytest.raises(ValueError, match="Rencana tagihan"):
         service.update_transaction(
             user_id=sample_user.id,
             transaction_id=tx.id,

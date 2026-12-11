@@ -52,8 +52,8 @@ describe('VaultsView Component', () => {
     render(<VaultsView {...defaultProps} />);
 
     const allTab = screen.getByRole('button', { name: /Semua/i });
-    const billsTab = screen.getByRole('button', { name: /Tagihan Tetap/i });
-    const savingsTab = screen.getByRole('button', { name: /Tabungan/i });
+    const billsTab = screen.getByRole('button', { name: /Rencana Tagihan/i });
+    const savingsTab = screen.getByRole('button', { name: /Target Tabungan/i });
 
     // Initial state: 'ALL' tab active
     expect(allTab).toHaveClass('bg-emerald-500');
@@ -61,7 +61,7 @@ describe('VaultsView Component', () => {
     expect(billsTab).not.toHaveClass('bg-emerald-500');
     expect(billsTab).toHaveClass('hover:text-emerald-500');
 
-    // Switch to Tagihan Tetap
+    // Switch to Rencana Tagihan
     fireEvent.click(billsTab);
     expect(billsTab).toHaveClass('bg-emerald-500');
     expect(allTab).not.toHaveClass('bg-emerald-500');

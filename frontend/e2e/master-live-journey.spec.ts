@@ -116,7 +116,7 @@ test.describe('Master Full-App User Journey E2E Live Suite', () => {
     // =========================================================================
     // Phase 5: Sinking Fund Vault Commitment
     // =========================================================================
-    await page.locator('aside button:has-text("Tagihan & Tabungan")').click();
+    await page.locator('aside button:has-text("Rencana Dana")').click();
 
     const addVaultBtn = page.getByRole('button', { name: /Tambah Pos Dana/i });
     await expect(addVaultBtn).toBeVisible();
@@ -125,7 +125,7 @@ test.describe('Master Full-App User Journey E2E Live Suite', () => {
 
     await expect(vaultDialog.locator('#vault-name')).toBeVisible();
     await vaultDialog.locator('#vault-name').fill('Tagihan Wifi');
-    await vaultDialog.locator('[role="radiogroup"][aria-label="Tipe Pos"] button:has-text("Tagihan Tetap")').click();
+    await vaultDialog.locator('[role="radiogroup"][aria-label="Tipe Pos"] button:has-text("Rencana Tagihan")').click();
     await vaultDialog.locator('#target-amount').fill('350000');
     await vaultDialog.locator('#allocated-amount').fill('350000');
     await vaultDialog.locator('#is_locked_toggle').check();
@@ -166,7 +166,7 @@ test.describe('Master Full-App User Journey E2E Live Suite', () => {
 
     // Deterministic runway / operational free cash:
     // Initial liquid (Rp 5.000.000) - Expense (Rp 50.000) - Vault (Rp 350.000) - Liability (Rp 500.000) = Rp 4.100.000
-    const freeCashCard = page.locator('div').filter({ hasText: 'SALDO BEBAS PAKAI' }).filter({ hasText: 'Rp 4.100.000' }).first();
+    const freeCashCard = page.locator('div').filter({ hasText: 'Saldo Bebas Pakai' }).filter({ hasText: 'Rp 4.100.000' }).first();
     await expect(freeCashCard).toBeVisible();
 
     // =========================================================================

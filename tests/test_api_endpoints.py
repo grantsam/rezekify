@@ -1580,7 +1580,7 @@ def test_create_transaction_savings_vault_returns_400():
         headers=auth_headers,
     )
     assert res.status_code == 400
-    assert res.json()["detail"] == "Hanya pos dana tagihan tetap yang dapat dihubungkan ke transaksi."
+    assert res.json()["detail"] == "Hanya rencana tagihan yang dapat dihubungkan ke transaksi."
 
 
 def test_create_transaction_omitted_vault_id_auto_reconciles():

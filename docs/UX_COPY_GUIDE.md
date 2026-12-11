@@ -45,7 +45,7 @@ Istilah berikut bersifat tetap dan tidak boleh dicampur-adukkan antar konsep:
 | :--- | :--- | :--- |
 | Profil / autentikasi pengguna | **Akun** | Login, pendaftaran, profil pengguna, dan tautan Telegram (`Masuk ke Akun`, `Daftar Akun`, `Akun belum terhubung`). |
 | Dompet / sumber dana (kas, bank, e-wallet, liabilitas) | **Rekening** | Sumber atau tujuan dana transaksi (`Multi Rekening`, `Tambah Rekening`, `Ubah Rekening`, `Rekening: Bank BCA`, `Rekening tidak ditemukan.`). Jangan gunakan kata `Akun` untuk saldo/rekening keuangan. |
-| Brankas tabungan & tagihan tetap (`vault`) | **Pos Dana** | Judul navigasi Sidebar: **Tagihan & Tabungan** (BottomDock mobile: label tampak **Pos Dana** dengan `aria-label="Pos Dana: Tagihan & Tabungan"`). Di kartu/modal/aksi: **Pos Dana**, **Tambah Dana** (menggantikan `Nabung`). |
+| Brankas tabungan & tagihan tetap (`vault`) | **Pos Dana** | Judul navigasi Sidebar & BottomDock mobile: **Rencana Dana**; subjudul halaman: *Sisihkan uang untuk tagihan rutin dan target tabungan.*; tipe pos: **Rencana Tagihan** / **Target Tabungan**. Di kartu/modal/aksi: **Pos Dana**, **Tambah Dana** (menggantikan `Nabung`). |
 | Anggaran harian aman (`daily_safe_runway`) | **Batas Aman Harian** | Metrik utama harian: `Batas Aman Harian` (menggantikan `Jatah Belanja Hari Ini`, `Jatah Aman`, `Daily Safe Runway`). Ambang peringatan: **Batas Minimum Waspada**. |
 | Saldo siap pakai (`safe_to_spend`) | **Saldo Bebas Pakai** | Saldo kas bersih setelah pos dana terkunci dan kewajiban siklus. |
 | Daftar seluruh mutasi (`ledger`) | **Riwayat Transaksi** | Menggantikan `Buku Besar` di seluruh navigasi, tabel, filter, dan tautan pintas. |

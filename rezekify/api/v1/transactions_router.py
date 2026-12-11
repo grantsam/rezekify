@@ -132,12 +132,12 @@ def create_transaction(
                 if not vault:
                     raise HTTPException(
                         status_code=status.HTTP_404_NOT_FOUND,
-                        detail="Pos dana tagihan tidak ditemukan.",
+                        detail="Rencana tagihan tidak ditemukan.",
                     )
                 if vault.vault_type != VaultType.FIXED_BILL:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="Hanya pos dana tagihan tetap yang dapat dihubungkan ke transaksi.",
+                        detail="Hanya rencana tagihan yang dapat dihubungkan ke transaksi.",
                     )
                 tx = ledger.record_expense(
                     user_id=current_user.id,
