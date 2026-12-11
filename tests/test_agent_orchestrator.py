@@ -1179,7 +1179,7 @@ def test_handle_voice_byok_openrouter_multimodal_commits_transaction(db_session,
 
     with patch("httpx.Client.post", new=_fake_post):
         result = orchestrator.handle_voice(
-            user_id=sample_user.id, audio_bytes=b"voice", mime_type="audio/webm"
+            user_id=sample_user.id, audio_bytes=b"voice", mime_type="audio/wav"
         )
 
     assert calls == ["https://openrouter.ai/api/v1/chat/completions"]
