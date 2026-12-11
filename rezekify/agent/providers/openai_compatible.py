@@ -24,6 +24,14 @@ logger = logging.getLogger(__name__)
 # chat/completions input_audio. Groq and OpenAI serve a dedicated
 # transcription endpoint (Whisper), which stays the path for them.
 _MULTIMODAL_AUDIO_HOSTS = ("openrouter.ai",)
+
+# Documented input_audio formats for chat-completions multimodal providers
+# (OpenRouter: aiff/aac/ogg/flac/m4a/pcm16/pcm24 plus wav/mp3). Browser
+# MediaRecorder produces webm/opus, which upstream providers reject with
+# 400; the web client converts recordings to WAV before upload.
+_MULTIMODAL_AUDIO_FORMATS = frozenset(
+    {"wav", "mp3", "flac", "ogg", "aac", "m4a", "aiff", "pcm16", "pcm24"}
+)
 _TRANSCRIPTION_HOSTS = ("api.groq.com", "api.openai.com")
 
 
@@ -153,6 +161,12 @@ class OpenAICompatibleAdapter:
 
         norm_mime = (mime_type or "").split(";", 1)[0].strip().lower() or "audio/ogg"
         audio_format = audio_extension_for_mime(norm_mime).lstrip(".")
+        if audio_format not in _MULTIMODAL_AUDIO_FORMATS:
+            raise CapabilityUnsupported(
+                f"Format audio '{audio_format}' tidak didukung input_audio "
+                f"model '{self.config.model}': gunakan WAV/MP3/OGG. Audio "
+                "tidak dikirim agar tidak ditolak provider sebagai error generik."
+            )
         prompt = "Ekstrak transaksi dari rekaman suara ini."
         if text_context:
             prompt += f" Catatan teks tambahan: {text_context}"
