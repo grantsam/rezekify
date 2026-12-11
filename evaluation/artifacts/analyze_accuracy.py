@@ -14,7 +14,12 @@ Penggunaan:
 
 Output: ringkasan markdown ke stdout + accuracy-per-sample.csv di folder log.
 """
-import argparse, csv, json, re, statistics, sys
+import argparse
+import csv
+import json
+import re
+import statistics
+import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -100,7 +105,7 @@ def main():
     log_path = Path(args.log)
     if not log_path.exists():
         sys.exit(f"Log tidak ditemukan: {log_path}")
-    entries = [json.loads(l) for l in log_path.read_text(encoding="utf-8").splitlines() if l.strip()]
+    entries = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     if not entries:
         sys.exit("Log kosong.")
 
@@ -127,7 +132,8 @@ def main():
     out_csv = log_path.parent / "accuracy-per-sample.csv"
     with open(out_csv, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-        w.writeheader(); w.writerows(rows)
+        w.writeheader()
+        w.writerows(rows)
 
     by_mod = defaultdict(list)
     for r in rows:

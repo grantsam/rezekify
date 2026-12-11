@@ -2,7 +2,15 @@
 """Runner uji akurasi Rezekify. Kredensial dari env REZEKIFY_EMAIL/REZEKIFY_PASSWORD
 atau prompt interaktif. Log mentah JSONL, satu baris per sampel, tidak ada yang dibuang.
 Resume: sampel yang sudah ada di log dilewati."""
-import argparse, csv, getpass, json, os, sys, time, urllib.request, uuid
+import argparse
+import csv
+import getpass
+import json
+import os
+import sys
+import time
+import urllib.request
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 

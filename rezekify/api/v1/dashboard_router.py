@@ -419,7 +419,7 @@ def _persist_assistant_chat_message(
     user_id: UUID,
     res: Any,
     reply: str,
-) -> tuple[ChatMessage, Optional[TransactionSummary], Optional[TelemetrySnapshot]]:
+) -> tuple[ChatMessage, Optional[TransactionSummary], Optional[TelemetrySnapshot], Optional[DraftSummary]]:
     """Persists assistant ChatMessage with monotonic timestamp and enriched summaries."""
     tx_id = res.get("transaction_id") if isinstance(res, dict) else None
     tx_dict = res.get("transaction") if isinstance(res, dict) else None

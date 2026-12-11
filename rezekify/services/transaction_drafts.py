@@ -261,7 +261,7 @@ def confirm_draft(
         tx = db.query(Transaction).filter(Transaction.id == draft.transaction_id).first()
         account = db.query(Account).filter(Account.id == draft.account_id).first()
         if tx is not None:
-            return draft, tx, account.current_balance if account else None
+            return draft, tx, Decimal(str(account.current_balance)) if account else None
     if status == DraftStatus.CANCELLED.value:
         raise DraftValidationError("Draf transaksi sudah dibatalkan dan tidak dapat dikonfirmasi.")
 
@@ -318,7 +318,7 @@ def confirm_draft(
     db.refresh(draft)
     db.refresh(tx)
     account = db.query(Account).filter(Account.id == draft.account_id).first()
-    return draft, tx, account.current_balance if account else None
+    return draft, tx, Decimal(str(account.current_balance)) if account else None
 
 
 def cancel_draft(db: Session, user_id: UUID, draft_id: UUID) -> TransactionDraft:

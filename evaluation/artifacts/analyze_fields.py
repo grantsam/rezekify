@@ -12,7 +12,9 @@ Receipt samples have no expected category in ground truth, so category is
 scored only where an expected category exists (committed text samples).
 Type/account scored on committed transactions (transaction object present).
 """
-import csv, json, math
+import csv
+import json
+import math
 from collections import Counter
 from pathlib import Path
 
@@ -32,8 +34,10 @@ EQUIVALENCE = {
 def norm(s): return " ".join(str(s or "").strip().lower().split())
 
 def wilson(k, n, z=1.959964):
-    if n == 0: return (0.0, 0.0)
-    p = k / n; d = 1 + z*z/n
+    if n == 0:
+        return (0.0, 0.0)
+    p = k / n
+    d = 1 + z*z/n
     c = (p + z*z/(2*n)) / d
     m = z * math.sqrt(p*(1-p)/n + z*z/(4*n*n)) / d
     return (max(0.0, c-m), min(1.0, c+m))
@@ -44,13 +48,14 @@ def fmt(k, n):
 
 def main():
     gt = {r["sample_id"]: r for r in csv.DictReader(open(HERE/"dataset-v2/ground-truth.csv", encoding="utf-8"))}
-    entries = [json.loads(l) for l in open(HERE/"accuracy-log.jsonl", encoding="utf-8") if l.strip()]
+    entries = [json.loads(line) for line in open(HERE/"accuracy-log.jsonl", encoding="utf-8") if line.strip()]
     rows, taxonomy = [], Counter()
     for e in entries:
-        try: resp = json.loads(e["response_raw"])
-        except Exception: resp = {}
+        try:
+            resp = json.loads(e["response_raw"])
+        except Exception:
+            resp = {}
         tx = resp.get("transaction") if isinstance(resp, dict) else None
-        reply = (resp.get("reply") or "") if isinstance(resp, dict) else ""
         if tx:
             failure = ""
         elif e["modality"] == "voice":
@@ -63,7 +68,8 @@ def main():
             failure = "surfaced_storage_failure"
         else:
             failure = "other_no_commit"
-        if failure: taxonomy[failure] += 1
+        if failure:
+            taxonomy[failure] += 1
         exp_cat = gt[e["sample_id"]]["expected_category"]
         rows.append({
             "sample_id": e["sample_id"], "modality": e["modality"],
@@ -97,12 +103,15 @@ def main():
                 for r in cat if not r["category_equiv"]))
             out.append("- type mismatches: " + ", ".join(r["sample_id"] for r in com if not r["type_correct"]))
     out.append("## failure taxonomy (80 samples)")
-    for k, v in taxonomy.most_common(): out.append(f"- {k}: {v}")
+    for k, v in taxonomy.most_common():
+        out.append(f"- {k}: {v}")
     out.append(f"- total failures: {sum(taxonomy.values())}, committed: {sum(r['committed'] for r in rows)}")
     text = "\n".join(out) + "\n"
     (HERE/"field-scores.md").write_text(text, encoding="utf-8")
     with open(HERE/"field-scores.csv", "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys())); w.writeheader(); w.writerows(rows)
+        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        w.writeheader()
+        w.writerows(rows)
     print(text)
 
 if __name__ == "__main__":
