@@ -173,3 +173,110 @@ def test_process_input_custom_system_prompt():
 
 
 
+
+
+def _cfg_url(base_url, model, **kwargs):
+    return BYOKConfig(protocol="OPENAI", base_url=base_url, model=model, api_key="sk-test", **kwargs)
+
+
+def test_process_audio_openrouter_multimodal_uses_chat_input_audio():
+    import base64
+
+    adapter = OpenAICompatibleAdapter(
+        _cfg_url("https://openrouter.ai/api/v1", "meta/muse-ember-1.1:free")
+    )
+    calls = []
+
+    def _fake_post(self, url, **kwargs):
+        calls.append((url, kwargs))
+        return _chat_response(
+            '{"transcription":"beli kopi 18 ribu pakai tunai","action":"expense",'
+            '"amount":18000,"account_name":"Tunai","category_name":"Makanan"}'
+        )
+
+    with patch("httpx.Client.post", new=_fake_post):
+        out = adapter.process_audio(b"voice-bytes", mime_type="audio/webm")
+    assert len(calls) == 1
+    assert calls[0][0].endswith("/chat/completions")
+    assert not any("audio/transcriptions" in url for url, _ in calls)
+    payload = calls[0][1]["json"]
+    assert payload["model"] == "meta/muse-ember-1.1:free"
+    assert "transcription" in payload["messages"][0]["content"]
+    parts = payload["messages"][-1]["content"]
+    audio_part = next(p for p in parts if p.get("type") == "input_audio")
+    assert audio_part["input_audio"]["data"] == base64.b64encode(b"voice-bytes").decode()
+    assert audio_part["input_audio"]["format"] == "webm"
+    assert out["transcription"] == "beli kopi 18 ribu pakai tunai"
+    assert out["action"] == "expense"
+    assert out["account_name"] == "Tunai"
+
+
+def test_process_audio_groq_uses_transcription_endpoint():
+    adapter = OpenAICompatibleAdapter(
+        _cfg_url("https://api.groq.com/openai/v1", "meta-llama/llama-4-scout-17b-16e-instruct")
+    )
+    calls = []
+    responses = iter(
+        [
+            httpx.Response(
+                status_code=200,
+                json={"text": "makan siang 30000 cash"},
+                request=httpx.Request("POST", "https://api.groq.com/openai/v1/audio/transcriptions"),
+            ),
+            _chat_response('{"action":"expense","amount":30000,"account_name":"Cash"}'),
+        ]
+    )
+
+    def _fake_post(self, url, **kwargs):
+        calls.append((url, kwargs))
+        return next(responses)
+
+    with patch("httpx.Client.post", new=_fake_post):
+        out = adapter.process_audio(b"audio", mime_type="audio/ogg")
+    assert calls[0][0].endswith("/audio/transcriptions")
+    assert calls[0][1]["data"]["model"] == "whisper-large-v3-turbo"
+    assert calls[1][0].endswith("/chat/completions")
+    assert out["transcription"] == "makan siang 30000 cash"
+
+
+def test_process_audio_unknown_capability_fails_explicitly_without_http():
+    adapter = OpenAICompatibleAdapter(_cfg_url("https://ai.example.test/v1", "some-model"))
+    with patch("httpx.Client.post") as mock_post:
+        with pytest.raises(CapabilityUnsupported) as exc_info:
+            adapter.process_audio(b"audio", mime_type="audio/webm")
+    assert mock_post.call_count == 0
+    assert "some-model" in str(exc_info.value)
+
+
+def test_process_audio_explicit_audio_mode_override_multimodal():
+    adapter = OpenAICompatibleAdapter(
+        _cfg_url("https://ai.example.test/v1", "omni-model", audio_mode="multimodal")
+    )
+    with patch(
+        "httpx.Client.post",
+        return_value=_chat_response('{"transcription":"halo","action":"unknown"}'),
+    ) as mock_post:
+        out = adapter.process_audio(b"audio", mime_type="audio/wav")
+    assert mock_post.call_args[0][0].endswith("/chat/completions")
+    assert out["transcription"] == "halo"
+
+
+def test_process_audio_provider_402_error_is_logged_and_raised():
+    adapter = OpenAICompatibleAdapter(
+        _cfg_url("https://openrouter.ai/api/v1", "meta/muse-ember-1.1:free")
+    )
+    err = httpx.Response(
+        status_code=402,
+        text='{"error":{"message":"Insufficient credits"}}',
+        request=httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions"),
+    )
+    with patch("httpx.Client.post", return_value=err), patch(
+        "rezekify.agent.providers.openai_compatible.logger"
+    ) as mock_logger:
+        with pytest.raises(ProviderError) as exc_info:
+            adapter.process_audio(b"audio", mime_type="audio/webm")
+    assert exc_info.value.status_code == 402
+    assert "Insufficient credits" in exc_info.value.message
+    log_args = mock_logger.warning.call_args[0]
+    assert 402 in log_args
+    assert any("Insufficient credits" in str(a) for a in log_args)

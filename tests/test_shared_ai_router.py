@@ -583,11 +583,14 @@ async def test_async_shared_auto_failover_and_audio(db_session):
             return httpx.Response(429, text="quota exhausted", request=req)
         return httpx.Response(500, text="fail", request=req)
 
+    sync_urls: list[str] = []
+
     def fake_sync_post(self, url, **kwargs):
         url_str = str(url)
+        sync_urls.append(url_str)
         req = httpx.Request("POST", url_str)
-        if "/audio/transcriptions" in url_str:
-            return httpx.Response(200, json={"text": "beli kopi 18 ribu pakai BCA"}, request=req)
+        # Shared model declares supports_text+supports_audio, so audio must go
+        # to chat/completions as input_audio, not /audio/transcriptions.
         return httpx.Response(
             200,
             json={
@@ -596,6 +599,7 @@ async def test_async_shared_auto_failover_and_audio(db_session):
                         "message": {
                             "content": json.dumps(
                                 {
+                                    "transcription": "beli kopi 18 ribu pakai BCA",
                                     "action": "expense",
                                     "amount": 18000,
                                     "account_name": "BCA",
@@ -619,6 +623,7 @@ async def test_async_shared_auto_failover_and_audio(db_session):
         )
 
     assert voice_res["success"] is True
+    assert sync_urls and all(u.endswith("/chat/completions") for u in sync_urls)
     assert voice_res["transcription"] == "beli kopi 18 ribu pakai BCA"
     assert Decimal(str(voice_res["transaction"]["amount"])) == Decimal("18000")
 
