@@ -52,13 +52,24 @@ export interface ModelEffectiveStatus {
   tone: ModelEffectiveStatusTone;
 }
 
-/** Turunan gerbang tiga lapis: provider aktif, model aktif, bisa dipilih user. */
+/**
+ * Turunan gerbang eksekusi chat: provider aktif, model aktif, mendukung teks,
+ * dan ada kunci aktif yang tidak cooldown. Sama dengan syarat rencana Auto,
+ * supaya status tidak bilang siap padahal rotasi tidak punya kandidat.
+ */
 export function getModelEffectiveStatus(
-  providerEnabled: boolean,
-  model: Pick<SharedModelResponse, 'is_enabled' | 'is_user_selectable'>
+  provider: Pick<SharedProviderResponse, 'is_enabled' | 'keys'>,
+  model: Pick<SharedModelResponse, 'is_enabled' | 'is_user_selectable' | 'supports_text'>
 ): ModelEffectiveStatus {
-  if (!providerEnabled) return { label: 'Tidak dipakai: provider nonaktif', tone: 'default' };
+  if (!provider.is_enabled) return { label: 'Tidak dipakai: provider nonaktif', tone: 'default' };
   if (!model.is_enabled) return { label: 'Tidak dipakai: model nonaktif', tone: 'default' };
+  if (!model.supports_text)
+    return { label: 'Tidak dipakai: teks tidak didukung', tone: 'default' };
+  const enabledKeys = provider.keys.filter((k) => k.is_enabled);
+  if (enabledKeys.length === 0)
+    return { label: 'Tidak dipakai: tidak ada kunci aktif', tone: 'default' };
+  if (!enabledKeys.some((k) => !k.is_in_cooldown))
+    return { label: 'Tidak dipakai: kunci sedang cooldown', tone: 'warning' };
   if (!model.is_user_selectable) return { label: 'Hanya rotasi Auto', tone: 'warning' };
   return { label: 'Siap dipilih user', tone: 'success' };
 }
@@ -536,10 +547,10 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
                     <Chip
                       size="sm"
                       variant="flat"
-                      color={getModelEffectiveStatus(provider.is_enabled, m).tone}
+                      color={getModelEffectiveStatus(provider, m).tone}
                       className="text-[11px] font-extrabold"
                     >
-                      {getModelEffectiveStatus(provider.is_enabled, m).label}
+                      {getModelEffectiveStatus(provider, m).label}
                     </Chip>
                   </div>
 

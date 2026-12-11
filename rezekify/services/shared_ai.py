@@ -45,8 +45,6 @@ class SharedExecutionCandidate:
     key_id: UUID
     key_hint: str
     encrypted_key: str = field(repr=False)
-    supports_text: bool = True
-    supports_audio: bool = False
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -114,6 +112,11 @@ def _healthy_keys_ordered(keys: List[SharedAIKey], now_utc: datetime) -> List[Sh
     )
 
 
+def sanitize_shared_error_summary(exc: Exception) -> str:
+    """Public wrapper: secret-free one-line provider error summary for logs/payloads."""
+    return _sanitize_error_summary(exc)
+
+
 def has_configured_shared_providers(db: Session) -> bool:
     """Returns True when at least one SharedAIProvider row exists in the database."""
     return db.query(SharedAIProvider.id).first() is not None
@@ -159,11 +162,39 @@ def resolve_shared_execution_plan(
                     key_id=key.id,
                     key_hint=key.key_hint,
                     encrypted_key=key.encrypted_key,
-                    supports_text=bool(model.supports_text),
-                    supports_audio=bool(model.supports_audio),
                 )
             )
     return plan
+
+
+def classify_shared_no_candidate(
+    db: Session,
+    modality: Literal["text", "vision", "audio"],
+    shared_model_id: Optional[UUID] = None,
+) -> str:
+    """Explains an empty execution plan: cooldown pause vs incomplete configuration.
+
+    Call only when resolve_shared_execution_plan returned no candidates. A model
+    that supports the modality but whose enabled keys are all cooling down is a
+    temporary pause; anything else (no supporting model, no enabled key) is a
+    configuration problem and must not be reported as platform busyness.
+    """
+    query = (
+        db.query(SharedAIModel)
+        .join(SharedAIProvider, SharedAIModel.provider_id == SharedAIProvider.id)
+        .options(selectinload(SharedAIModel.provider).selectinload(SharedAIProvider.keys))
+        .filter(SharedAIProvider.is_enabled.is_(True), SharedAIModel.is_enabled.is_(True))
+    )
+    if shared_model_id is not None:
+        query = query.filter(SharedAIModel.id == shared_model_id)
+    now_utc = _as_utc(utc_now())
+    for model in query.all():
+        if not _supports_modality(model, modality):
+            continue
+        for key in model.provider.keys:
+            if key.is_enabled and key.cooldown_until is not None and _as_utc(key.cooldown_until) > now_utc:
+                return "no_candidate_cooldown"
+    return "no_candidate_configuration"
 
 
 def mark_key_cooldown(db: Session, key_id: UUID, exc: Exception) -> None:
@@ -216,7 +247,12 @@ def _model_capabilities(model: SharedAIModel) -> List[str]:
 
 
 def build_shared_model_options(db: Session) -> List[AvailableModelOption]:
-    """Builds available SYSTEM model options starting with Auto followed by selectable models."""
+    """Builds SYSTEM chat options: Auto plus selectable text-capable models.
+
+    The gate matches text execution (provider/model enabled, supports_text) so a
+    listed model can actually serve chat. Key cooldown deliberately does not hide
+    a model: it stays listed and execution reports the temporary pause instead.
+    """
     options: List[AvailableModelOption] = [default_auto_model_option()]
     rows = (
         db.query(SharedAIModel)
@@ -226,6 +262,7 @@ def build_shared_model_options(db: Session) -> List[AvailableModelOption]:
             SharedAIProvider.is_enabled.is_(True),
             SharedAIModel.is_enabled.is_(True),
             SharedAIModel.is_user_selectable.is_(True),
+            SharedAIModel.supports_text.is_(True),
         )
         .order_by(
             SharedAIModel.priority.asc(),
