@@ -68,16 +68,42 @@ const renderTab = (provider: SharedProviderResponse = baseProvider) =>
   render(<SharedProvidersTab providers={[provider]} onRefresh={vi.fn().mockResolvedValue(undefined)} />);
 
 describe('getModelEffectiveStatus', () => {
-  it('maps the three-flag gate to an explicit effective status', () => {
+  it('maps the execution gate to an explicit effective status', () => {
     const model = baseProvider.models[0];
-    expect(getModelEffectiveStatus(false, model).label).toBe('Tidak dipakai: provider nonaktif');
-    expect(getModelEffectiveStatus(true, model).label).toBe('Tidak dipakai: model nonaktif');
+    const on = { ...baseProvider, is_enabled: true };
+    expect(getModelEffectiveStatus(baseProvider, model).label).toBe(
+      'Tidak dipakai: provider nonaktif'
+    );
+    expect(getModelEffectiveStatus(on, model).label).toBe('Tidak dipakai: model nonaktif');
+    expect(getModelEffectiveStatus(on, { ...model, is_enabled: true }).label).toBe(
+      'Hanya rotasi Auto'
+    );
     expect(
-      getModelEffectiveStatus(true, { ...model, is_enabled: true }).label
-    ).toBe('Hanya rotasi Auto');
-    expect(
-      getModelEffectiveStatus(true, { ...model, is_enabled: true, is_user_selectable: true }).label
+      getModelEffectiveStatus(on, { ...model, is_enabled: true, is_user_selectable: true }).label
     ).toBe('Siap dipilih user');
+  });
+
+  it('does not call a model ready when text is unsupported or no key is healthy', () => {
+    const model = {
+      ...baseProvider.models[0],
+      is_enabled: true,
+      is_user_selectable: true,
+    };
+    const on = { ...baseProvider, is_enabled: true };
+    expect(
+      getModelEffectiveStatus(on, { ...model, supports_text: false }).label
+    ).toBe('Tidak dipakai: teks tidak didukung');
+    const cooling = {
+      ...on,
+      keys: [{ ...baseProvider.keys[0], is_in_cooldown: true, cooldown_remaining_seconds: 240 }],
+    };
+    expect(getModelEffectiveStatus(cooling, model).label).toBe(
+      'Tidak dipakai: kunci sedang cooldown'
+    );
+    const noKey = { ...on, keys: [{ ...baseProvider.keys[0], is_enabled: false }] };
+    expect(getModelEffectiveStatus(noKey, model).label).toBe(
+      'Tidak dipakai: tidak ada kunci aktif'
+    );
   });
 });
 

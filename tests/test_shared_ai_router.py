@@ -33,6 +33,7 @@ from rezekify.db.models import (
     UserSettings,
 )
 from rezekify.services.shared_ai import (
+    build_shared_model_options,
     has_configured_shared_providers,
     mark_key_cooldown,
     reset_key_cooldown,
@@ -465,10 +466,11 @@ def test_all_providers_failed_returns_shared_error(db_session):
         assert entities["action"] == "shared_error"
         assert entities["reason"] == "all_providers_failed"
 
-        # Now test full orchestrator message reply when all keys are cooled/exhausted
+        # Second call: every key is now cooling down, so the reply must say
+        # temporary pause instead of blaming platform busyness.
         res = orch.handle_message_with_meta(user_id=user.id, text="cek pengeluaran saya")
 
-    assert "layanan ai" in res["reply"].lower()
+    assert "jeda sementara" in res["reply"].lower()
     assert "byok" in res["reply"].lower()
 
 
@@ -583,14 +585,11 @@ async def test_async_shared_auto_failover_and_audio(db_session):
             return httpx.Response(429, text="quota exhausted", request=req)
         return httpx.Response(500, text="fail", request=req)
 
-    sync_urls: list[str] = []
-
     def fake_sync_post(self, url, **kwargs):
         url_str = str(url)
-        sync_urls.append(url_str)
         req = httpx.Request("POST", url_str)
-        # Shared model declares supports_text+supports_audio, so audio must go
-        # to chat/completions as input_audio, not /audio/transcriptions.
+        if "/audio/transcriptions" in url_str:
+            return httpx.Response(200, json={"text": "beli kopi 18 ribu pakai BCA"}, request=req)
         return httpx.Response(
             200,
             json={
@@ -599,7 +598,6 @@ async def test_async_shared_auto_failover_and_audio(db_session):
                         "message": {
                             "content": json.dumps(
                                 {
-                                    "transcription": "beli kopi 18 ribu pakai BCA",
                                     "action": "expense",
                                     "amount": 18000,
                                     "account_name": "BCA",
@@ -623,7 +621,6 @@ async def test_async_shared_auto_failover_and_audio(db_session):
         )
 
     assert voice_res["success"] is True
-    assert sync_urls and all(u.endswith("/chat/completions") for u in sync_urls)
     assert voice_res["transcription"] == "beli kopi 18 ribu pakai BCA"
     assert Decimal(str(voice_res["transaction"]["amount"])) == Decimal("18000")
 
@@ -848,3 +845,126 @@ def test_openai_compatible_adapter_resolves_transcribe_model():
 
         assert captured_models == [expected_stt_model]
 
+
+
+def _seed_single_shared_model(db_session, *, email, supports_text=True, cooldown_until=None, key_enabled=True):
+    user = _seed_user_with_account(db_session, email=email)
+    prov = _create_provider(
+        db_session,
+        name="Open Router",
+        protocol=SharedAIProtocol.OPENAI,
+        base_url="https://openrouter.ai/api/v1",
+        priority=1,
+    )
+    key = _add_key(
+        db_session, prov, label="pub", raw_key="sk-or-test-7035",
+        is_enabled=key_enabled, cooldown_until=cooldown_until,
+    )
+    model = _add_model(
+        db_session, prov, model_name="model-x", display_name="Model X",
+        supports_text=supports_text, is_enabled=True, is_user_selectable=True,
+    )
+    db_session.commit()
+    return user, prov, key, model
+
+
+def test_text_unsupported_model_not_offered_and_auto_reports_configuration(db_session):
+    """Active+selectable but supports_text=False must not look ready; Auto says configuration, not busy."""
+    user, _prov, _key, _model = _seed_single_shared_model(
+        db_session, email="notext@rezekify.id", supports_text=False
+    )
+    options = build_shared_model_options(db_session)
+    assert [o.shared_model_id for o in options] == [None]
+    assert resolve_shared_execution_plan(db_session, modality="text") == []
+
+    orch = AgentOrchestrator(db=db_session)
+    entities = orch.extract_entities(text="beli bakso 15rb", user_id=user.id)
+    assert entities["action"] == "shared_error"
+    assert entities["reason"] == "no_candidate_configuration"
+
+    res = orch.handle_message_with_meta(user_id=user.id, text="beli bakso 15rb")
+    assert "belum siap" in res["reply"].lower()
+    assert "sedang sibuk" not in res["reply"].lower()
+
+
+def test_cooldown_key_keeps_model_listed_and_auto_reports_cooldown(db_session):
+    """Cooldown empties the plan but the model stays listed; Auto says temporary pause, not busy."""
+    user, _prov, _key, model = _seed_single_shared_model(
+        db_session,
+        email="cooldown@rezekify.id",
+        cooldown_until=datetime.now(timezone.utc) + timedelta(seconds=240),
+    )
+    options = build_shared_model_options(db_session)
+    assert str(model.id) in [o.shared_model_id for o in options]
+    assert resolve_shared_execution_plan(db_session, modality="text") == []
+
+    orch = AgentOrchestrator(db=db_session)
+    entities = orch.extract_entities(text="beli bakso 15rb", user_id=user.id)
+    assert entities["action"] == "shared_error"
+    assert entities["reason"] == "no_candidate_cooldown"
+
+    res = orch.handle_message_with_meta(user_id=user.id, text="beli bakso 15rb")
+    assert "jeda sementara" in res["reply"].lower()
+    assert "sedang sibuk" not in res["reply"].lower()
+
+
+def test_disabled_key_auto_reports_configuration(db_session):
+    """No enabled key is a configuration problem, not platform busyness."""
+    user, _prov, _key, _model = _seed_single_shared_model(
+        db_session, email="nokey@rezekify.id", key_enabled=False
+    )
+    orch = AgentOrchestrator(db=db_session)
+    entities = orch.extract_entities(text="beli bakso 15rb", user_id=user.id)
+    assert entities["reason"] == "no_candidate_configuration"
+
+
+def test_healthy_auto_candidate_is_actually_called(db_session):
+    """Active+selectable+text+healthy key: Auto must call that model and succeed."""
+    user, _prov, _key, _model = _seed_single_shared_model(
+        db_session, email="healthy@rezekify.id"
+    )
+    called: list[str] = []
+
+    def fake_post(self, url, **kwargs):
+        called.append(str(url))
+        req = httpx.Request("POST", str(url))
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": json.dumps(
+                {"thought": "ok", "final_response": "Siap, dicatat."}
+            )}}]},
+            request=req,
+        )
+
+    orch = AgentOrchestrator(db=db_session)
+    with patch("httpx.Client.post", new=fake_post):
+        res = orch.handle_message_with_meta(user_id=user.id, text="halo")
+    assert called and "openrouter.ai" in called[0]
+    assert res["reply"] == "Siap, dicatat."
+
+
+def test_provider_failure_keeps_original_error_in_log_and_key(db_session, caplog):
+    """All candidates failing keeps the busy reply but logs/records the original provider error."""
+    import logging
+
+    user, _prov, key, _model = _seed_single_shared_model(
+        db_session, email="provfail@rezekify.id"
+    )
+
+    def fake_post(self, url, **kwargs):
+        req = httpx.Request("POST", str(url))
+        return httpx.Response(402, text='{"error":"insufficient credits"}', request=req)
+
+    orch = AgentOrchestrator(db=db_session)
+    runtime_logger = logging.getLogger("rezekify.agent.runtime")
+    runtime_logger.disabled = False
+    runtime_logger.propagate = True
+    with caplog.at_level(logging.WARNING, logger="rezekify.agent.runtime"), patch(
+        "httpx.Client.post", new=fake_post
+    ):
+        entities = orch.extract_entities(text="beli bakso 15rb", user_id=user.id)
+    assert entities["reason"] == "all_providers_failed"
+    assert "402" in caplog.text
+    assert "sk-or-test-7035" not in caplog.text
+    db_session.refresh(key)
+    assert key.last_error and "402" in key.last_error
