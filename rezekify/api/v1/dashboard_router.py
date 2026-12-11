@@ -14,9 +14,19 @@ from rezekify.agent.key_pool import RotaryKeyPool
 from rezekify.agent.orchestrator import AgentOrchestrator, strip_markdown_for_plain_text
 from rezekify.api.deps import get_current_user, get_db, get_gemini_key_pool
 from rezekify.core.rate_limit import RateLimiter
-from rezekify.db.models import Account, Category, ChatMessage, EntryType, PlatformAIConfig, Transaction, User
+from rezekify.db.models import (
+    Account,
+    Category,
+    ChatMessage,
+    EntryType,
+    PlatformAIConfig,
+    Transaction,
+    TransactionDraft,
+    User,
+)
 from rezekify.schemas.chat import (
     ChatMessageResponse,
+    DraftSummary,
     EnrichedChatResponse,
     TelemetrySnapshot,
     TransactionSummary,
@@ -248,6 +258,36 @@ def _build_transaction_summary(tx: Transaction, db: Session) -> Optional[Transac
     )
 
 
+def _resolve_draft_summary(msg: ChatMessage, db: Session) -> Optional[DraftSummary]:
+    if not msg.metadata_json:
+        return None
+    try:
+        data = json.loads(msg.metadata_json)
+    except Exception:
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("draft"), dict):
+        return None
+    raw = data["draft"]
+    draft_id = raw.get("id")
+    if draft_id:
+        try:
+            live = (
+                db.query(TransactionDraft)
+                .filter(TransactionDraft.id == UUID(str(draft_id)), TransactionDraft.user_id == msg.user_id)
+                .first()
+            )
+        except Exception:
+            live = None
+        if live is not None:
+            from rezekify.services.transaction_drafts import serialize_draft
+
+            return DraftSummary(**serialize_draft(db, live))
+    try:
+        return DraftSummary(**raw)
+    except Exception:
+        return None
+
+
 def _resolve_tx_summary(msg: ChatMessage, db: Session) -> Optional[TransactionSummary]:
     if msg.metadata_json:
         try:
@@ -320,6 +360,7 @@ def get_chat_messages(
                 content=msg.content,
                 transaction_id=msg.transaction_id,
                 transaction=tx_summary,
+                draft=_resolve_draft_summary(msg, db),
                 metadata=meta,
                 created_at=msg.created_at,
             )
@@ -378,10 +419,11 @@ def _persist_assistant_chat_message(
     user_id: UUID,
     res: Any,
     reply: str,
-) -> tuple[ChatMessage, Optional[TransactionSummary], Optional[TelemetrySnapshot]]:
+) -> tuple[ChatMessage, Optional[TransactionSummary], Optional[TelemetrySnapshot], Optional[DraftSummary]]:
     """Persists assistant ChatMessage with monotonic timestamp and enriched summaries."""
     tx_id = res.get("transaction_id") if isinstance(res, dict) else None
     tx_dict = res.get("transaction") if isinstance(res, dict) else None
+    draft_dict = res.get("draft") if isinstance(res, dict) else None
     telemetry_dict = res.get("telemetry") if isinstance(res, dict) else None
 
     if telemetry_dict is None:
@@ -400,6 +442,8 @@ def _persist_assistant_chat_message(
     meta_to_store: dict[str, Any] = {}
     if tx_dict:
         meta_to_store["transaction"] = json.loads(json.dumps(tx_dict, default=str))
+    if draft_dict:
+        meta_to_store["draft"] = json.loads(json.dumps(draft_dict, default=str))
     if telemetry_dict:
         meta_to_store["telemetry"] = json.loads(json.dumps(telemetry_dict, default=str))
     if safe_traces:
@@ -420,8 +464,9 @@ def _persist_assistant_chat_message(
     db.refresh(assistant_msg)
 
     tx_summary = TransactionSummary(**tx_dict) if tx_dict else None
+    draft_summary = DraftSummary(**draft_dict) if draft_dict else None
     telemetry_snap = TelemetrySnapshot(**telemetry_dict) if telemetry_dict else None
-    return assistant_msg, tx_summary, telemetry_snap
+    return assistant_msg, tx_summary, telemetry_snap, draft_summary
 
 
 def _check_ai_burst_or_raise(
@@ -488,7 +533,7 @@ def _persist_guardrail_refusal(
     )
     db.add(user_msg)
     db.commit()
-    assistant_msg, _, telemetry_snap = _persist_assistant_chat_message(
+    assistant_msg, _, telemetry_snap, _ = _persist_assistant_chat_message(
         db=db, user_id=user_id, res={}, reply=refusal
     )
     return EnrichedChatResponse(
@@ -541,7 +586,7 @@ async def ai_chat_omni_input(
     _refund_if_shared_failed(db, current_user.id, reserved_shared, res)
     raw_reply = res["reply"] if isinstance(res, dict) else str(res)
     reply = sanitize_agent_reply(strip_markdown_for_plain_text(raw_reply))
-    assistant_msg, tx_summary, telemetry_snap = _persist_assistant_chat_message(
+    assistant_msg, tx_summary, telemetry_snap, draft_summary = _persist_assistant_chat_message(
         db=db, user_id=current_user.id, res=res, reply=reply
     )
 
@@ -550,6 +595,7 @@ async def ai_chat_omni_input(
         reply=reply,
         message_id=assistant_msg.id,
         transaction=tx_summary,
+        draft=draft_summary,
         telemetry=telemetry_snap,
         traces=safe_traces,
         thought=safe_thought,
@@ -624,7 +670,7 @@ async def ai_receipt_upload(
     _refund_if_shared_failed(db, current_user.id, reserved_shared, res)
     raw_reply = res["reply"] if isinstance(res, dict) else str(res)
     reply = sanitize_agent_reply(strip_markdown_for_plain_text(raw_reply))
-    assistant_msg, tx_summary, telemetry_snap = _persist_assistant_chat_message(
+    assistant_msg, tx_summary, telemetry_snap, draft_summary = _persist_assistant_chat_message(
         db=db, user_id=current_user.id, res=res, reply=reply
     )
 
@@ -633,6 +679,7 @@ async def ai_receipt_upload(
         reply=reply,
         message_id=assistant_msg.id,
         transaction=tx_summary,
+        draft=draft_summary,
         telemetry=telemetry_snap,
         traces=safe_traces,
         thought=safe_thought,
@@ -709,7 +756,7 @@ async def ai_voice_endpoint(
     db.add(user_msg)
     db.commit()
 
-    assistant_msg, tx_summary, telemetry_snap = _persist_assistant_chat_message(
+    assistant_msg, tx_summary, telemetry_snap, draft_summary = _persist_assistant_chat_message(
         db=db, user_id=current_user.id, res=result, reply=reply
     )
     safe_thought, safe_traces = _sanitize_thought_and_traces(result)
@@ -718,11 +765,95 @@ async def ai_voice_endpoint(
         reply=reply,
         message_id=assistant_msg.id,
         transaction=tx_summary,
+        draft=draft_summary,
         telemetry=telemetry_snap,
         transcription=transcription,
         traces=safe_traces,
         thought=safe_thought,
     )
+
+
+
+class DraftActionResponse(BaseModel):
+    draft: DraftSummary
+    transaction: Optional[TransactionSummary] = None
+    telemetry: Optional[TelemetrySnapshot] = None
+
+
+@dashboard_router.get("/ai-drafts/pending", response_model=List[DraftSummary])
+def get_pending_drafts(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> List[DraftSummary]:
+    """Lists AI transaction drafts awaiting explicit user confirmation."""
+    from rezekify.services.transaction_drafts import list_pending_drafts, serialize_draft
+
+    return [DraftSummary(**serialize_draft(db, d)) for d in list_pending_drafts(db, current_user.id)]
+
+
+@dashboard_router.post("/ai-drafts/{draft_id}/confirm", response_model=DraftActionResponse)
+def confirm_ai_draft(
+    draft_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DraftActionResponse:
+    """Confirms a draft into exactly one ledger transaction (idempotent)."""
+    from rezekify.services.transaction_drafts import (
+        DraftValidationError,
+        confirm_draft,
+        serialize_draft,
+    )
+
+    try:
+        draft, tx, balance_after = confirm_draft(db, current_user.id, draft_id)
+    except DraftValidationError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    draft_dict = serialize_draft(db, draft)
+    tx_summary = TransactionSummary(
+        id=tx.id,
+        amount=draft.amount,
+        account_name=draft_dict.get("account_name"),
+        category_name=draft_dict.get("category_name"),
+        description=draft.description,
+        type=draft.action.upper(),
+        account_balance_after=balance_after,
+    )
+    telemetry_snap = None
+    try:
+        runway = RunwayService(db).calculate_runway(current_user.id)
+        telemetry_snap = TelemetrySnapshot(
+            operational_free_cash=runway.operational_free_cash,
+            daily_safe_runway=runway.daily_safe_runway,
+            days_remaining=runway.days_remaining,
+            health_status=runway.health_status,
+        )
+    except Exception:
+        telemetry_snap = None
+    return DraftActionResponse(
+        draft=DraftSummary(**draft_dict), transaction=tx_summary, telemetry=telemetry_snap
+    )
+
+
+@dashboard_router.post("/ai-drafts/{draft_id}/cancel", response_model=DraftActionResponse)
+def cancel_ai_draft(
+    draft_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DraftActionResponse:
+    """Cancels a pending draft; writes nothing to the ledger (idempotent)."""
+    from rezekify.services.transaction_drafts import (
+        DraftValidationError,
+        cancel_draft,
+        serialize_draft,
+    )
+
+    try:
+        draft = cancel_draft(db, current_user.id, draft_id)
+    except DraftValidationError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return DraftActionResponse(draft=DraftSummary(**serialize_draft(db, draft)))
 
 
 @dashboard_router.post("/simulate-purchase", response_model=SimulatePurchaseResponse)

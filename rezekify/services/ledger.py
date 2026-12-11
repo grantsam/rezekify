@@ -5,6 +5,7 @@ from decimal import Decimal
 from typing import Optional
 from uuid import UUID
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session, selectinload
 
 from rezekify.db.models import (
@@ -30,6 +31,17 @@ class LedgerService:
     def __init__(self, db: Session, auto_commit: bool = True):
         self.db = db
         self.auto_commit = auto_commit
+
+    def _adjust_balance(self, account: Account, delta: Decimal) -> None:
+        """Atomically adjust a balance in SQL so concurrent writers cannot
+        lose updates through read-modify-write, on PostgreSQL or SQLite."""
+        self.db.execute(
+            update(Account)
+            .where(Account.id == account.id)
+            .values(current_balance=Account.current_balance + delta)
+            .execution_options(synchronize_session=False)
+        )
+        self.db.expire(account, ["current_balance"])
 
     def _maybe_commit(self) -> None:
         # ponytail: auto-commit hook; callers disable to manage multi-service UnitOfWork transactions.
@@ -72,10 +84,9 @@ class LedgerService:
                 raise ValueError("Kategori tidak ditemukan atau tidak dapat diakses.")
             if cat.category_type != "EXPENSE":
                 raise ValueError("Jenis kategori harus sesuai dengan transaksi pengeluaran.")
-        if account.account_type == AccountType.LIABILITY:
-            account.current_balance += amount
-        else:
-            account.current_balance -= amount
+        self._adjust_balance(
+            account, amount if account.account_type == AccountType.LIABILITY else -amount
+        )
 
         tx = Transaction(
             user_id=user_id,
@@ -145,10 +156,9 @@ class LedgerService:
                 raise ValueError("Kategori tidak ditemukan atau tidak dapat diakses.")
             if cat.category_type != "INCOME":
                 raise ValueError("Jenis kategori harus sesuai dengan transaksi pemasukan.")
-        if account.account_type == AccountType.LIABILITY:
-            account.current_balance -= amount
-        else:
-            account.current_balance += amount
+        self._adjust_balance(
+            account, -amount if account.account_type == AccountType.LIABILITY else amount
+        )
 
         tx = Transaction(
             user_id=user_id,
@@ -219,15 +229,12 @@ class LedgerService:
         from_acc = acc1 if acc1.id == from_account_id else acc2
         to_acc = acc2 if acc2.id == to_account_id else acc1
 
-        if from_acc.account_type == AccountType.LIABILITY:
-            from_acc.current_balance += amount
-        else:
-            from_acc.current_balance -= amount
-
-        if to_acc.account_type == AccountType.LIABILITY:
-            to_acc.current_balance -= amount
-        else:
-            to_acc.current_balance += amount
+        self._adjust_balance(
+            from_acc, amount if from_acc.account_type == AccountType.LIABILITY else -amount
+        )
+        self._adjust_balance(
+            to_acc, -amount if to_acc.account_type == AccountType.LIABILITY else amount
+        )
 
         tx = Transaction(
             user_id=user_id,

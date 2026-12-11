@@ -68,6 +68,12 @@ class VaultType(str, Enum):
     FIXED_BILL = "FIXED_BILL"
 
 
+class DraftStatus(str, Enum):
+    PENDING = "PENDING"
+    CONFIRMED = "CONFIRMED"
+    CANCELLED = "CANCELLED"
+
+
 class AIProvider(str, Enum):
     SYSTEM = "SYSTEM"
     CUSTOM = "CUSTOM"
@@ -180,6 +186,41 @@ class Transaction(Base):
     user = relationship("User", back_populates="transactions")
     ledger_entries = relationship("LedgerEntry", back_populates="transaction", cascade="all, delete-orphan")
     chat_message = relationship("ChatMessage", back_populates="transaction", uselist=False)
+
+
+class TransactionDraft(Base):
+    """AI-proposed transaction awaiting explicit user confirmation.
+
+    A draft never touches balances, the ledger, runway, or vaults. Only
+    confirm_draft() converts it into exactly one Transaction.
+    """
+
+    __tablename__ = "transaction_drafts"
+    __table_args__ = (
+        Index("idx_transaction_drafts_user_status", "user_id", "status"),
+        UniqueConstraint("transaction_id", name="uq_transaction_drafts_transaction"),
+    )
+    id = Column(GUID, primary_key=True, default=uuid.uuid4)
+    user_id = Column(GUID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    action = Column(String(20), nullable=False)  # expense | income | transfer
+    amount = Column(Numeric(15, 2), nullable=False)
+    account_id = Column(GUID, ForeignKey("accounts.id"), nullable=False)
+    to_account_id = Column(GUID, ForeignKey("accounts.id"), nullable=True)
+    category_id = Column(GUID, ForeignKey("categories.id"), nullable=True)
+    description = Column(Text, nullable=False)
+    source_channel = Column(String(20), nullable=False, default="WEB_AI")
+    raw_input_text = Column(Text, nullable=True)
+    warnings_json = Column(Text, nullable=True)
+    status = Column(
+        SQLEnum(DraftStatus, native_enum=False),
+        nullable=False,
+        default=DraftStatus.PENDING,
+    )
+    transaction_id = Column(
+        GUID, ForeignKey("transactions.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at = Column(DateTime(timezone=True), default=utc_now)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class LedgerEntry(Base):

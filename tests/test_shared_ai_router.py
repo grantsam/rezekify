@@ -58,6 +58,9 @@ def _seed_user_with_account(db_session, email: str = "shared@rezekify.id") -> Us
         current_balance=Decimal("1000000.00"),
     )
     db_session.add(acc)
+    from rezekify.db.models import Category, CategoryType
+
+    db_session.add(Category(user_id=user.id, name="Makanan", category_type=CategoryType.EXPENSE))
     db_session.commit()
     db_session.refresh(user)
     return user
@@ -371,8 +374,9 @@ def test_auto_failover_across_providers_in_single_turn(db_session):
             mime_type="image/jpeg",
         )
 
-    assert res["transaction"] is not None
-    assert Decimal(str(res["transaction"]["amount"])) == Decimal("25000")
+    assert res["transaction"] is None
+    assert res["draft"] is not None
+    assert Decimal(str(res["draft"]["amount"])) == Decimal("25000")
 
     db_session.refresh(k_oai)
     db_session.refresh(k_ant)
@@ -622,7 +626,8 @@ async def test_async_shared_auto_failover_and_audio(db_session):
 
     assert voice_res["success"] is True
     assert voice_res["transcription"] == "beli kopi 18 ribu pakai BCA"
-    assert Decimal(str(voice_res["transaction"]["amount"])) == Decimal("18000")
+    assert voice_res["transaction"] is None
+    assert Decimal(str(voice_res["draft"]["amount"])) == Decimal("18000")
 
 
 def test_mark_and_reset_key_cooldown_durations(db_session):

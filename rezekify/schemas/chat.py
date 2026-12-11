@@ -29,6 +29,26 @@ class TransactionSummary(BaseModel):
         return float(v) if v is not None else None
 
 
+class DraftSummary(BaseModel):
+    id: UUID
+    action: str
+    type: Optional[str] = None
+    amount: Decimal
+    account_name: Optional[str] = None
+    to_account_name: Optional[str] = None
+    category_name: Optional[str] = None
+    description: Optional[str] = None
+    status: str = "PENDING"
+    warnings: List[str] = []
+    transaction_id: Optional[UUID] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_serializer("amount", mode="plain")
+    def serialize_amount(self, v: Decimal) -> float:
+        return float(v)
+
+
 class TelemetrySnapshot(BaseModel):
     operational_free_cash: Decimal
     daily_safe_runway: Decimal
@@ -46,6 +66,7 @@ class EnrichedChatResponse(BaseModel):
     reply: str
     message_id: Optional[UUID] = None
     transaction: Optional[TransactionSummary] = None
+    draft: Optional[DraftSummary] = None
     telemetry: Optional[TelemetrySnapshot] = None
     transcription: Optional[str] = None
     traces: Optional[List[Dict[str, Any]]] = None
@@ -60,6 +81,7 @@ class ChatMessageResponse(BaseModel):
     content: str
     transaction_id: Optional[UUID] = None
     transaction: Optional[TransactionSummary] = None
+    draft: Optional[DraftSummary] = None
     metadata: Optional[Dict[str, Any]] = None
     created_at: datetime
 

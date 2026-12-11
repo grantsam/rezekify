@@ -1,0 +1,30 @@
+{"sample_id": "TXT-01", "input": "beli kopi susu di kantin 18 ribu, pakai tunai", "predicted_amount": 18000, "expected_amount": 18000, "correct": true}
+{"sample_id": "TXT-02", "input": "makan siang nasi ayam geprek 25000, pakai tunai", "predicted_amount": 25000, "expected_amount": 25000, "correct": true}
+{"sample_id": "TXT-03", "input": "isi bensin motor 45rb di pom dekat kampus, pakai tunai", "predicted_amount": 45000, "expected_amount": 45000, "correct": true}
+{"sample_id": "TXT-04", "input": "bayar parkir kampus 5.000, pakai tunai", "predicted_amount": 5000, "expected_amount": 5000, "correct": true}
+{"sample_id": "TXT-05", "input": "top up e-wallet 100.000 buat jajan minggu ini, pakai tunai", "predicted_amount": 100000, "expected_amount": 100000, "correct": true}
+{"sample_id": "TXT-06", "input": "beli pulsa 25rb, pakai tunai", "predicted_amount": 25000, "expected_amount": 25000, "correct": true}
+{"sample_id": "TXT-07", "input": "gaji part time bulan ini masuk 2 jt, pakai tunai", "predicted_amount": 2000000, "expected_amount": 2000000, "correct": true}
+{"sample_id": "TXT-08", "input": "bayar kos bulan desember 950.000, pakai tunai", "predicted_amount": 950000, "expected_amount": 950000, "correct": true}
+{"sample_id": "TXT-09", "input": "belanja sayur dan telur di pasar 67.500, pakai tunai", "predicted_amount": 67500, "expected_amount": 67500, "correct": true}
+{"sample_id": "TXT-10", "input": "nonton bioskop berdua habis 120rb, pakai tunai", "predicted_amount": 120000, "expected_amount": 120000, "correct": true}
+{"sample_id": "TXT-11", "input": "beli buku fotokopi materi kuliah 38 ribu, pakai tunai", "predicted_amount": 38000, "expected_amount": 38000, "correct": true}
+{"sample_id": "TXT-12", "input": "ojek online ke stasiun 17.500, pakai tunai", "predicted_amount": 17500, "expected_amount": 17500, "correct": true}
+{"sample_id": "TXT-13", "input": "transfer ke ibu 500rb, pakai tunai", "predicted_amount": 500000, "expected_amount": 500000, "correct": true}
+{"sample_id": "TXT-14", "input": "dapat kiriman dari orang tua Rp1.500.000, pakai tunai", "predicted_amount": 1500000, "expected_amount": 1500000, "correct": true}
+{"sample_id": "TXT-15", "input": "beli obat flu di apotek 32.000, pakai tunai", "predicted_amount": 32000, "expected_amount": 32000, "correct": true}
+{"sample_id": "TXT-16", "input": "langganan spotify premium 54.990, pakai tunai", "predicted_amount": 54990, "expected_amount": 54990, "correct": true}
+{"sample_id": "TXT-17", "input": "makan bakso 2 porsi total 30 ribu, pakai tunai", "predicted_amount": 30000, "expected_amount": 30000, "correct": true}
+{"sample_id": "TXT-18", "input": "beli tiket kereta pulang kampung 185.000, pakai tunai", "predicted_amount": 185000, "expected_amount": 185000, "correct": true}
+{"sample_id": "TXT-19", "input": "print tugas 40 halaman kena 20rb, pakai tunai", "predicted_amount": 20000, "expected_amount": 20000, "correct": true}
+{"sample_id": "TXT-20", "input": "bayar listrik token 200.000, pakai tunai", "predicted_amount": 200000, "expected_amount": 200000, "correct": true}
+{"sample_id": "TXT-21", "input": "beli sepatu lari diskon jadi 349rb, pakai tunai", "predicted_amount": 349000, "expected_amount": 349000, "correct": true}
+{"sample_id": "TXT-22", "input": "ngopi sama teman, patungan aku bayar 42.000, pakai tunai", "predicted_amount": 42000, "expected_amount": 42000, "correct": true}
+{"sample_id": "TXT-23", "input": "servis motor ganti oli 85 ribu, pakai tunai", "predicted_amount": 85000, "expected_amount": 85000, "correct": true}
+{"sample_id": "TXT-24", "input": "jual buku bekas laku 75rb, pakai tunai", "predicted_amount": 75000, "expected_amount": 75000, "correct": true}
+{"sample_id": "TXT-25", "input": "beli skincare 129.000 di marketplace, pakai tunai", "predicted_amount": 129000, "expected_amount": 129000, "correct": true}
+{"sample_id": "TXT-26", "input": "isi galon air 2 kali, total 16 ribu, pakai tunai", "predicted_amount": 16000, "expected_amount": 16000, "correct": true}
+{"sample_id": "TXT-27", "input": "bayar iuran kas kelas 10rb, pakai tunai", "predicted_amount": 10000, "expected_amount": 10000, "correct": true}
+{"sample_id": "TXT-28", "input": "pesan makanan online ongkirnya doang 9.000, makanannya 41.000 jadi total yang kubayar 50.000, pakai tunai", "predicted_amount": 50000, "expected_amount": 50000, "correct": true}
+{"sample_id": "TXT-29", "input": "beli kado buat teman 150rb, pakai tunai", "predicted_amount": 150000, "expected_amount": 150000, "correct": true}
+{"sample_id": "TXT-30", "input": "dapat cashback e-wallet 12.500, pakai tunai", "predicted_amount": 12500, "expected_amount": 12500, "correct": true}

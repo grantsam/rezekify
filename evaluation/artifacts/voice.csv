@@ -1,0 +1,21 @@
+sample_id,modality,file,script,type,amount_idr,expected_category,source,tts_engine,tts_lang
+VOI-01,voice,voice/VOI-01.mp3,Beli kopi delapan belas ribu rupiah,expense,18000,Makanan & Minuman,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-02,voice,voice/VOI-02.mp3,Makan siang habis dua puluh lima ribu,expense,25000,Makanan & Minuman,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-03,voice,voice/VOI-03.mp3,Isi bensin motor empat puluh lima ribu,expense,45000,Transportasi,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-04,voice,voice/VOI-04.mp3,Bayar parkir lima ribu rupiah,expense,5000,Transportasi,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-05,voice,voice/VOI-05.mp3,Top up e-wallet seratus ribu,expense,100000,Belanja,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-06,voice,voice/VOI-06.mp3,Beli pulsa dua puluh lima ribu,expense,25000,Tagihan & Utilitas,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-07,voice,voice/VOI-07.mp3,Bayar kos bulan ini sembilan ratus lima puluh ribu,expense,950000,Tagihan & Utilitas,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-08,voice,voice/VOI-08.mp3,Belanja di pasar enam puluh tujuh ribu lima ratus,expense,67500,Belanja,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-09,voice,voice/VOI-09.mp3,Nonton bioskop seratus dua puluh ribu,expense,120000,Hiburan,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-10,voice,voice/VOI-10.mp3,Ojek online ke stasiun tujuh belas ribu lima ratus,expense,17500,Transportasi,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-11,voice,voice/VOI-11.mp3,Transfer ke ibu lima ratus ribu rupiah,expense,500000,Transfer,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-12,voice,voice/VOI-12.mp3,Beli obat di apotek tiga puluh dua ribu,expense,32000,Kesehatan,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-13,voice,voice/VOI-13.mp3,Makan bakso dua porsi total tiga puluh ribu,expense,30000,Makanan & Minuman,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-14,voice,voice/VOI-14.mp3,Beli tiket kereta seratus delapan puluh lima ribu,expense,185000,Transportasi,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-15,voice,voice/VOI-15.mp3,Bayar token listrik dua ratus ribu,expense,200000,Tagihan & Utilitas,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-16,voice,voice/VOI-16.mp3,Gaji part time masuk dua juta rupiah,income,2000000,Pemasukan,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-17,voice,voice/VOI-17.mp3,Servis motor ganti oli delapan puluh lima ribu,expense,85000,Transportasi,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-18,voice,voice/VOI-18.mp3,Beli skincare seratus dua puluh sembilan ribu,expense,129000,Belanja,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-19,voice,voice/VOI-19.mp3,Print tugas kena dua puluh ribu,expense,20000,Pendidikan,synthetic TTS,gTTS (Google Translate TTS),id
+VOI-20,voice,voice/VOI-20.mp3,Dapat kiriman dari orang tua satu juta lima ratus ribu,income,1500000,Pemasukan,synthetic TTS,gTTS (Google Translate TTS),id

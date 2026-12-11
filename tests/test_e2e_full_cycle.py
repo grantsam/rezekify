@@ -104,7 +104,16 @@ def test_full_system_e2e(client):
     assert summary1["upcoming_bills"][0]["name"] == "Sewa Kos"
     initial_daily_runway = Decimal(str(summary1["daily_safe_runway"]))
 
-    # 5. Simulate and Record Natural Language Expense via AI Omni-Input
+    # Categories must exist before AI proposals can become drafts
+    for cat_name in ("Pendidikan", "Konsumsi"):
+        cat_res = client.post(
+            "/api/v1/categories",
+            json={"name": cat_name, "category_type": "EXPENSE"},
+            headers=headers,
+        )
+        assert cat_res.status_code == 200
+
+    # 5. AI Omni-Input creates a draft; explicit confirmation records it
     with pytest.MonkeyPatch.context() as mp:
         from rezekify.agent.orchestrator import AgentOrchestrator
         # Mock entity extraction to test deterministic integration
@@ -129,8 +138,19 @@ def test_full_system_e2e(client):
             headers=headers,
         )
         assert chat_res.status_code == 200
-        assert "Tercatat" in chat_res.json()["reply"]
+        assert "Draf transaksi" in chat_res.json()["reply"]
         assert "Beli Buku Referensi" in chat_res.json()["reply"]
+        assert chat_res.json()["transaction"] is None
+        draft_id = chat_res.json()["draft"]["id"]
+        # Balance unchanged before confirmation
+        pre_dash = client.get("/api/v1/dashboard/summary", headers=headers)
+        assert Decimal(str(pre_dash.json()["total_liquid_cash"])) == Decimal("2000000.00")
+        confirm_res = client.post(
+            f"/api/v1/dashboard/ai-drafts/{draft_id}/confirm", headers=headers
+        )
+        assert confirm_res.status_code == 200
+        assert confirm_res.json()["draft"]["status"] == "CONFIRMED"
+        assert confirm_res.json()["transaction"] is not None
 
     # 6. Check Updated Runway Telemetry
     # Operational free cash should now be 1,400,000 - 100,000 = 1,300,000
@@ -221,9 +241,16 @@ def test_full_system_e2e(client):
         expense_reply = tg_gateway.process_text_message(
             chat_id=chat_id, text="ngopi sore 25rb gopay"
         )
-        assert "Tercatat" in expense_reply
+        assert "Draf Transaksi" in expense_reply
         assert "Kopi Sore" in expense_reply
         assert "Rp 25,000" in expense_reply
+        import re
+
+        tg_draft_id = re.search(r"/konfirmasi ([0-9a-f-]{36})", expense_reply).group(1)
+        confirm_reply = tg_gateway.process_text_message(
+            chat_id=chat_id, text=f"/konfirmasi {tg_draft_id}"
+        )
+        assert "Transaksi tercatat" in confirm_reply
 
         # Step D: Final check on Dashboard API reflecting Telegram expense
         final_dash = client.get("/api/v1/dashboard/summary", headers=headers)
@@ -256,6 +283,9 @@ def test_e2e_voice_note_ingestion_and_runway_update(client):
             is_active=True,
         )
         db.add(account)
+        from rezekify.db.models import Category, CategoryType
+
+        db.add(Category(user_id=user.id, name="Konsumsi", category_type=CategoryType.EXPENSE))
         db.commit()
         db.refresh(account)
 
@@ -288,12 +318,20 @@ def test_e2e_voice_note_ingestion_and_runway_update(client):
         mock_downloader.assert_called_once_with("telegram_voice_ogg_file_88")
         mock_agent.process_audio.assert_called_once()
 
-        # Assert transcription header and recorded expense amount in reply
+        # Voice extraction becomes a pending draft, not a committed expense
         assert '🎙️ Transkripsi: "makan malam 50000 bca"' in reply
-        assert "Tercatat" in reply
+        assert "Draf Transaksi" in reply
         assert "Rp 50,000" in reply
+        db.refresh(account)
+        assert account.current_balance == Decimal("1000000.00")
 
-        # Assert account balance decreased from Rp 1.000.000 to Rp 950.000
+        import re
+
+        voice_draft_id = re.search(r"/konfirmasi ([0-9a-f-]{36})", reply).group(1)
+        confirm_reply = gateway.process_text_message(
+            chat_id=88776655, text=f"/konfirmasi {voice_draft_id}"
+        )
+        assert "Transaksi tercatat" in confirm_reply
         db.refresh(account)
         assert account.current_balance == Decimal("950000.00")
     finally:

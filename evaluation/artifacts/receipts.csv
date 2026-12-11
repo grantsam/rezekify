@@ -1,0 +1,31 @@
+sample_id,modality,file,source,row_idx,image_id,total_price_raw,amount_idr,parse_rule,subtotal_raw,discount_raw,tax_raw,service_charge_raw,etc_raw,cash_raw,change_raw,image_bytes
+RCP-01,receipt,receipts/RCP-01.jpg,CORD v2 test split,0,0,60.000,60000,thousands_sep,60.000,-60.000,5.455,,,,,25639
+RCP-02,receipt,receipts/RCP-02.jpg,CORD v2 test split,1,1,91000,91000,plain,,,,,,91000,,56652
+RCP-03,receipt,receipts/RCP-03.jpg,CORD v2 test split,2,2,"28,000",28000,thousands_sep,"28,000",,,,,"100,000","72,000",67501
+RCP-04,receipt,receipts/RCP-04.jpg,CORD v2 test split,3,3,"11,000",11000,thousands_sep,"11,000",,,,,"11,000",,68697
+RCP-05,receipt,receipts/RCP-05.jpg,CORD v2 test split,4,4,"174,600",174600,thousands_sep,"194,000","19,400",,,,"200,000","25,400",82517
+RCP-06,receipt,receipts/RCP-06.jpg,CORD v2 test split,5,5,31.000,31000,thousands_sep,28.182,,2.818,,,31.000,,504070
+RCP-07,receipt,receipts/RCP-07.jpg,CORD v2 test split,6,6,"46,000",46000,thousands_sep,,,,,,"50,000","4,000",118123
+RCP-08,receipt,receipts/RCP-08.jpg,CORD v2 test split,7,7,"111,000",111000,thousands_sep,"100,909",,"10,091",,,"Rp. 111,000",,67538
+RCP-09,receipt,receipts/RCP-09.jpg,CORD v2 test split,8,8,"50,000",50000,thousands_sep,"45,455",,"4,545",,0,,,107110
+RCP-10,receipt,receipts/RCP-10.jpg,CORD v2 test split,10,10,"17,000",17000,thousands_sep,"17,000",,,,,"20,000","3,000",45024
+RCP-11,receipt,receipts/RCP-11.jpg,CORD v2 test split,11,11,"230,000",230000,thousands_sep,,,,,,"230,000",0,73683
+RCP-12,receipt,receipts/RCP-12.jpg,CORD v2 test split,12,12,"120,000",120000,thousands_sep,,,,,,,0,36321
+RCP-13,receipt,receipts/RCP-13.jpg,CORD v2 test split,13,13,51.300,51300,thousands_sep,"['46.636', '46.636']",,4.664,,,52.000,700,93557
+RCP-14,receipt,receipts/RCP-14.jpg,CORD v2 test split,14,14,"281,435",281435,thousands_sep,"238,000",,"25,585","17,850",,"200,000","18,565",239196
+RCP-15,receipt,receipts/RCP-15.jpg,CORD v2 test split,15,15,63.000,63000,thousands_sep,,,,,,70.000,7.000,46738
+RCP-16,receipt,receipts/RCP-16.jpg,CORD v2 test split,16,16,"70,000",70000,thousands_sep,"63,636",,"6,364",,0,"100,000","30,000",111051
+RCP-17,receipt,receipts/RCP-17.jpg,CORD v2 test split,17,17,"Rp. 91,000",91000,thousands_sep,"91,000",(0),,,,,,74449
+RCP-18,receipt,receipts/RCP-18.jpg,CORD v2 test split,18,18,156000,156000,plain,,,,,,156000,Rp. 0,50157
+RCP-19,receipt,receipts/RCP-19.jpg,CORD v2 test split,19,19,176000,176000,plain,160000,,16000,,,,,30537
+RCP-20,receipt,receipts/RCP-20.jpg,CORD v2 test split,20,20,"377,859",377859,thousands_sep,"325,600",,"34,351","17,908",,,,90852
+RCP-21,receipt,receipts/RCP-21.jpg,CORD v2 test split,21,21,Rp 38.000,38000,thousands_sep,,,,,,Rp 50.000,Rp 12.000,106474
+RCP-22,receipt,receipts/RCP-22.jpg,CORD v2 test split,22,22,"40,000",40000,thousands_sep,,,,,,"100,000","60,000",71574
+RCP-23,receipt,receipts/RCP-23.jpg,CORD v2 test split,23,23,"63,000",63000,thousands_sep,,,,,,"70,000","7,000",69538
+RCP-24,receipt,receipts/RCP-24.jpg,CORD v2 test split,24,24,Rp.118.000,118000,thousands_sep,,,,,,,,51671
+RCP-25,receipt,receipts/RCP-25.jpg,CORD v2 test split,25,25,"43,000",43000,thousands_sep,,,,,,"50,000","7,000",88522
+RCP-26,receipt,receipts/RCP-26.jpg,CORD v2 test split,26,26,Rp 138.000,138000,thousands_sep,Rp 138.000,,,,,Rp 138.000,Rp 0,46560
+RCP-27,receipt,receipts/RCP-27.jpg,CORD v2 test split,27,27,"61,600",61600,thousands_sep,"56,000",,"5,600",,,"61,600",,74629
+RCP-28,receipt,receipts/RCP-28.jpg,CORD v2 test split,28,28,"426,195",426195,thousands_sep,"369,000",0,"38,745","18,450",,,,132473
+RCP-29,receipt,receipts/RCP-29.jpg,CORD v2 test split,29,29,"145,900",145900,thousands_sep,"132,636",,"13,264",,,,,79415
+RCP-30,receipt,receipts/RCP-30.jpg,CORD v2 test split,30,30,"31,500",31500,thousands_sep,"28,636",,"2,864",,,"50,000","18,500",74705

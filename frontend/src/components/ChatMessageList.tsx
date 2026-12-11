@@ -3,6 +3,7 @@ import { Sparkles, ArrowRight, Copy, Check, ChevronDown, ChevronUp, Loader2, Ale
 import { ChatMessageItem } from '../types/api';
 import { useToast } from '../context/ToastContext';
 import { ChatTransactionCard } from './ChatTransactionCard';
+import { ChatDraftCard } from './ChatDraftCard';
 
 export interface ChatMessageListProps {
   messages: ChatMessageItem[];
@@ -14,6 +15,8 @@ export interface ChatMessageListProps {
   loadOlderError?: string | null;
   onLoadOlder?: () => void;
   onCancelTransaction: (transactionId: string) => Promise<void> | void;
+  onConfirmDraft?: (draftId: string) => Promise<void> | void;
+  onCancelDraft?: (draftId: string) => Promise<void> | void;
   onViewLedger?: () => void;
   onSelectPrompt?: (prompt: string) => void;
 }
@@ -30,7 +33,7 @@ const TRACE_STEP_LABELS: Record<string, string> = {
   get_dashboard_summary: 'Memeriksa ringkasan kondisi keuangan Anda',
   get_accounts: 'Memeriksa daftar rekening Anda',
   get_vaults: 'Memeriksa daftar Pos Dana Anda',
-  record_transaction: 'Mencatat transaksi baru ke rekening Anda',
+  record_transaction: 'Menyiapkan draf transaksi untuk konfirmasi Anda',
   create_transaction: 'Mencatat transaksi baru ke rekening Anda',
   get_transactions: 'Membaca Riwayat Transaksi Anda',
   get_categories: 'Memeriksa daftar kategori anggaran Anda',
@@ -63,6 +66,8 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   loadOlderError = null,
   onLoadOlder,
   onCancelTransaction,
+  onConfirmDraft,
+  onCancelDraft,
   onViewLedger,
   onSelectPrompt,
 }) => {
@@ -358,6 +363,10 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
               <div className="rounded-2xl rounded-tl-xs bg-white dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 px-4 py-3 text-xs sm:text-sm text-slate-900 dark:text-white font-medium shadow-md shadow-black/5 leading-relaxed whitespace-pre-wrap break-words select-text cursor-text">
                 {msg.content}
               </div>
+
+              {msg.draft && onConfirmDraft && onCancelDraft && (
+                <ChatDraftCard draft={msg.draft} onConfirm={onConfirmDraft} onCancel={onCancelDraft} />
+              )}
 
               {msg.transaction && (
                 <ChatTransactionCard

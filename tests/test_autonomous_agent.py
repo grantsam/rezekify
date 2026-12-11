@@ -127,7 +127,7 @@ def test_autonomous_react_loop_capped_at_max_turns(db_session: Session, autonomo
 
 
 def test_autonomous_react_loop_record_transaction_mutation(db_session: Session, autonomous_env: User):
-    """Verifies ReAct loop executing record_transaction mutations and capturing tx metadata."""
+    """record_transaction in the ReAct loop creates a pending draft, not a mutation."""
     mock_agent = MagicMock(spec=ReActAgent)
     mock_agent.process_input.side_effect = [
         {
@@ -159,14 +159,14 @@ def test_autonomous_react_loop_record_transaction_mutation(db_session: Session, 
         prompt="Catat makan siang ayam geprek 35rb pake BCA",
     )
 
-    assert "Tercatat pengeluaran Rp 35.000" in res["reply"]
-    assert res["transaction_id"] is not None
-    assert res["transaction"]["amount"] == Decimal("35000")
+    assert res["transaction_id"] is None
+    assert res["transaction"] is None
+    assert res["draft"]["amount"] == Decimal("35000")
+    assert res["draft"]["status"] == "PENDING"
     assert res["hops"] == 2
 
-    # Check database account balance
     acc = db_session.query(Account).filter_by(user_id=autonomous_env.id, name="BCA").one()
-    assert acc.current_balance == Decimal("2965000.00")
+    assert acc.current_balance == Decimal("3000000.00")
 
 
 def test_autonomous_react_loop_comparative_inquiry(db_session: Session, autonomous_env: User):
@@ -361,7 +361,7 @@ def test_e2e_what_if_simulation_with_thaler_nudge(db_session: Session, autonomou
 
 
 def test_e2e_operator_mutation_with_telemetry_reflection(db_session: Session, autonomous_env: User):
-    """Scenario C: Operator mutation with immediate runway telemetry reflection."""
+    """Scenario C: Operator proposal held as draft; telemetry reflects no mutation."""
     mock_agent = MagicMock(spec=ReActAgent)
     mock_agent.process_input.side_effect = [
         {
@@ -393,13 +393,13 @@ def test_e2e_operator_mutation_with_telemetry_reflection(db_session: Session, au
         prompt="Catat makan warteg 30rb pakai BCA",
     )
 
-    assert "Berhasil mencatat" in res["reply"]
-    assert res["transaction"] is not None
-    assert res["transaction"]["amount"] == Decimal("30000.00")
+    assert res["transaction"] is None
+    assert res["draft"] is not None
+    assert res["draft"]["amount"] == Decimal("30000.00")
+    assert res["telemetry"] is not None
 
-    # Verify balance was updated
     acc = db_session.query(Account).filter_by(user_id=autonomous_env.id, name="BCA").one()
-    assert acc.current_balance == Decimal("2970000.00")
+    assert acc.current_balance == Decimal("3000000.00")
 
 
 def test_autonomous_react_loop_passes_user_context_runway_report(db_session: Session, autonomous_env: User):

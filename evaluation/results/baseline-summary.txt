@@ -1,0 +1,5 @@
+Rule-based amount-extraction baseline (baseline_rule_based.py)
+Ground truth: artifacts/ground-truth.csv
+Scope: modality=text rows only; scored on nominal amount only.
+Correct: 30/30 (100.0%)
+Failures: none

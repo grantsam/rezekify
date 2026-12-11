@@ -16,10 +16,7 @@ from rezekify.services.vault_distribution import (
     calculate_priority_bills_distribution,
     calculate_proportional_distribution,
 )
-from rezekify.services.vault_reconciliation import (
-    VaultReconciliationService,
-    advance_one_month,
-)
+from rezekify.services.vault_reconciliation import advance_one_month
 
 
 AGENT_TOOL_DEFINITIONS: List[Dict[str, Any]] = [
@@ -113,7 +110,7 @@ AGENT_TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     },
     {
         "name": "record_transaction",
-        "description": "Executes double-entry transaction mutation (expense, income, or transfer) altering account balances persistently.",
+        "description": "Proposes a transaction draft (expense, income, or transfer) for explicit user confirmation. Does not alter balances or the ledger until the user confirms the draft.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -492,168 +489,45 @@ class AgentToolDispatcher:
         }
 
     def _dispatch_record_transaction(self, user_id: UUID, arguments: Dict[str, Any]) -> Dict[str, Any]:
+        """Create a confirmation draft; never writes the ledger directly.
+
+        The model proposes structured arguments, the semantic gate validates
+        them against the user's own accounts and categories, and only an
+        explicit user confirmation converts the draft into a transaction.
+        """
+        from rezekify.services.transaction_drafts import (
+            DraftValidationError,
+            create_draft,
+            serialize_draft,
+        )
+
         validated = RecordTransactionArgs(**arguments)
-
-        if validated.account_name:
-            validated.account_name = validated.account_name.replace("%", "").replace("_", "").strip()
-        if validated.from_account:
-            validated.from_account = validated.from_account.replace("%", "").replace("_", "").strip()
-        if validated.category_name:
-            validated.category_name = validated.category_name.replace("%", "").replace("_", "").strip()
-        if validated.to_account:
-            validated.to_account = validated.to_account.replace("%", "").replace("_", "").strip()
-        if validated.to_account_name:
-            validated.to_account_name = validated.to_account_name.replace("%", "").replace("_", "").strip()
-
-        acc_lookup = validated.account_name or validated.from_account
-        account = None
-        if acc_lookup:
-            account = (
-                self.db.query(Account)
-                .filter(Account.user_id == user_id, Account.is_active.is_(True), Account.name.ilike(acc_lookup))
-                .first()
-            )
-            if not account:
-                account = (
-                    self.db.query(Account)
-                    .filter(Account.user_id == user_id, Account.is_active.is_(True), Account.name.ilike(f"%{acc_lookup}%"))
-                    .first()
-                )
-        if not account:
-            err_msg = f"Akun '{acc_lookup or ''}' tidak ditemukan."
-            return {
-                "status": "error",
-                "message": err_msg,
-                "error": err_msg,
-            }
-
-        action = validated.action.lower()
-        category = None
-        recon_res = None
-        matched_vault = None
-        if action == "expense":
-            # ponytail: heuristic fixed bill vault matching; upgrade to semantic embedding if alias ambiguity increases.
-            recon_service = VaultReconciliationService(self.db)
-            matched_vault = recon_service.find_matching_fixed_bill_vault(
+        try:
+            draft = create_draft(
+                self.db,
                 user_id=user_id,
-                description=validated.description or "Transaksi",
+                action=validated.action,
                 amount=validated.amount,
-            )
-            cat_name = validated.category_name or "Umum"
-            category = (
-                self.db.query(Category)
-                .filter(
-                    Category.user_id == user_id,
-                    Category.category_type == CategoryType.EXPENSE,
-                    Category.name.ilike(f"%{cat_name}%"),
-                )
-                .first()
-            )
-            if not category:
-                category = Category(user_id=user_id, name=cat_name, category_type=CategoryType.EXPENSE)
-                self.db.add(category)
-                self.db.flush()
-
-            tx = self.ledger_service.record_expense(
-                user_id=user_id,
-                account_id=account.id,
-                category_id=category.id,
-                amount=validated.amount,
+                account_name=validated.account_name or validated.from_account,
+                category_name=validated.category_name,
                 description=validated.description,
-                vault_id=matched_vault.id if matched_vault else None,
+                to_account_name=validated.to_account_name or validated.to_account,
+                source_channel="AI_AGENT",
             )
-            if matched_vault:
-                recon_res = recon_service.reconcile_fixed_bill_vault(
-                    user_id=user_id,
-                    vault=matched_vault,
-                    transaction=tx,
-                    amount=validated.amount,
-                )
-                self.db.commit()
-        elif action == "income":
-            cat_name = validated.category_name or "Pemasukan Lain"
-            category = (
-                self.db.query(Category)
-                .filter(
-                    Category.user_id == user_id,
-                    Category.category_type == CategoryType.INCOME,
-                    Category.name.ilike(f"%{cat_name}%"),
-                )
-                .first()
-            )
-            if not category:
-                category = Category(user_id=user_id, name=cat_name, category_type=CategoryType.INCOME)
-                self.db.add(category)
-                self.db.flush()
-
-            tx = self.ledger_service.record_income(
-                user_id=user_id,
-                account_id=account.id,
-                category_id=category.id,
-                amount=validated.amount,
-                description=validated.description,
-            )
-        elif action == "transfer":
-            to_lookup = validated.to_account_name or validated.to_account
-            if not to_lookup:
-                err_msg = "to_account_name wajib untuk transfer."
-                return {"status": "error", "message": err_msg, "error": err_msg}
-            to_acc = (
-                self.db.query(Account)
-                .filter(Account.user_id == user_id, Account.is_active.is_(True), Account.name.ilike(to_lookup))
-                .first()
-            )
-            if not to_acc:
-                to_acc = (
-                    self.db.query(Account)
-                    .filter(Account.user_id == user_id, Account.is_active.is_(True), Account.name.ilike(f"%{to_lookup}%"))
-                    .first()
-                )
-            if not to_acc or to_acc.id == account.id:
-                err_msg = "Akun tujuan transfer tidak valid atau sama dengan sumber."
-                return {"status": "error", "message": err_msg, "error": err_msg}
-
-            tx = self.ledger_service.record_transfer(
-                user_id=user_id,
-                from_account_id=account.id,
-                to_account_id=to_acc.id,
-                amount=validated.amount,
-                description=validated.description,
-            )
-        else:
-            err_msg = f"Action '{action}' tidak didukung."
-            return {"status": "error", "message": err_msg, "error": err_msg}
-
-        self.db.refresh(account)
-        category_name = category.name if category else ("Transfer" if action == "transfer" else None)
-        msg = f"Transaksi {action} berhasil dicatat."
-        res: Dict[str, Any] = {
-            "status": "success",
+        except DraftValidationError as exc:
+            self.db.rollback()
+            return {"status": "error", "message": str(exc), "error": str(exc)}
+        draft_dict = serialize_draft(self.db, draft)
+        msg = (
+            "Draf transaksi dibuat dan menunggu konfirmasi pengguna. "
+            "Saldo dan buku besar belum berubah; jangan menyatakan transaksi sudah tercatat."
+        )
+        return {
+            "status": "draft_created",
             "message": msg,
-            "transaction": {
-                "id": str(tx.id),
-                "action": action,
-                "type": action.upper(),
-                "amount": validated.amount,
-                "account_name": account.name,
-                "category_name": category_name,
-                "description": validated.description,
-                "account_balance_after": account.current_balance,
-            },
+            "draft": draft_dict,
+            "transaction": None,
         }
-
-        if matched_vault and recon_res:
-            reconciled_vault = {
-                "id": str(matched_vault.id),
-                "name": matched_vault.name,
-                "previous_due_date": str(recon_res.previous_due_date) if recon_res.previous_due_date else None,
-                "new_due_date": str(recon_res.new_due_date) if recon_res.new_due_date else None,
-                "settled_amount": recon_res.settled_amount or validated.amount,
-            }
-            res["transaction"]["reconciled_vault"] = reconciled_vault
-            res["message"] += f" Tagihan '{matched_vault.name}' otomatis diselesaikan & jatuh tempo bergulir ke {recon_res.new_due_date}."
-
-        return res
 
     def _dispatch_manage_vault(self, user_id: UUID, arguments: Dict[str, Any]) -> Dict[str, Any]:
         """Dispatches vault operations: deposit, pay_bill, toggle_lock, and check_status.

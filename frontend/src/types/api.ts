@@ -452,11 +452,32 @@ export interface TelemetrySnapshot {
   health_status: 'HEALTHY' | 'WARNING' | 'CRITICAL';
 }
 
+export interface DraftSummary {
+  id: string;
+  action: string;
+  type?: string | null;
+  amount: number;
+  account_name?: string | null;
+  to_account_name?: string | null;
+  category_name?: string | null;
+  description?: string | null;
+  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | string;
+  warnings?: string[];
+  transaction_id?: string | null;
+}
+
+export interface DraftActionResponse {
+  draft: DraftSummary;
+  transaction?: TransactionSummary | null;
+  telemetry?: TelemetrySnapshot | null;
+}
+
 export interface EnrichedChatResponse {
   reply: string;
   thought?: string | null;
   message_id?: string | null;
   transaction?: TransactionSummary | null;
+  draft?: DraftSummary | null;
   telemetry?: TelemetrySnapshot | null;
   transcription?: string | null;
   traces?: Array<{ hop?: number; thought?: string; tool_name?: string; tool_args?: any; observation?: any }>;
@@ -468,6 +489,7 @@ export interface ChatMessageItem {
   content: string;
   transaction_id?: string | null;
   transaction?: TransactionSummary | null;
+  draft?: DraftSummary | null;
   metadata?: Record<string, any> | null;
   created_at: string;
 }

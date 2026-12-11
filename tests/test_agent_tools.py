@@ -28,7 +28,12 @@ def seeded_tools_db(db_session: Session, sample_user: User):
         name="Makanan",
         category_type=CategoryType.EXPENSE,
     )
-    db_session.add_all([acc, cat])
+    income_cat = Category(
+        user_id=sample_user.id,
+        name="Gaji",
+        category_type=CategoryType.INCOME,
+    )
+    db_session.add_all([acc, cat, income_cat])
     db_session.commit()
     return sample_user
 
@@ -92,7 +97,7 @@ def test_dispatcher_simulate_purchase(db_session: Session, seeded_tools_db: User
 
 
 def test_dispatcher_record_transaction(db_session: Session, seeded_tools_db: User):
-    """Verifies record_transaction executes atomic double-entry mutation."""
+    """record_transaction creates a pending draft; only confirmation mutates the ledger."""
     dispatcher = AgentToolDispatcher(db_session)
     args = {
         "action": "expense",
@@ -103,12 +108,21 @@ def test_dispatcher_record_transaction(db_session: Session, seeded_tools_db: Use
     }
     result = dispatcher.dispatch(seeded_tools_db.id, "record_transaction", args)
 
-    assert result["status"] == "success"
-    assert result["transaction"]["amount"] == Decimal("50000.00")
-    assert result["transaction"]["account_name"] == "BCA"
+    assert result["status"] == "draft_created"
+    assert result["transaction"] is None
+    assert result["draft"]["amount"] == Decimal("50000.00")
+    assert result["draft"]["account_name"] == "BCA"
 
-    # Verify balance was updated
+    # Balance unchanged until the user confirms the draft
     acc = db_session.query(Account).filter_by(user_id=seeded_tools_db.id, name="BCA").one()
+    assert acc.current_balance == Decimal("2000000.00")
+
+    from uuid import UUID
+
+    from rezekify.services.transaction_drafts import confirm_draft
+
+    confirm_draft(db_session, seeded_tools_db.id, UUID(result["draft"]["id"]))
+    db_session.refresh(acc)
     assert acc.current_balance == Decimal("1950000.00")
 
 
@@ -124,9 +138,17 @@ def test_dispatcher_record_transaction_income(db_session: Session, seeded_tools_
     }
     result = dispatcher.dispatch(seeded_tools_db.id, "record_transaction", args)
 
-    assert result["status"] == "success"
-    assert result["transaction"]["amount"] == Decimal("300000.00")
+    assert result["status"] == "draft_created"
+    assert result["draft"]["amount"] == Decimal("300000.00")
     acc = db_session.query(Account).filter_by(user_id=seeded_tools_db.id, name="BCA").one()
+    assert acc.current_balance == Decimal("2000000.00")
+
+    from uuid import UUID
+
+    from rezekify.services.transaction_drafts import confirm_draft
+
+    confirm_draft(db_session, seeded_tools_db.id, UUID(result["draft"]["id"]))
+    db_session.refresh(acc)
     assert acc.current_balance == Decimal("2300000.00")
 
 
@@ -151,9 +173,19 @@ def test_dispatcher_record_transaction_transfer(db_session: Session, seeded_tool
     }
     result = dispatcher.dispatch(seeded_tools_db.id, "record_transaction", args)
 
-    assert result["status"] == "success"
+    assert result["status"] == "draft_created"
     acc_bca = db_session.query(Account).filter_by(user_id=seeded_tools_db.id, name="BCA").one()
     acc_gopay = db_session.query(Account).filter_by(user_id=seeded_tools_db.id, name="GoPay").one()
+    assert acc_bca.current_balance == Decimal("2000000.00")
+    assert acc_gopay.current_balance == Decimal("50000.00")
+
+    from uuid import UUID
+
+    from rezekify.services.transaction_drafts import confirm_draft
+
+    confirm_draft(db_session, seeded_tools_db.id, UUID(result["draft"]["id"]))
+    db_session.refresh(acc_bca)
+    db_session.refresh(acc_gopay)
     assert acc_bca.current_balance == Decimal("1900000.00")
     assert acc_gopay.current_balance == Decimal("150000.00")
 
@@ -237,8 +269,8 @@ def test_dispatcher_wildcard_stripping(db_session: Session, seeded_tools_db: Use
         "description": "Wildcard test",
     }
     result = dispatcher.dispatch(seeded_tools_db.id, "record_transaction", args)
-    assert result["status"] == "success"
-    assert result["transaction"]["account_name"] == "BCA"
+    assert result["status"] == "draft_created"
+    assert result["draft"]["account_name"] == "BCA"
 
     # Also test transfer with from_account and to_account with wildcards
     acc_dest = Account(
@@ -258,11 +290,11 @@ def test_dispatcher_wildcard_stripping(db_session: Session, seeded_tools_db: Use
         "description": "Transfer wildcard test",
     }
     res_transfer = dispatcher.dispatch(seeded_tools_db.id, "record_transaction", transfer_args)
-    assert res_transfer["status"] == "success"
+    assert res_transfer["status"] == "draft_created"
 
 
 def test_dispatcher_category_type_constraint(db_session: Session, seeded_tools_db: User):
-    """Verifies expense/income lookups constrain category_type matching."""
+    """Expense under an income-only category is rejected, never auto-created."""
     # Seed an income category with name "Bonus"
     income_cat = Category(
         user_id=seeded_tools_db.id,
@@ -282,13 +314,12 @@ def test_dispatcher_category_type_constraint(db_session: Session, seeded_tools_d
         "description": "Expense Bonus test",
     }
     result = dispatcher.dispatch(seeded_tools_db.id, "record_transaction", args)
-    assert result["status"] == "success"
+    assert result["status"] == "error"
+    assert "tidak ditemukan" in result["message"]
 
-    # Query all categories named Bonus for this user
     cats = db_session.query(Category).filter_by(user_id=seeded_tools_db.id, name="Bonus").all()
     types = {c.category_type for c in cats}
-    assert CategoryType.EXPENSE in types
-    assert CategoryType.INCOME in types
+    assert types == {CategoryType.INCOME}
 
 
 def test_record_transaction_args_note_and_description_fallback():
@@ -327,22 +358,24 @@ def test_dispatcher_record_transaction_exact_account_name_match(db_session: Sess
         "action": "expense",
         "amount": 50000,
         "account_name": "bca",
+        "category_name": "Makanan",
         "note": "Tes match eksak",
     }
     result = dispatcher.dispatch(seeded_tools_db.id, "record_transaction", args)
-    assert result["status"] == "success"
-    assert result["transaction"]["account_name"] == "BCA"
+    assert result["status"] == "draft_created"
+    assert result["draft"]["account_name"] == "BCA"
 
     # Looking up "prioritas" has no exact match, falls back to substring and matches "BCA Prioritas"
     args_sub = {
         "action": "expense",
         "amount": 20000,
         "account_name": "prioritas",
+        "category_name": "Makanan",
         "note": "Tes match substring",
     }
     res_sub = dispatcher.dispatch(seeded_tools_db.id, "record_transaction", args_sub)
-    assert res_sub["status"] == "success"
-    assert res_sub["transaction"]["account_name"] == "BCA Prioritas"
+    assert res_sub["status"] == "draft_created"
+    assert res_sub["draft"]["account_name"] == "BCA Prioritas"
 
 
 def test_query_ledger_args_with_null_fields(db_session: Session, seeded_tools_db: User):
@@ -405,10 +438,10 @@ def test_string_amount_and_null_stripping_validation(db_session: Session, seeded
     rec_res = dispatcher.dispatch(
         seeded_tools_db.id,
         "record_transaction",
-        {"action": "expense", "amount": "25,000", "account_name": "BCA", "category_name": None},
+        {"action": "expense", "amount": "25,000", "account_name": "BCA", "category_name": "Makanan"},
     )
-    assert rec_res["status"] == "success"
-    assert rec_res["transaction"]["amount"] == Decimal("25000.00")
+    assert rec_res["status"] == "draft_created"
+    assert rec_res["draft"]["amount"] == Decimal("25000.00")
 
 
 def test_agent_expense_auto_reconciles_fixed_bill(db_session: Session, sample_user: User):
@@ -427,7 +460,7 @@ def test_agent_expense_auto_reconciles_fixed_bill(db_session: Session, sample_us
         target_date=date(2026, 10, 20),
         is_locked=True,
     )
-    db_session.add_all([acc, v_bill])
+    db_session.add_all([acc, v_bill, Category(user_id=sample_user.id, name="Tagihan", category_type=CategoryType.EXPENSE)])
     db_session.commit()
 
     dispatcher = AgentToolDispatcher(db_session)
@@ -435,18 +468,21 @@ def test_agent_expense_auto_reconciles_fixed_bill(db_session: Session, sample_us
         "action": "expense",
         "amount": 350000,
         "account_name": "BCA",
+        "category_name": "Tagihan",
         "description": "Bayar tagihan wifi indihome",
     }
     result = dispatcher.dispatch(sample_user.id, "record_transaction", args)
 
-    assert result["status"] == "success"
-    assert "reconciled_vault" in result["transaction"]
-    recon_vault = result["transaction"]["reconciled_vault"]
-    assert recon_vault["name"] == "Wifi Indihome"
-    assert isinstance(recon_vault["settled_amount"], Decimal)
-    assert recon_vault["settled_amount"] == Decimal("350000.00")
-    assert "Wifi Indihome" in result["message"]
+    assert result["status"] == "draft_created"
+    # Vault untouched until confirmation
+    db_session.refresh(v_bill)
+    assert v_bill.allocated_amount == Decimal("350000.00")
 
+    from uuid import UUID
+
+    from rezekify.services.transaction_drafts import confirm_draft
+
+    confirm_draft(db_session, sample_user.id, UUID(result["draft"]["id"]))
     db_session.refresh(v_bill)
     assert v_bill.allocated_amount == Decimal("0.00")
     assert v_bill.target_date == date(2026, 11, 20)
@@ -468,7 +504,7 @@ def test_agent_expense_does_not_match_savings_vault(db_session: Session, sample_
         allocated_amount=Decimal("1000000.00"),
         target_date=date(2026, 12, 1),
     )
-    db_session.add_all([acc, v_sav])
+    db_session.add_all([acc, v_sav, Category(user_id=sample_user.id, name="Liburan", category_type=CategoryType.EXPENSE)])
     db_session.commit()
 
     dispatcher = AgentToolDispatcher(db_session)
@@ -476,12 +512,18 @@ def test_agent_expense_does_not_match_savings_vault(db_session: Session, sample_
         "action": "expense",
         "amount": 500000,
         "account_name": "BCA",
+        "category_name": "Liburan",
         "description": "Beli tiket dana liburan",
     }
     result = dispatcher.dispatch(sample_user.id, "record_transaction", args)
 
-    assert result["status"] == "success"
-    assert "reconciled_vault" not in result["transaction"]
+    assert result["status"] == "draft_created"
+
+    from uuid import UUID
+
+    from rezekify.services.transaction_drafts import confirm_draft
+
+    confirm_draft(db_session, sample_user.id, UUID(result["draft"]["id"]))
     db_session.refresh(v_sav)
     assert v_sav.allocated_amount == Decimal("1000000.00")
     assert v_sav.target_date == date(2026, 12, 1)
@@ -511,7 +553,7 @@ def test_agent_ambiguous_bill_falls_back_to_unlinked_expense(db_session: Session
         allocated_amount=Decimal("500000.00"),
         target_date=date(2026, 10, 15),
     )
-    db_session.add_all([acc, v1, v2])
+    db_session.add_all([acc, v1, v2, Category(user_id=sample_user.id, name="Tagihan", category_type=CategoryType.EXPENSE)])
     db_session.commit()
 
     dispatcher = AgentToolDispatcher(db_session)
@@ -519,12 +561,18 @@ def test_agent_ambiguous_bill_falls_back_to_unlinked_expense(db_session: Session
         "action": "expense",
         "amount": 250000,  # does not match either target_amount
         "account_name": "BCA",
+        "category_name": "Tagihan",
         "description": "Bayar tagihan listrik",
     }
     result = dispatcher.dispatch(sample_user.id, "record_transaction", args)
 
-    assert result["status"] == "success"
-    assert "reconciled_vault" not in result["transaction"]
+    assert result["status"] == "draft_created"
+
+    from uuid import UUID
+
+    from rezekify.services.transaction_drafts import confirm_draft
+
+    confirm_draft(db_session, sample_user.id, UUID(result["draft"]["id"]))
     db_session.refresh(v1)
     db_session.refresh(v2)
     assert v1.allocated_amount == Decimal("500000.00")
@@ -558,10 +606,10 @@ def test_dispatcher_record_transaction_skips_inactive_account(db_session: Sessio
     result = dispatcher.dispatch(
         seeded_tools_db.id,
         "record_transaction",
-        {"action": "expense", "amount": 10000, "account_name": "Tunai", "note": "Tes nonaktif"},
+        {"action": "expense", "amount": 10000, "account_name": "Tunai", "category_name": "Makanan", "note": "Tes nonaktif"},
     )
-    assert result["status"] == "success"
-    assert result["transaction"]["account_name"] == "Tunai Utama"
+    assert result["status"] == "draft_created"
+    assert result["draft"]["account_name"] == "Tunai Utama"
     db_session.refresh(inactive)
     assert inactive.current_balance == Decimal("500000.00")
 
@@ -579,6 +627,6 @@ def test_dispatcher_record_transaction_skips_inactive_account(db_session: Sessio
     result = dispatcher.dispatch(
         seeded_tools_db.id,
         "record_transaction",
-        {"action": "expense", "amount": 10000, "account_name": "gopay", "note": "Tes nonaktif"},
+        {"action": "expense", "amount": 10000, "account_name": "gopay", "category_name": "Makanan", "note": "Tes nonaktif"},
     )
     assert result["status"] == "error"
