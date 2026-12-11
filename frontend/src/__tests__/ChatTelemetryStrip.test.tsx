@@ -53,6 +53,33 @@ describe('ChatTelemetryStrip Component', () => {
     expect(screen.getByText('CUSTOM BYOK')).toBeInTheDocument();
   });
 
+  it('keeps the full model label readable on mobile instead of truncating it', () => {
+    render(
+      <ChatTelemetryStrip
+        telemetry={sampleTelemetry}
+        onResetChat={vi.fn()}
+        providerLabel="Model Bawaan Platform: Auto (Rotasi Otomatis)"
+      />
+    );
+    const badge = screen.getByTestId('active-model-badge');
+    expect(badge).toHaveTextContent('Model Bawaan Platform: Auto (Rotasi Otomatis)');
+    // Mobile: label wraps in full; truncation only from sm up.
+    expect(badge.className).toContain('whitespace-normal');
+    expect(badge.className).not.toContain('max-w-[140px]');
+    expect(badge.className.split(' ')).not.toContain('truncate');
+  });
+
+  it('wraps telemetry labels and values on mobile instead of ellipsizing them', () => {
+    render(<ChatTelemetryStrip telemetry={sampleTelemetry} onResetChat={vi.fn()} />);
+    // Full labels and values stay in the DOM and may wrap on narrow screens.
+    for (const text of ['Saldo Bebas Pakai', 'Batas Aman Harian', 'Sisa Siklus']) {
+      const label = screen.getByText(text);
+      expect(label.className.split(' ')).not.toContain('truncate');
+      expect(label.className).toContain('whitespace-normal');
+    }
+    expect(screen.getByText(/12 hari tersisa/i).className.split(' ')).not.toContain('truncate');
+  });
+
   it('renders placeholder or fallback values when telemetry is null', () => {
     render(<ChatTelemetryStrip telemetry={null} onResetChat={vi.fn()} />);
     expect(screen.getByText(/memuat data/i)).toBeInTheDocument();

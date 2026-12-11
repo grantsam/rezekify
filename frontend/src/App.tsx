@@ -73,7 +73,7 @@ const RootRoute: React.FC = () => {
 const AppContent: React.FC = () => {
   return (
     <BrowserRouter>
-      <React.Suspense fallback={<div className="min-h-screen bg-slate-50 dark:bg-[#0c0c0e]" />}>
+      <React.Suspense fallback={<AppLoadingSpinner />}>
         <Routes>
           <Route path="/" element={<RootRoute />} />
           <Route path="/login" element={<HeroUIWrapper><AuthPage /></HeroUIWrapper>} />

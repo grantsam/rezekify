@@ -23,7 +23,10 @@ const DEFAULT_MODAL_CLASS_NAMES: Record<ModalSlot, string> = {
   base:
     'w-full mx-0 my-0 sm:mx-0 sm:my-0 max-h-[calc(var(--vvh,100dvh)-1.5rem)] sm:max-h-[min(90dvh,calc(var(--vvh,100dvh)-3rem))] overflow-hidden flex flex-col',
   backdrop: 'bg-black/60 backdrop-blur-md pointer-events-none',
-  header: 'shrink-0 pr-12',
+  // Reserve must clear the absolute close button (40px wide at end-3 = 52px,
+  // 36px on sm) with a gap, so right-aligned header content (icons, status)
+  // never sits beside or underneath the X. pr-12 (48px) underlapped it.
+  header: 'shrink-0 pr-16',
   body: 'flex-1 min-h-0 overflow-y-auto overscroll-contain',
   footer: 'shrink-0 flex-wrap gap-2',
   closeButton:

@@ -87,12 +87,49 @@ describe('ChatOmniInput Component', () => {
     expect(textarea.value).toBe('Berapa sisa jatah aman hari ini?');
   });
 
-  it('disables inputs and buttons when isLoading is true', () => {
-    render(<ChatOmniInput onSubmit={vi.fn()} onVoiceSubmit={vi.fn()} isLoading={true} />);
-    const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i);
-    expect(textarea).toBeDisabled();
-    const sendBtn = screen.getByRole('button', { name: /kirim pesan/i });
-    expect(sendBtn).toBeDisabled();
+  it('keeps textarea typable while loading, holds resend, and shows sending status', () => {
+    const handleSubmit = vi.fn();
+    render(<ChatOmniInput onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} isLoading={true} />);
+    const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i) as HTMLTextAreaElement;
+    expect(textarea).not.toBeDisabled();
+    fireEvent.change(textarea, { target: { value: 'draft berikutnya' } });
+    expect(textarea.value).toBe('draft berikutnya');
+    // Enter saat menunggu tidak mengantre/mengirim ganda; draft tetap utuh.
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
+    expect(handleSubmit).not.toHaveBeenCalled();
+    expect(textarea.value).toBe('draft berikutnya');
+    expect(screen.getByRole('button', { name: /kirim pesan/i })).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent(/mengirim/i);
+  });
+
+  it('clears draft immediately on Enter and never clobbers the next draft on failure', async () => {
+    let resolveSubmit: (value: boolean) => void = () => {};
+    const handleSubmit = vi.fn(
+      () => new Promise<boolean>((resolve) => { resolveSubmit = resolve; })
+    );
+    const { rerender } = render(
+      <ChatOmniInput onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} initialPrompt="makan 30rb" />
+    );
+    const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i) as HTMLTextAreaElement;
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
+    expect(handleSubmit).toHaveBeenCalledWith('makan 30rb', null);
+    expect(textarea.value).toBe('');
+    fireEvent.change(textarea, { target: { value: 'kopi 25rb' } });
+    // Parent mengosongkan initialPrompt setelah sukses/gagal; draft baru tidak boleh terhapus.
+    rerender(<ChatOmniInput onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} initialPrompt="" />);
+    expect(textarea.value).toBe('kopi 25rb');
+    resolveSubmit(false);
+    await waitFor(() => expect(textarea.value).toBe('kopi 25rb'));
+  });
+
+  it('restores the submitted draft on failure when no new draft was typed', async () => {
+    const handleSubmit = vi.fn().mockResolvedValue(false);
+    render(<ChatOmniInput onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} />);
+    const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: 'makan 30rb' } });
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
+    expect(textarea.value).toBe('');
+    await waitFor(() => expect(textarea.value).toBe('makan 30rb'));
   });
 
   it('handles voice recording start, cancel, and stop flow', async () => {

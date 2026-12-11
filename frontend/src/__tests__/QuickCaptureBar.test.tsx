@@ -485,4 +485,34 @@ describe('QuickCaptureBar Component', () => {
     });
     expect((screen.getByPlaceholderText(/Ketik mutasi/i) as HTMLInputElement).value).toBe('');
   });
+
+  it('keeps input typable while loading, holds resend, and shows sending status', () => {
+    const handleSubmit = vi.fn();
+    render(<QuickCaptureBar onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} isLoading={true} />);
+    const input = screen.getByPlaceholderText(/Ketik mutasi/i) as HTMLInputElement;
+    expect(input).not.toBeDisabled();
+    fireEvent.change(input, { target: { value: 'draft berikutnya' } });
+    expect(input.value).toBe('draft berikutnya');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(handleSubmit).not.toHaveBeenCalled();
+    expect(input.value).toBe('draft berikutnya');
+    expect(screen.getByRole('button', { name: /Kirim mutasi/i })).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent(/mengirim/i);
+  });
+
+  it('clears draft immediately on Enter and never clobbers the next draft on failure', async () => {
+    let resolveSubmit: (value: boolean) => void = () => {};
+    const handleSubmit = vi.fn(
+      () => new Promise<boolean>((resolve) => { resolveSubmit = resolve; })
+    );
+    render(<QuickCaptureBar onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} />);
+    const input = screen.getByPlaceholderText(/Ketik mutasi/i) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'makan 30rb' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(handleSubmit).toHaveBeenCalledWith({ text: 'makan 30rb', file: null });
+    expect(input.value).toBe('');
+    fireEvent.change(input, { target: { value: 'kopi 25rb' } });
+    resolveSubmit(false);
+    await waitFor(() => expect(input.value).toBe('kopi 25rb'));
+  });
 });

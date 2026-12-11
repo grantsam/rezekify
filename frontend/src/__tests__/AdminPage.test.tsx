@@ -388,6 +388,7 @@ describe('Admin Panel, AdminRoute & Sidebar Guard', () => {
     renderAdminPage();
 
     expect(await screen.findByText('Gemini Utama')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Buka detail provider Gemini Utama/i }));
     expect(screen.getByText('...9999')).toBeInTheDocument();
     expect(screen.getByText(/Cooldown \(45 dtk\)/i)).toBeInTheDocument();
 
@@ -782,6 +783,8 @@ describe('Admin Panel, AdminRoute & Sidebar Guard', () => {
     });
 
     renderAdminPage();
+    expect(await screen.findByText('Gemini Utama')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Buka detail provider Gemini Utama/i }));
     expect(await screen.findByText('Whisper Large v3')).toBeInTheDocument();
 
     // Filter category chips in Daftar Model

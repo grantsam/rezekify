@@ -576,6 +576,110 @@ describe('AuthPage Component', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(expectedMessage);
   });
 
+  it('shows Google connecting overlay after clicking Google login, before redirect completes', async () => {
+    vi.spyOn(apiClient, 'getAuthProviders').mockResolvedValueOnce({ google_enabled: true });
+    const assignMock = vi.fn();
+    const originalLocation = window.location;
+    delete (window as any).location;
+    (window as any).location = { ...originalLocation, assign: assignMock };
+
+    try {
+      renderAuthPage();
+      const googleButton = await screen.findByRole('button', { name: /Lanjutkan dengan Google/i });
+      expect(screen.queryByTestId('google-auth-overlay')).not.toBeInTheDocument();
+
+      fireEvent.click(googleButton);
+
+      const overlay = screen.getByTestId('google-auth-overlay');
+      expect(overlay).toHaveAttribute('role', 'status');
+      expect(overlay).toHaveTextContent('Menghubungkan akun Google Anda...');
+      expect(assignMock).toHaveBeenCalledWith(apiClient.getGoogleOAuthStartUrl());
+    } finally {
+      (window as any).location = originalLocation;
+    }
+  });
+
+  it('clears Google connecting overlay when returning via back-forward cache', async () => {
+    vi.spyOn(apiClient, 'getAuthProviders').mockResolvedValueOnce({ google_enabled: true });
+    const assignMock = vi.fn();
+    const originalLocation = window.location;
+    delete (window as any).location;
+    (window as any).location = { ...originalLocation, assign: assignMock };
+
+    try {
+      renderAuthPage();
+      fireEvent.click(await screen.findByRole('button', { name: /Lanjutkan dengan Google/i }));
+      expect(screen.getByTestId('google-auth-overlay')).toBeInTheDocument();
+
+      fireEvent(window, Object.assign(new Event('pageshow'), { persisted: true }));
+
+      expect(screen.queryByTestId('google-auth-overlay')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Lanjutkan dengan Google/i })).toBeEnabled();
+    } finally {
+      (window as any).location = originalLocation;
+    }
+  });
+
+  it('shows transition overlay while google_success finalize is pending, then navigates to dashboard', async () => {
+    let resolveFinalize: () => void = () => {};
+    mockCompleteOAuthLogin.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { resolveFinalize = resolve; })
+    );
+
+    renderAuthPageWithProbe(['/login?oauth=google_success']);
+
+    const overlay = await screen.findByTestId('google-auth-overlay');
+    expect(overlay).toHaveTextContent('Menyelesaikan masuk dengan Google...');
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/login?oauth=google_success');
+
+    resolveFinalize();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location-probe')).toHaveTextContent('/dashboard');
+    });
+  });
+
+  it('stops transition overlay and shows honest message when google_success finalize fails', async () => {
+    mockCompleteOAuthLogin.mockRejectedValueOnce(
+      new Error('Sesi masuk Google tidak ditemukan. Silakan coba masuk kembali.')
+    );
+
+    renderAuthPageWithProbe(['/login?oauth=google_success']);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Sesi masuk Google tidak ditemukan. Silakan coba masuk kembali.'
+    );
+    expect(screen.queryByTestId('google-auth-overlay')).not.toBeInTheDocument();
+  });
+
+  it('shows no overlay and the cancelled message when Google login is cancelled', () => {
+    renderAuthPage(['/login?oauth_error=cancelled']);
+
+    expect(screen.queryByTestId('google-auth-overlay')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Proses masuk dengan Google dibatalkan. Anda dapat mencoba lagi kapan saja.'
+    );
+  });
+
+  it('shows session-check overlay while an existing session is being verified on /login', () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: null,
+      token: 'stored-token',
+      isAuthenticated: false,
+      isLoading: true,
+      login: mockLogin,
+      register: mockRegister,
+      logout: mockLogout,
+      forgotPassword: mockForgotPassword,
+      resetPassword: mockResetPassword,
+      completeOAuthLogin: mockCompleteOAuthLogin,
+    });
+
+    renderAuthPage();
+
+    expect(screen.getByTestId('google-auth-overlay')).toHaveTextContent('Memeriksa sesi Anda...');
+  });
+
   it('uses noValidate on auth form, shows Indonesian inline validation, and keeps 40px touch target on password toggle', async () => {
     const { container } = renderAuthPage();
     const form = container.querySelector('form');
