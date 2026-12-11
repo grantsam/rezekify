@@ -101,7 +101,7 @@ describe('Dedicated Ledger & Vaults Views', () => {
         />
       );
 
-      expect(screen.getByText('Tagihan & Tabungan')).toBeInTheDocument();
+      expect(screen.getByText('Rencana Dana')).toBeInTheDocument();
       expect(screen.getByText('Listrik & WiFi')).toBeInTheDocument();
       expect(screen.getByText('Liburan Akhir Tahun')).toBeInTheDocument();
 
@@ -134,7 +134,7 @@ describe('Dedicated Ledger & Vaults Views', () => {
       expect(screen.queryByText('Belum ada Pos Dana')).not.toBeInTheDocument();
     });
 
-    it('filters vaults by tab: Semua, Tagihan Tetap, Tabungan', () => {
+    it('filters vaults by tab: Semua, Rencana Tagihan, Target Tabungan', () => {
       render(
         <VaultsView
           vaults={mockVaults}
@@ -148,11 +148,11 @@ describe('Dedicated Ledger & Vaults Views', () => {
         />
       );
 
-      fireEvent.click(screen.getByRole('button', { name: /Tagihan Tetap/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Rencana Tagihan/i }));
       expect(screen.getByText('Listrik & WiFi')).toBeInTheDocument();
       expect(screen.queryByText('Liburan Akhir Tahun')).not.toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: /Tabungan/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Target Tabungan/i }));
       expect(screen.getByText('Liburan Akhir Tahun')).toBeInTheDocument();
       expect(screen.queryByText('Listrik & WiFi')).not.toBeInTheDocument();
     });

@@ -173,13 +173,13 @@ test.describe('Liability Accounts & PayLater Tracking E2E Suite', () => {
     await expect(lunasiBtn).toBeVisible();
   });
 
-  test('displays Tagihan Berjalan in KPI Card 2', async ({ page }) => {
+  test('displays Utang/PayLater pecahan in Total Dana breakdown', async ({ page }) => {
     await page.goto('/dashboard');
 
-    await expect(page.getByText('SALDO BEBAS PAKAI')).toBeVisible();
+    await expect(page.getByText('Saldo Bebas Pakai')).toBeVisible();
     const debtBadge = page.locator('[data-testid="liability-debt-badge"]');
     await expect(debtBadge).toBeVisible();
-    await expect(debtBadge).toContainText('Tagihan Berjalan:');
+    await expect(debtBadge).toContainText('Utang/PayLater');
     await expect(debtBadge).toContainText(/Rp\s*400\.000/);
   });
 

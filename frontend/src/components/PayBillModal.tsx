@@ -13,7 +13,7 @@ import { Receipt, Loader2, AlertCircle, Calendar } from 'lucide-react';
 import { Account, Vault } from '../types/api';
 import { payBillVault } from '../services/apiClient';
 import { useToast } from '../context/ToastContext';
-import { formatRupiah } from '../utils/formatters';
+import { formatRupiah, formatDateId } from '../utils/formatters';
 import { useHasBeenOpened, useLatchedValue } from '../utils/motion';
 import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
 import { normalizeApiError } from '../utils/errorMessages';
@@ -88,13 +88,19 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
       setIsSubmitting(true);
       setErrorMessage(null);
       // ponytail: single-currency ledger mutation; add multi-currency fee handling when foreign bill payments are integrated.
-      await payBillVault(activeVault.id, {
+      const result = await payBillVault(activeVault.id, {
         account_id: selectedAccountId,
         amount: payAmount,
         notes: notes.trim(),
       });
       await onSuccess();
-      showToast({ type: 'success', message: 'Tagihan berhasil dibayar.' });
+      const nextDue = result?.vault?.target_date;
+      showToast({
+        type: 'success',
+        message: nextDue
+          ? `Tagihan ${activeVault.name} lunas. Jatuh tempo berikutnya ${formatDateId(nextDue)}.`
+          : `Tagihan ${activeVault.name} lunas.`,
+      });
       handleClose();
     } catch (err: any) {
       setErrorMessage(
@@ -138,7 +144,7 @@ export const PayBillModal: React.FC<PayBillModalProps> = ({
                 {activeVault.target_date && (
                   <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium flex items-center gap-1 mt-0.5">
                     <Calendar className="w-3.5 h-3.5 text-amber-500" />
-                    Jatuh tempo: {activeVault.target_date}
+                    Jatuh tempo: {formatDateId(activeVault.target_date)}
                   </p>
                 )}
               </div>

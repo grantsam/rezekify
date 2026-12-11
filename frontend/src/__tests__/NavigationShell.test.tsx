@@ -38,7 +38,7 @@ describe('Navigation Shell Components', () => {
     expect(screen.getByText('Rezekify')).toBeInTheDocument();
     expect(screen.getByText('Ringkasan')).toBeInTheDocument();
     expect(screen.getByText('Riwayat Transaksi')).toBeInTheDocument();
-    expect(screen.getByText('Tagihan & Tabungan')).toBeInTheDocument();
+    expect(screen.getByText('Rencana Dana')).toBeInTheDocument();
     expect(screen.getByText('Pengaturan')).toBeInTheDocument();
 
     expect(screen.queryByText('Rekening Kas')).not.toBeInTheDocument();
@@ -159,8 +159,8 @@ describe('Navigation Shell Components', () => {
 
     expect(screen.getByRole('button', { name: /Ringkasan/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Riwayat Transaksi/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Pos Dana: Tagihan & Tabungan/i })).toBeInTheDocument();
-    expect(screen.getByText('Pos Dana')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Rencana Dana$/i })).toBeInTheDocument();
+    expect(screen.getByText('Rencana Dana')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Pengaturan/i })).toBeInTheDocument();
 
     const quickCaptureBtn = screen.getByRole('button', { name: /Asisten AI/i });
@@ -169,7 +169,7 @@ describe('Navigation Shell Components', () => {
     fireEvent.click(quickCaptureBtn);
     expect(handleQuickCapture).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: /Pos Dana: Tagihan & Tabungan/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Rencana Dana$/i }));
     expect(handleViewChange).toHaveBeenCalledWith('vaults');
   });
 
@@ -316,7 +316,7 @@ describe('Navigation Shell Components', () => {
       />
     );
 
-    const vaultsBtn = screen.getByRole('button', { name: /Tagihan & Tabungan/i });
+    const vaultsBtn = screen.getByRole('button', { name: /Rencana Dana/i });
     expect(vaultsBtn).toBeInTheDocument();
     expect(vaultsBtn).toHaveTextContent('3');
   });
@@ -326,7 +326,7 @@ describe('Navigation Shell Components', () => {
       <BottomDock activeView="overview" onViewChange={vi.fn()} upcomingBillsCount={2} />
     );
 
-    const vaultsBtn = screen.getByRole('button', { name: /Tagihan & Tabungan/i });
+    const vaultsBtn = screen.getByRole('button', { name: /Rencana Dana/i });
     expect(vaultsBtn).toBeInTheDocument();
     const dot = container.querySelector('.bg-amber-400');
     expect(dot).toBeInTheDocument();

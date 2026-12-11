@@ -14,7 +14,7 @@ export type DashboardView = 'overview' | 'ledger' | 'vaults' | 'chat' | 'setting
 const VIEW_LABELS: Record<DashboardView, string> = {
   overview: 'Ringkasan',
   ledger: 'Riwayat Transaksi',
-  vaults: 'Tagihan & Tabungan',
+  vaults: 'Rencana Dana',
   chat: 'Asisten AI',
   settings: 'Pengaturan',
 };

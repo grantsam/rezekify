@@ -21,8 +21,8 @@ describe('VaultModal Component', () => {
     expect(screen.getByText(/Tambah Pos Dana Baru/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Nama Pos Dana/i)).toBeInTheDocument();
     expect(screen.getByText(/Tipe Pos Dana/i)).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /Tagihan Tetap/i })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /Tabungan/i })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Rencana Tagihan/i })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Target Tabungan/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/Target \(Rp\)/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Terkumpul/i)).toBeInTheDocument();
     expect(
@@ -99,8 +99,8 @@ describe('VaultModal Component', () => {
       target: { value: 'Tabungan Darurat' },
     });
 
-    // Select Tabungan / SAVINGS
-    fireEvent.click(screen.getByRole('radio', { name: /Tabungan/i }));
+    // Select Target Tabungan / SAVINGS
+    fireEvent.click(screen.getByRole('radio', { name: /Target Tabungan/i }));
 
     fireEvent.change(screen.getByLabelText(/Target \(Rp\)/i), {
       target: { value: '5000000' },

@@ -373,7 +373,7 @@ class LedgerService:
                 .one_or_none()
             )
             if not v or v.vault_type != VaultType.FIXED_BILL:
-                raise ValueError("Pos dana tagihan tetap tidak ditemukan atau tidak dapat diakses.")
+                raise ValueError("Rencana tagihan tidak ditemukan atau tidak dapat diakses.")
             target_vault_id = vault_id
         else:
             target_vault_id = existing_vault_id

@@ -510,13 +510,13 @@ class AgentToolDispatcher:
         if acc_lookup:
             account = (
                 self.db.query(Account)
-                .filter(Account.user_id == user_id, Account.name.ilike(acc_lookup))
+                .filter(Account.user_id == user_id, Account.is_active.is_(True), Account.name.ilike(acc_lookup))
                 .first()
             )
             if not account:
                 account = (
                     self.db.query(Account)
-                    .filter(Account.user_id == user_id, Account.name.ilike(f"%{acc_lookup}%"))
+                    .filter(Account.user_id == user_id, Account.is_active.is_(True), Account.name.ilike(f"%{acc_lookup}%"))
                     .first()
                 )
         if not account:
@@ -600,13 +600,13 @@ class AgentToolDispatcher:
                 return {"status": "error", "message": err_msg, "error": err_msg}
             to_acc = (
                 self.db.query(Account)
-                .filter(Account.user_id == user_id, Account.name.ilike(to_lookup))
+                .filter(Account.user_id == user_id, Account.is_active.is_(True), Account.name.ilike(to_lookup))
                 .first()
             )
             if not to_acc:
                 to_acc = (
                     self.db.query(Account)
-                    .filter(Account.user_id == user_id, Account.name.ilike(f"%{to_lookup}%"))
+                    .filter(Account.user_id == user_id, Account.is_active.is_(True), Account.name.ilike(f"%{to_lookup}%"))
                     .first()
                 )
             if not to_acc or to_acc.id == account.id:
@@ -712,7 +712,7 @@ class AgentToolDispatcher:
             if validated.account_name:
                 source_acc = (
                     self.db.query(Account)
-                    .filter(Account.user_id == user_id, Account.name.ilike(f"%{validated.account_name.strip()}%"))
+                    .filter(Account.user_id == user_id, Account.is_active.is_(True), Account.name.ilike(f"%{validated.account_name.strip()}%"))
                     .first()
                 )
                 if not source_acc:
@@ -767,7 +767,7 @@ class AgentToolDispatcher:
             if validated.account_name:
                 acc = (
                     self.db.query(Account)
-                    .filter(Account.user_id == user_id, Account.name.ilike(f"%{validated.account_name.strip()}%"))
+                    .filter(Account.user_id == user_id, Account.is_active.is_(True), Account.name.ilike(f"%{validated.account_name.strip()}%"))
                     .first()
                 )
                 if not acc:
@@ -804,7 +804,7 @@ class AgentToolDispatcher:
             if validated.account_name:
                 acc = (
                     self.db.query(Account)
-                    .filter(Account.user_id == user_id, Account.name.ilike(f"%{validated.account_name.strip()}%"))
+                    .filter(Account.user_id == user_id, Account.is_active.is_(True), Account.name.ilike(f"%{validated.account_name.strip()}%"))
                     .first()
                 )
                 if not acc:

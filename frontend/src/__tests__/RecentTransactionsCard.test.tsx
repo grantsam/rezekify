@@ -82,4 +82,15 @@ describe('RecentTransactionsCard Component', () => {
     // A DEBIT account entry means money entered the account -> income
     expect(screen.getByText(/\+ Rp\s*750[.,]000/)).toBeInTheDocument();
   });
+
+  it('L1: list starts at top (justify-start, no my-auto centering)', () => {
+    const { container } = render(<RecentTransactionsCard transactions={sampleTransactions} />);
+    const list = screen.getByText('Makan Nasi Padang').closest('.divide-y') as HTMLElement;
+    expect(list.className).not.toContain('my-auto');
+    const content = list.parentElement as HTMLElement;
+    expect(content.className).toContain('justify-start');
+    expect(content.className).not.toContain('justify-center');
+    expect(container.querySelector('.justify-center.py-4')).toBeNull();
+  });
+
 });

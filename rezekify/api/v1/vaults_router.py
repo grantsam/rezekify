@@ -1,16 +1,27 @@
 """Vaults (Sinking Funds & Fixed Commitments) Router."""
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import List, Optional, cast
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from rezekify.api.deps import get_current_user, get_db
 from rezekify.api.v1.transactions_router import TransactionItemResponse
-from rezekify.db.models import Account, Category, CategoryType, LedgerEntry, User, Vault, VaultType
+from rezekify.db.models import (
+    Account,
+    Category,
+    CategoryType,
+    EntryType,
+    LedgerEntry,
+    Transaction,
+    User,
+    Vault,
+    VaultType,
+)
 from rezekify.services.ledger import LedgerService
 from rezekify.services.runway import RunwayService
 from rezekify.services.vault_reconciliation import advance_one_month
@@ -54,6 +65,8 @@ class VaultResponse(BaseModel):
     allocated_amount: Decimal
     target_date: Optional[date]
     is_locked: bool
+    last_paid_at: Optional[datetime] = None
+    last_paid_amount: Optional[Decimal] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -84,6 +97,88 @@ class VaultDistributeResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+def _payment_filters(user_id: UUID, vault_ids: list) -> tuple:
+    """Pembayaran = entri DEBIT ber-vault_id milik tenant ini saja."""
+    return (
+        LedgerEntry.user_id == user_id,
+        Transaction.user_id == user_id,
+        LedgerEntry.vault_id.in_(vault_ids),
+        LedgerEntry.entry_type == EntryType.DEBIT,
+    )
+
+
+def _latest_payment_rows(db: Session, filters: tuple) -> list:
+    """Satu query agregat MAX(transaction_date) per pos + join balik nominal.
+
+    Transaksi terhapus tidak muncul: delete bersifat hard delete.
+    """
+    latest = (
+        select(
+            LedgerEntry.vault_id.label("vault_id"),
+            func.max(Transaction.transaction_date).label("last_paid_at"),
+        )
+        .join(Transaction, Transaction.id == LedgerEntry.transaction_id)
+        .where(*filters)
+        .group_by(LedgerEntry.vault_id)
+        .subquery()
+    )
+    return list(
+        db.execute(
+            select(
+                LedgerEntry.vault_id, Transaction.transaction_date,
+                Transaction.created_at, Transaction.id, LedgerEntry.amount,
+            )
+            .join(Transaction, Transaction.id == LedgerEntry.transaction_id)
+            .join(
+                latest,
+                and_(
+                    latest.c.vault_id == LedgerEntry.vault_id,
+                    latest.c.last_paid_at == Transaction.transaction_date,
+                ),
+            )
+            .where(*filters)
+        ).all()
+    )
+
+
+def _last_payments(db: Session, user_id: UUID, vault_ids: list) -> dict:
+    """Pembayaran terakhir per pos dalam satu query, bukan N+1."""
+    if not vault_ids:
+        return {}
+    rows = _latest_payment_rows(db, _payment_filters(user_id, vault_ids))
+    best: dict = {}
+    for vault_id, paid_at, created_at, tx_id, amount in rows:
+        # Tie tanggal sama: transaksi yang dibuat terakhir yang menang.
+        key = (paid_at, created_at or paid_at, str(tx_id))
+        if vault_id not in best or key > best[vault_id][0]:
+            best[vault_id] = (key, (paid_at, amount))
+    return {vault_id: value for vault_id, (_, value) in best.items()}
+
+
+def _vault_response(vault: Vault, last_paid=None) -> VaultResponse:
+    paid_at, amount = last_paid or (None, None)
+    return VaultResponse(
+        id=vault.id,
+        name=vault.name,
+        vault_type=vault.vault_type,
+        target_amount=vault.target_amount,
+        allocated_amount=vault.allocated_amount,
+        target_date=vault.target_date,
+        is_locked=vault.is_locked,
+        last_paid_at=paid_at,
+        last_paid_amount=amount,
+    )
+
+
+def _vault_responses(db: Session, user_id: UUID, vaults: list) -> list:
+    payments = _last_payments(db, user_id, [vault.id for vault in vaults])
+    return [_vault_response(vault, payments.get(vault.id)) for vault in vaults]
+
+
+def _single_vault_response(db: Session, user_id: UUID, vault: Vault) -> VaultResponse:
+    return _vault_responses(db, user_id, [vault])[0]
+
+
 @vaults_router.get("", response_model=List[VaultResponse])
 @vaults_router.get("/", response_model=List[VaultResponse])
 def list_vaults(
@@ -91,11 +186,8 @@ def list_vaults(
     db: Session = Depends(get_db),
 ):
     """Lists all commitment vaults and sinking funds for the user."""
-    return (
-        db.query(Vault)
-        .filter(Vault.user_id == current_user.id)
-        .all()
-    )
+    vaults = db.query(Vault).filter(Vault.user_id == current_user.id).all()
+    return _vault_responses(db, current_user.id, vaults)
 
 
 @vaults_router.post("/distribute", response_model=VaultDistributeResponse)
@@ -152,7 +244,7 @@ def distribute_vaults(
     return VaultDistributeResponse(
         total_allocated=total_alloc,
         source_account_id=req.source_account_id,
-        vaults=ordered_vaults,
+        vaults=_vault_responses(db, current_user.id, ordered_vaults),
     )
 
 
@@ -166,8 +258,7 @@ def get_vault(
     vault = db.query(Vault).filter_by(id=vault_id, user_id=current_user.id).one_or_none()
     if not vault:
         raise HTTPException(status_code=404, detail="Pos dana tidak ditemukan.")
-    return vault
-
+    return _single_vault_response(db, current_user.id, vault)
 
 
 @vaults_router.post("", response_model=VaultResponse)
@@ -191,7 +282,7 @@ def create_vault(
     db.commit()
     db.refresh(vault)
     RunwayService.clear_cache(user_id=current_user.id)
-    return vault
+    return _vault_response(vault)
 
 
 @vaults_router.patch("/{vault_id}/toggle-lock", response_model=VaultResponse)
@@ -207,7 +298,7 @@ def toggle_vault_lock(
     db.commit()
     db.refresh(vault)
     RunwayService.clear_cache(user_id=current_user.id)
-    return vault
+    return _single_vault_response(db, current_user.id, vault)
 
 
 @vaults_router.post("/{vault_id}/deposit", response_model=VaultResponse)
@@ -241,7 +332,7 @@ def deposit_to_vault(
     db.commit()
     db.refresh(vault)
     RunwayService.clear_cache(user_id=current_user.id)
-    return vault
+    return _single_vault_response(db, current_user.id, vault)
 
 
 @vaults_router.post("/{vault_id}/pay-bill", response_model=VaultPayBillResponse)
@@ -333,7 +424,9 @@ def pay_bill_vault(
     db.refresh(tx)
     RunwayService.clear_cache(user_id=current_user.id)
 
-    return VaultPayBillResponse(vault=vault, transaction=tx)
+    return VaultPayBillResponse(
+        vault=_single_vault_response(db, current_user.id, vault), transaction=tx
+    )
 
 
 @vaults_router.put("/{vault_id}", response_model=VaultResponse)
@@ -360,7 +453,7 @@ def update_vault(
     db.commit()
     db.refresh(vault)
     RunwayService.clear_cache(user_id=current_user.id)
-    return vault
+    return _single_vault_response(db, current_user.id, vault)
 
 
 @vaults_router.delete("/{vault_id}")

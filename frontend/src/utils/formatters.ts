@@ -40,3 +40,14 @@ export function formatRelativeUpdatedAt(
   if (hours < 24) return `${hours} jam lalu`;
   return `${Math.floor(hours / 24)} hr lalu`;
 }
+
+/** Formats a date/datetime string as "11 Des 2026" (id-ID); invalid input returned as-is. */
+export function formatDateId(value: string | null | undefined): string {
+  if (!value) return '';
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const d = dateOnly
+    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+    : new Date(value);
+  if (isNaN(d.getTime())) return value;
+  return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+}

@@ -36,7 +36,7 @@ async function createExpenseViaUi(
 
 async function readFreeCash(page: Page): Promise<number> {
   const valueLocator = page
-    .locator('p:has-text("Siap Digunakan") + div > span')
+    .locator('[data-testid="dana-breakdown"] p:has-text("Saldo Bebas Pakai") + p')
     .first();
   await expect(valueLocator).toBeVisible();
   const text = (await valueLocator.textContent()) ?? '';
@@ -288,7 +288,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
     // Step D: Vaults Full Lifecycle
     // =========================================================================
     await test.step('Step D: Vaults create, lock/unlock, edit, deposit, pay bill, delete, and reload persistence', async () => {
-      await page.locator('aside button:has-text("Tagihan & Tabungan")').click();
+      await page.locator('aside button:has-text("Rencana Dana")').click();
 
       // 1. Create SAVINGS vault (unlocked)
       await page.getByRole('button', { name: 'Tambah Pos Dana' }).click();
@@ -393,7 +393,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
       vaultDialog = await waitForModalSettled(page);
       await vaultDialog.locator('#vault-name').fill('Listrik Kos Bulanan');
       await vaultDialog
-        .locator('[role="radiogroup"][aria-label="Tipe Pos"] button:has-text("Tagihan Tetap")')
+        .locator('[role="radiogroup"][aria-label="Tipe Pos"] button:has-text("Rencana Tagihan")')
         .click();
       await vaultDialog.locator('#target-amount').fill('150000');
       await vaultDialog.locator('#allocated-amount').fill('0');
@@ -485,8 +485,8 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
 
       // Reload & verify vault persistence
       await page.reload();
-      await expect(page.locator('aside button:has-text("Tagihan & Tabungan")')).toBeVisible();
-      await page.locator('aside button:has-text("Tagihan & Tabungan")').click();
+      await expect(page.locator('aside button:has-text("Rencana Dana")')).toBeVisible();
+      await page.locator('aside button:has-text("Rencana Dana")').click();
 
       const persistedCard = page
         .locator('[data-testid^="vault-card-"]')
@@ -960,7 +960,7 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
         'Ringkasan',
         'Riwayat Transaksi',
         'Asisten AI',
-        'Pos Dana: Tagihan & Tabungan',
+        'Rencana Dana',
         'Pengaturan',
       ];
       for (const label of dockLabels) {
@@ -980,19 +980,19 @@ test.describe.serial('Full-Stack Live E2E Lifecycle Suite', () => {
       };
 
       await bottomDock.locator('button[aria-label="Ringkasan"]').click();
-      await expect(page.getByText('SALDO BEBAS PAKAI')).toBeVisible();
+      await expect(page.getByText('Saldo Bebas Pakai')).toBeVisible();
       await assertNoHorizontalOverflow();
 
       await bottomDock.locator('button[aria-label="Riwayat Transaksi"]').click();
       await expect(page.getByRole('heading', { name: 'Riwayat Transaksi' })).toBeVisible();
       await assertNoHorizontalOverflow();
 
-      await bottomDock.locator('button[aria-label="Pos Dana: Tagihan & Tabungan"]').click();
-      await expect(page.getByRole('heading', { name: 'Tagihan & Tabungan' })).toBeVisible();
+      await bottomDock.locator('button[aria-label="Rencana Dana"]').click();
+      await expect(page.getByRole('heading', { name: 'Rencana Dana' })).toBeVisible();
       await assertNoHorizontalOverflow();
 
       await bottomDock.locator('button[aria-label="Ringkasan"]').click();
-      await expect(page.getByText('SALDO BEBAS PAKAI')).toBeVisible();
+      await expect(page.getByText('Saldo Bebas Pakai')).toBeVisible();
       await assertNoHorizontalOverflow();
     });
   });

@@ -75,7 +75,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'vaults' as const,
-      label: 'Tagihan & Tabungan',
+      label: 'Rencana Dana',
       icon: ShieldCheck,
       badge: upcomingBillsCount !== undefined && upcomingBillsCount > 0 ? upcomingBillsCount : undefined,
     },

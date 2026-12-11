@@ -53,9 +53,9 @@ export const RecentTransactionsCard: React.FC<RecentTransactionsCardProps> = ({
   const displayItems = transactions.slice(0, 5);
 
   return (
-    <div className="w-full h-full bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] p-6 shadow-lg shadow-black/5 text-slate-900 dark:text-white flex flex-col justify-between select-none text-left transition-all">
+    <div className="w-full h-full bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] p-6 shadow-lg shadow-black/5 text-slate-900 dark:text-white flex flex-col justify-start select-none text-left transition-all">
       {/* Header */}
-      <div className="flex items-center justify-between pb-4 border-b border-slate-200/80 dark:border-zinc-800/80 gap-3 shrink-0">
+      <div className="flex flex-wrap items-center justify-between pb-4 border-b border-slate-200/80 dark:border-zinc-800/80 gap-3 shrink-0">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-500 font-bold shrink-0">
             <Receipt className="w-4 h-4" />
@@ -72,15 +72,15 @@ export const RecentTransactionsCard: React.FC<RecentTransactionsCardProps> = ({
             variant="flat"
             onPress={onViewAll}
             endContent={<ArrowRight className="w-3.5 h-3.5" />}
-            className="shrink-0 bg-slate-100 dark:bg-zinc-800/90 hover:bg-slate-200 dark:hover:bg-zinc-700/80 text-slate-700 dark:text-zinc-200 hover:text-teal-700 dark:hover:text-teal-400 border border-slate-200/80 dark:border-zinc-800/80 min-h-[38px] rounded-xl text-xs font-bold px-3 transition-all duration-200"
+            className="max-w-full shrink bg-slate-100 dark:bg-zinc-800/90 hover:bg-slate-200 dark:hover:bg-zinc-700/80 text-slate-700 dark:text-zinc-200 hover:text-teal-700 dark:hover:text-teal-400 border border-slate-200/80 dark:border-zinc-800/80 min-h-[38px] rounded-xl text-xs font-bold px-3 transition-all duration-200"
           >
-            <span>Lihat Semua di Riwayat Transaksi</span>
+            <span className="truncate">Lihat Semua di Riwayat Transaksi</span>
           </Button>
         )}
       </div>
 
       {/* Content */}
-      <div className="flex-1 flex flex-col justify-center py-4">
+      <div className="flex-1 flex flex-col justify-start py-4">
         {isLoading ? (
           <div className="space-y-3 py-2">
             {[1, 2, 3].map((i) => (
@@ -107,7 +107,7 @@ export const RecentTransactionsCard: React.FC<RecentTransactionsCardProps> = ({
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100 dark:divide-zinc-800/60 my-auto">
+          <div className="divide-y divide-slate-100 dark:divide-zinc-800/60">
             {displayItems.map((tx) => {
               const txType = inferTransactionType(tx);
               const amount = tx.amount ?? tx.ledger_entries?.[0]?.amount ?? 0;

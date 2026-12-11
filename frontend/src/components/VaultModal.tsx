@@ -24,8 +24,8 @@ interface VaultOption {
 }
 
 const VAULT_TYPE_OPTIONS: VaultOption[] = [
-  { type: 'FIXED_BILL', label: 'Tagihan Tetap', icon: Receipt },
-  { type: 'SAVINGS', label: 'Tabungan', icon: PiggyBank },
+  { type: 'FIXED_BILL', label: 'Rencana Tagihan', icon: Receipt },
+  { type: 'SAVINGS', label: 'Target Tabungan', icon: PiggyBank },
 ];
 
 export const VaultModal: React.FC<VaultModalProps> = ({

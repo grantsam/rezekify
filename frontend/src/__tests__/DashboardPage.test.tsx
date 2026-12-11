@@ -248,8 +248,8 @@ describe('DashboardPage Component', () => {
       expect(screen.getAllByText(/Makan Siang Soto Ayam/i)[0]).toBeInTheDocument();
     });
 
-    // Switch to Tagihan & Tabungan / Pos Dana
-    const vaultsNavBtn = screen.getAllByRole('button', { name: /Pos Dana|Tagihan & Tabungan/i })[0];
+    // Switch to Rencana Dana
+    const vaultsNavBtn = screen.getAllByRole('button', { name: /Rencana Dana/i })[0];
     fireEvent.click(vaultsNavBtn);
 
     await waitFor(() => {

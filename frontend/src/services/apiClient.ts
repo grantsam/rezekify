@@ -5,6 +5,7 @@
 import {
   Account,
   AccountUpdateRequest,
+  AccountAdjustBalanceRequest,
   Transaction,
   TransactionUpdateRequest,
   PaginatedTransactionsResponse,
@@ -492,6 +493,16 @@ export async function updateAccount(id: string, data: AccountUpdateRequest): Pro
   });
 }
 
+export async function adjustAccountBalance(
+  id: string,
+  data: AccountAdjustBalanceRequest
+): Promise<Account> {
+  return apiFetch<Account>(`/accounts/${id}/adjust-balance`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
 export async function deactivateAccount(id: string): Promise<{ detail: string }> {
   return apiFetch<{ detail: string }>(`/accounts/${id}`, {
     method: 'DELETE',
@@ -555,6 +566,7 @@ export async function getCashflowSummary(): Promise<CashflowSummaryResponse> {
 
 export const apiClient = {
   updateAccount,
+  adjustAccountBalance,
   deactivateAccount,
   getTransactions,
   updateTransaction,

@@ -35,7 +35,7 @@ describe('VaultCard Component', () => {
     );
 
     expect(screen.getByText('Dana Darurat 3 Bulan')).toBeInTheDocument();
-    expect(screen.getByText('Tabungan')).toBeInTheDocument();
+    expect(screen.getByText('Target Tabungan')).toBeInTheDocument();
     // Currency formatted with id-ID: Rp 7.500.000 and Rp 15.000.000
     const allocatedEl = screen.getByText('Rp 7.500.000');
     const targetEl = screen.getByText('Rp 15.000.000');
@@ -47,7 +47,7 @@ describe('VaultCard Component', () => {
     expect(screen.getByText(/2026-12-31|31 Des 2026|Desember 2026/i)).toBeInTheDocument();
   });
 
-  it('renders Tagihan Tetap type badge and locked indicator when vault is locked and is FIXED_BILL', () => {
+  it('renders Rencana Tagihan type badge and locked indicator when vault is locked and is FIXED_BILL', () => {
     render(
       <VaultCard
         vault={sampleFixedBillVault}
@@ -58,7 +58,7 @@ describe('VaultCard Component', () => {
     );
 
     expect(screen.getByText('Sewa Apartemen')).toBeInTheDocument();
-    expect(screen.getByText('Tagihan Tetap')).toBeInTheDocument();
+    expect(screen.getByText('Rencana Tagihan')).toBeInTheDocument();
     expect(screen.getByText('100%')).toBeInTheDocument();
     // Should have a locked badge or indication
     expect(screen.getByText(/Terkunci/i)).toBeInTheDocument();
@@ -244,4 +244,26 @@ describe('VaultCard Component', () => {
     fireEvent.click(payBtn);
     expect(handlePayBill).toHaveBeenCalledWith(sampleFixedBillVault);
   });
+
+  it('D5: shows Lunas badge + next due when paid in current period', () => {
+    render(
+      <VaultCard
+        vault={{ ...sampleFixedBillVault, target_date: '2027-01-11', last_paid_at: '2026-12-11T10:00:00', last_paid_amount: 150000 }}
+        onToggleLock={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Lunas \u00b7 dibayar 11 Des 2026, Rp 150.000')).toBeInTheDocument();
+    expect(screen.getByText('Jatuh tempo berikutnya: 11 Jan 2027')).toBeInTheDocument();
+  });
+
+  it('D5: no Lunas badge when last payment is from previous period', () => {
+    render(
+      <VaultCard
+        vault={{ ...sampleFixedBillVault, target_date: '2026-12-11', last_paid_at: '2026-11-10T10:00:00', last_paid_amount: 150000 }}
+        onToggleLock={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()}
+      />
+    );
+    expect(screen.queryByText(/Lunas/)).not.toBeInTheDocument();
+  });
+
 });

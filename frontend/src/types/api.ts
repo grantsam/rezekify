@@ -64,6 +64,11 @@ export interface AccountUpdateRequest {
   account_type?: AccountType;
 }
 
+export interface AccountAdjustBalanceRequest {
+  actual_balance: string;
+  notes?: string;
+}
+
 export interface Vault {
   id: string;
   name: string;
@@ -72,6 +77,8 @@ export interface Vault {
   allocated_amount: number;
   target_date?: string | null;
   is_locked: boolean;
+  last_paid_at?: string | null;
+  last_paid_amount?: number | null;
 }
 
 export interface VaultCreateRequest {
@@ -133,6 +140,8 @@ export interface UpcomingBill {
   target_date: string;
   days_until_due: number;
   vault_id?: string | null;
+  last_paid_at?: string | null;
+  last_paid_amount?: number | null;
 }
 
 export interface DashboardSummaryResponse {

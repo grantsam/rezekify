@@ -532,3 +532,53 @@ def test_agent_ambiguous_bill_falls_back_to_unlinked_expense(db_session: Session
 
 
 
+
+
+def test_dispatcher_record_transaction_skips_inactive_account(db_session: Session, seeded_tools_db: User):
+    """Lookup bernama tidak boleh memilih rekening nonaktif (exact maupun substring)."""
+    inactive = Account(
+        user_id=seeded_tools_db.id,
+        name="Tunai",
+        account_type=AccountType.CASH,
+        current_balance=Decimal("500000.00"),
+        is_active=False,
+    )
+    active = Account(
+        user_id=seeded_tools_db.id,
+        name="Tunai Utama",
+        account_type=AccountType.CASH,
+        current_balance=Decimal("700000.00"),
+        is_active=True,
+    )
+    db_session.add_all([inactive, active])
+    db_session.commit()
+
+    dispatcher = AgentToolDispatcher(db_session)
+    # Exact match hanya ke rekening nonaktif: harus jatuh ke substring aktif.
+    result = dispatcher.dispatch(
+        seeded_tools_db.id,
+        "record_transaction",
+        {"action": "expense", "amount": 10000, "account_name": "Tunai", "note": "Tes nonaktif"},
+    )
+    assert result["status"] == "success"
+    assert result["transaction"]["account_name"] == "Tunai Utama"
+    db_session.refresh(inactive)
+    assert inactive.current_balance == Decimal("500000.00")
+
+    # Hanya ada rekening nonaktif dengan nama itu: error, bukan terpilih.
+    db_session.add(
+        Account(
+            user_id=seeded_tools_db.id,
+            name="GoPay Lama",
+            account_type=AccountType.EWALLET,
+            current_balance=Decimal("300000.00"),
+            is_active=False,
+        )
+    )
+    db_session.commit()
+    result = dispatcher.dispatch(
+        seeded_tools_db.id,
+        "record_transaction",
+        {"action": "expense", "amount": 10000, "account_name": "gopay", "note": "Tes nonaktif"},
+    )
+    assert result["status"] == "error"
