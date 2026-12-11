@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Button } from '@heroui/react';
+import { Button, Chip, Switch } from '@heroui/react';
 import {
   Activity,
   AlertCircle,
@@ -27,6 +27,7 @@ import {
   testSharedProvider,
   updateSharedKey,
   updateSharedModel,
+  updateSharedProvider,
 } from '../../services/adminApi';
 import type {
   SharedKeyResponse,
@@ -42,6 +43,24 @@ import { ProviderModal } from './ProviderModal';
 export interface SharedProvidersTabProps {
   providers: SharedProviderResponse[];
   onRefresh: () => Promise<void>;
+}
+
+export type ModelEffectiveStatusTone = 'success' | 'warning' | 'default';
+
+export interface ModelEffectiveStatus {
+  label: string;
+  tone: ModelEffectiveStatusTone;
+}
+
+/** Turunan gerbang tiga lapis: provider aktif, model aktif, bisa dipilih user. */
+export function getModelEffectiveStatus(
+  providerEnabled: boolean,
+  model: Pick<SharedModelResponse, 'is_enabled' | 'is_user_selectable'>
+): ModelEffectiveStatus {
+  if (!providerEnabled) return { label: 'Tidak dipakai: provider nonaktif', tone: 'default' };
+  if (!model.is_enabled) return { label: 'Tidak dipakai: model nonaktif', tone: 'default' };
+  if (!model.is_user_selectable) return { label: 'Hanya rotasi Auto', tone: 'warning' };
+  return { label: 'Siap dipilih user', tone: 'success' };
 }
 
 interface ProviderKeysPanelProps {
@@ -178,14 +197,16 @@ const ProviderKeysPanel: React.FC<ProviderKeysPanelProps> = ({
 
                   {!isConfirming && (
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <button
+                      <Button
                         type="button"
-                        disabled={busyId === k.id}
-                        onClick={() => void handleToggleKey(k)}
-                        className="min-h-[38px] px-3 py-1 rounded-xl text-[11px] font-extrabold border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#0c0c0e] text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                        size="sm"
+                        variant="flat"
+                        isDisabled={busyId === k.id}
+                        onPress={() => void handleToggleKey(k)}
+                        className="min-h-[38px] px-3 rounded-xl text-[11px] font-extrabold"
                       >
                         {k.is_enabled ? 'Nonaktifkan' : 'Aktifkan'}
-                      </button>
+                      </Button>
                       {(k.is_in_cooldown || k.failure_count > 0) && (
                         <button
                           type="button"
@@ -396,6 +417,7 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
       setSupportsVision(false);
       setSupportsAudio(false);
       setHasManualCapEdit(false);
+      setIsUserSelectable(true);
       await onRefresh();
     } catch (err) {
       onError(normalizeApiError(err, 'Model AI gagal ditambahkan.'));
@@ -404,11 +426,15 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
     }
   };
 
-  const handleToggleModelFlag = async (model: SharedModelResponse, field: ModelFlagField) => {
+  const handleToggleModelFlag = async (
+    model: SharedModelResponse,
+    field: ModelFlagField,
+    value: boolean = !model[field]
+  ) => {
     try {
       onBusyChange(model.id);
       onError(null);
-      await updateSharedModel(model.id, { [field]: !model[field] });
+      await updateSharedModel(model.id, { [field]: value });
       await onRefresh();
     } catch (err) {
       onError(normalizeApiError(err, 'Pengaturan model gagal diperbarui.'));
@@ -507,6 +533,14 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
                     <span className="text-[11px] text-slate-600 dark:text-zinc-400 font-bold tabular-nums">
                       Prioritas {m.priority}
                     </span>
+                    <Chip
+                      size="sm"
+                      variant="flat"
+                      color={getModelEffectiveStatus(provider.is_enabled, m).tone}
+                      className="text-[11px] font-extrabold"
+                    >
+                      {getModelEffectiveStatus(provider.is_enabled, m).label}
+                    </Chip>
                   </div>
 
                   {!isConfirming && (
@@ -531,30 +565,30 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
                           </button>
                         );
                       })}
-                      <button
-                        type="button"
-                        disabled={busyId === m.id}
-                        onClick={() => void handleToggleModelFlag(m, 'is_enabled')}
-                        className={`min-h-[38px] px-3 py-1 rounded-xl text-[11px] font-extrabold border ${
-                          m.is_enabled
-                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
-                            : 'bg-white dark:bg-[#0c0c0e] text-slate-600 dark:text-zinc-400 border-slate-300 dark:border-zinc-700'
-                        }`}
+                      <Switch
+                        size="sm"
+                        color="success"
+                        isSelected={m.is_enabled}
+                        isDisabled={busyId === m.id}
+                        aria-label={`${m.is_enabled ? 'Nonaktifkan' : 'Aktifkan'} model ${m.display_name}`}
+                        onValueChange={(value) => void handleToggleModelFlag(m, 'is_enabled', value)}
+                        className="min-h-[38px]" classNames={{ label: 'text-[11px] font-extrabold text-slate-700 dark:text-zinc-200' }}
                       >
-                        {m.is_enabled ? 'Aktif' : 'Nonaktif'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId === m.id}
-                        onClick={() => void handleToggleModelFlag(m, 'is_user_selectable')}
-                        className={`min-h-[38px] px-3 py-1 rounded-xl text-[11px] font-extrabold border ${
-                          m.is_user_selectable
-                            ? 'bg-teal-500/15 text-teal-800 dark:text-teal-300 border-teal-500/30'
-                            : 'bg-white dark:bg-[#0c0c0e] text-slate-600 dark:text-zinc-400 border-slate-300 dark:border-zinc-700'
-                        }`}
+                        {m.is_enabled ? 'Nonaktifkan model' : 'Aktifkan model'}
+                      </Switch>
+                      <Switch
+                        size="sm"
+                        color="success"
+                        isSelected={m.is_user_selectable}
+                        isDisabled={busyId === m.id}
+                        aria-label={`Bisa dipilih user: ${m.display_name}`}
+                        onValueChange={(value) =>
+                          void handleToggleModelFlag(m, 'is_user_selectable', value)
+                        }
+                        className="min-h-[38px]" classNames={{ label: 'text-[11px] font-extrabold text-slate-700 dark:text-zinc-200' }}
                       >
-                        {m.is_user_selectable ? 'Pilih User' : 'Auto Saja'}
-                      </button>
+                        Bisa dipilih user
+                      </Switch>
                       <button
                         type="button"
                         aria-label={`Hapus model ${m.display_name}`}
@@ -566,6 +600,11 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
                     </div>
                   )}
                 </div>
+
+                <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium">
+                  Bila &quot;Bisa dipilih user&quot; mati, model hanya ikut rotasi Auto dan tidak
+                  muncul di pemilih model chat.
+                </p>
 
                 {isConfirming && (
                   <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -687,11 +726,6 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
                 setSupportsAudio((v) => !v);
               },
             },
-            {
-              label: 'Pilih User',
-              checked: isUserSelectable,
-              onToggle: () => setIsUserSelectable((v) => !v),
-            },
           ].map((cap) => (
             <button
               key={cap.label}
@@ -707,7 +741,21 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
               {cap.label}
             </button>
           ))}
+          <Switch
+            size="sm"
+            color="success"
+            isSelected={isUserSelectable}
+            aria-label="Model baru bisa dipilih user"
+            onValueChange={setIsUserSelectable}
+            className="min-h-[38px]" classNames={{ label: 'text-[11px] font-extrabold text-slate-700 dark:text-zinc-200' }}
+          >
+            Model baru bisa dipilih user
+          </Switch>
         </div>
+        <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium">
+          Model baru langsung aktif. Bila &quot;Bisa dipilih user&quot; mati, model hanya ikut
+          rotasi Auto dan tidak muncul di pemilih model chat.
+        </p>
       </form>
     </div>
   );
@@ -733,6 +781,19 @@ export const SharedProvidersTab: React.FC<SharedProvidersTabProps> = ({
       setTestResults((prev) => ({ ...prev, [providerId]: res }));
     } catch (err) {
       setErrorMsg(normalizeApiError(err, 'Pengujian koneksi provider gagal dilakukan.'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleProvider = async (provider: SharedProviderResponse, value: boolean) => {
+    try {
+      setBusyId(`toggle-prov-${provider.id}`);
+      setErrorMsg(null);
+      await updateSharedProvider(provider.id, { is_enabled: value });
+      await onRefresh();
+    } catch (err) {
+      setErrorMsg(normalizeApiError(err, 'Status provider gagal diperbarui.'));
     } finally {
       setBusyId(null);
     }
@@ -827,15 +888,14 @@ export const SharedProvidersTab: React.FC<SharedProvidersTabProps> = ({
                       <span className="text-[11px] font-mono font-extrabold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-zinc-900 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-800">
                         {provider.protocol}
                       </span>
-                      <span
-                        className={`text-[11px] font-extrabold px-2 py-0.5 rounded-lg border ${
-                          provider.is_enabled
-                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
-                            : 'bg-slate-200 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border-slate-300 dark:border-zinc-700'
-                        }`}
+                      <Chip
+                        size="sm"
+                        variant="flat"
+                        color={provider.is_enabled ? 'success' : 'default'}
+                        className="text-[11px] font-extrabold"
                       >
                         {provider.is_enabled ? 'Aktif' : 'Nonaktif'}
-                      </span>
+                      </Chip>
                       <span className="text-xs font-bold text-slate-600 dark:text-zinc-400 tabular-nums">
                         Prioritas {provider.priority}
                       </span>
@@ -848,6 +908,17 @@ export const SharedProvidersTab: React.FC<SharedProvidersTabProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <Switch
+                      size="sm"
+                      color="success"
+                      isSelected={provider.is_enabled}
+                      isDisabled={busyId === `toggle-prov-${provider.id}`}
+                      aria-label={`${provider.is_enabled ? 'Nonaktifkan' : 'Aktifkan'} provider ${provider.name}`}
+                      onValueChange={(value) => void handleToggleProvider(provider, value)}
+                      className="min-h-[38px]" classNames={{ label: 'text-xs font-extrabold text-slate-700 dark:text-zinc-200' }}
+                    >
+                      {`${provider.is_enabled ? 'Nonaktifkan' : 'Aktifkan'} provider ${provider.name}`}
+                    </Switch>
                     <button
                       type="button"
                       onClick={() => setDiscoverProvider(provider)}
