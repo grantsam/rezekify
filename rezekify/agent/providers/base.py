@@ -98,6 +98,10 @@ class BYOKConfig:
     base_url: str
     model: str
     api_key: str
+    # Explicit audio capability: "multimodal" (audio via chat completion),
+    # "transcription" (dedicated /audio/transcriptions endpoint), or None
+    # when unknown. Adapters must fail explicitly on unknown, never guess.
+    audio_mode: str | None = None
 
 
 def extract_json(text: str) -> Dict[str, Any]:

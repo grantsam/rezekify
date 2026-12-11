@@ -1244,10 +1244,20 @@ class ReActAgent:
     @staticmethod
     def _shared_adapter(candidate: SharedExecutionCandidate, raw_key: str):
         """Builds an ephemeral protocol adapter for OPENAI or ANTHROPIC shared candidates."""
+        # Explicit audio capability from shared model metadata: a text+audio
+        # model takes audio via chat completion; an audio-only model (Whisper)
+        # uses the transcription endpoint; no audio flag means unknown.
+        if candidate.supports_audio and candidate.supports_text:
+            audio_mode = "multimodal"
+        elif candidate.supports_audio:
+            audio_mode = "transcription"
+        else:
+            audio_mode = None
         cfg = BYOKConfig(
             protocol=candidate.protocol.value,
             base_url=(candidate.base_url or "").rstrip("/"),
             model=candidate.model_name,
+            audio_mode=audio_mode,
             api_key=raw_key,
         )
         return get_adapter(cfg)

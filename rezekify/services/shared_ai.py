@@ -45,6 +45,8 @@ class SharedExecutionCandidate:
     key_id: UUID
     key_hint: str
     encrypted_key: str = field(repr=False)
+    supports_text: bool = True
+    supports_audio: bool = False
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -157,6 +159,8 @@ def resolve_shared_execution_plan(
                     key_id=key.id,
                     key_hint=key.key_hint,
                     encrypted_key=key.encrypted_key,
+                    supports_text=bool(model.supports_text),
+                    supports_audio=bool(model.supports_audio),
                 )
             )
     return plan
