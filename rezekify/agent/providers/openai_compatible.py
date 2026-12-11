@@ -12,6 +12,7 @@ from rezekify.agent.providers.base import (
     BYOKConfig,
     CapabilityUnsupported,
     ProviderTimeoutError,
+    UnsupportedAudioFormat,
     extract_json,
     raise_for_provider_http_error,
 )
@@ -162,7 +163,7 @@ class OpenAICompatibleAdapter:
         norm_mime = (mime_type or "").split(";", 1)[0].strip().lower() or "audio/ogg"
         audio_format = audio_extension_for_mime(norm_mime).lstrip(".")
         if audio_format not in _MULTIMODAL_AUDIO_FORMATS:
-            raise CapabilityUnsupported(
+            raise UnsupportedAudioFormat(
                 f"Format audio '{audio_format}' tidak didukung input_audio "
                 f"model '{self.config.model}': gunakan WAV/MP3/OGG. Audio "
                 "tidak dikirim agar tidak ditolak provider sebagai error generik."

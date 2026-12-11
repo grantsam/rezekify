@@ -52,6 +52,23 @@ _SHARED_MANUAL_ERROR_REPLY = (
     "Data keuangan Anda tetap aman dan tidak ada perubahan yang disimpan. "
     "Silakan ganti pilihan model Anda ke Auto (Rotasi Otomatis) di Pengaturan atau kirim ulang pesan beberapa saat lagi."
 )
+_SHARED_AUDIO_REPLIES = {
+    "audio_unsupported_format": (
+        "Format rekaman tidak didukung model ini. Silakan kirim ulang rekaman Anda "
+        "atau ganti pilihan model ke Auto (Rotasi Otomatis) di Pengaturan. "
+        "Data keuangan Anda tetap aman dan tidak ada perubahan yang disimpan."
+    ),
+    "audio_capability_unsupported": (
+        "Model yang Anda pilih belum dapat memproses rekaman suara. Silakan ganti "
+        "pilihan model ke Auto (Rotasi Otomatis) di Pengaturan atau ketik transaksi Anda. "
+        "Data keuangan Anda tetap aman dan tidak ada perubahan yang disimpan."
+    ),
+    "empty_result": (
+        "Rekaman suara Anda belum bisa dikenali sebagai transaksi. Silakan rekam ulang "
+        "dengan suara lebih jelas atau ketik transaksi Anda. Data keuangan Anda tetap "
+        "aman dan tidak ada perubahan yang disimpan."
+    ),
+}
 _SHARED_ALL_FAILED_REPLY = (
     "Seluruh layanan AI platform sedang sibuk atau sementara tidak dapat dijangkau. "
     "Data keuangan Anda tetap aman dan tidak ada transaksi yang berubah. "
@@ -442,6 +459,8 @@ class AgentOrchestrator:
                 reply = _SHARED_NO_CANDIDATE_CONFIGURATION_REPLY
             elif reason == "no_candidate_cooldown":
                 reply = _SHARED_NO_CANDIDATE_COOLDOWN_REPLY
+            elif reason in _SHARED_AUDIO_REPLIES:
+                reply = _SHARED_AUDIO_REPLIES[reason]
             elif entities.get("manual_selection"):
                 reply = _SHARED_MANUAL_ERROR_REPLY
             else:

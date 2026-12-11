@@ -25,6 +25,8 @@ from rezekify.agent.providers import (
     get_adapter,
     is_context_overflow_message,
 )
+from rezekify.agent.providers.base import UnsupportedAudioFormat
+from rezekify.agent.providers.openai_compatible import resolve_audio_mode
 from rezekify.core.crypto import decrypt_key
 from rezekify.db.models import SharedAIProtocol
 from rezekify.services.media_security import audio_extension_for_mime
@@ -99,6 +101,17 @@ def _classify_provider_exception(exc: Exception) -> Exception:
     if any(t in lower for t in ("502", "503", "504", "timeout", "timed out", "unavailable")):
         return ProviderTimeoutError(str(exc))
     return ProviderError(status_code=500, message=str(exc))
+
+
+def _audio_failure(mapped: Exception) -> tuple[str, Optional[str]]:
+    """Maps a classified provider error to a named audio failure (reason, safe detail)."""
+    if isinstance(mapped, UnsupportedAudioFormat):
+        return "audio_unsupported_format", None
+    if isinstance(mapped, CapabilityUnsupported):
+        return "audio_capability_unsupported", None
+    if isinstance(mapped, ProviderError):
+        return "provider_error", f"HTTP {mapped.status_code}"
+    return "provider_error", type(mapped).__name__
 
 
 @dataclass
@@ -1248,7 +1261,7 @@ class ReActAgent:
         return self._clean_json_response(response.text)
 
     @staticmethod
-    def _shared_adapter(candidate: SharedExecutionCandidate, raw_key: str):
+    def _shared_adapter(candidate: SharedExecutionCandidate, raw_key: str, for_audio: bool = False):
         """Builds an ephemeral protocol adapter for OPENAI or ANTHROPIC shared candidates."""
         cfg = BYOKConfig(
             protocol=candidate.protocol.value,
@@ -1256,6 +1269,11 @@ class ReActAgent:
             model=candidate.model_name,
             api_key=raw_key,
         )
+        if for_audio and candidate.protocol == SharedAIProtocol.OPENAI:
+            # shortcut: admin-declared audio models on unknown hosts default to
+            # input_audio; upgrade to a per-model audio_mode column if a shared
+            # provider needs transcription on an unrecognised host.
+            cfg.audio_mode = resolve_audio_mode(cfg) or "multimodal"
         return get_adapter(cfg)
 
     def _invoke_shared_candidate_sync(
@@ -1311,7 +1329,7 @@ class ReActAgent:
             return self._invoke_gemini_audio_sync(
                 raw_key, candidate.model_name, audio_bytes, mime_type, text_context
             )
-        adapter = self._shared_adapter(candidate, raw_key)
+        adapter = self._shared_adapter(candidate, raw_key, for_audio=True)
         return adapter.process_audio(audio_bytes, mime_type=mime_type, text_context=text_context)
 
     async def _invoke_shared_audio_async(
@@ -1330,7 +1348,7 @@ class ReActAgent:
                 text_context=text_context,
                 model_name=candidate.model_name,
             )
-        adapter = self._shared_adapter(candidate, raw_key)
+        adapter = self._shared_adapter(candidate, raw_key, for_audio=True)
         return await asyncio.to_thread(
             adapter.process_audio, audio_bytes, mime_type, text_context
         )
@@ -1341,14 +1359,20 @@ class ReActAgent:
         candidate: SharedExecutionCandidate,
         exc: Exception,
         skipped_models: set[UUID],
+        failures: Optional[List[tuple[str, Optional[str]]]] = None,
     ) -> Optional[Dict[str, Any]]:
         """Handles a candidate failure: propagates overflow, skips unsupported, or cools down key."""
         mapped = _classify_provider_exception(exc)
+        reason = ""
+        if failures is not None:
+            failures.append(_audio_failure(mapped))
+            reason = f" reason={failures[-1][0]}"
         logger.warning(
-            "Shared AI candidate failed provider=%s model=%s key=%s error=%s",
+            "Shared AI candidate failed provider=%s model=%s key=%s%s error=%s",
             candidate.provider_name,
             candidate.model_name,
             candidate.key_hint,
+            reason,
             sanitize_shared_error_summary(mapped),
         )
         if isinstance(mapped, ContextOverflowError):
@@ -1374,6 +1398,17 @@ class ReActAgent:
         if detail:
             payload["detail"] = detail
         return payload
+
+    @staticmethod
+    def _shared_audio_failed_error(
+        manual_selection: bool, failures: List[tuple[str, Optional[str]]]
+    ) -> Dict[str, Any]:
+        """All-failed payload carrying the last named audio failure reason."""
+        if not failures:
+            return ReActAgent._shared_all_failed_error(manual_selection)
+        reason, detail = failures[-1]
+        logger.warning("Shared AI audio exhausted candidates reason=%s detail=%s", reason, detail)
+        return ReActAgent._shared_all_failed_error(manual_selection, reason=reason, detail=detail)
 
     @staticmethod
     def _shared_no_candidate_error(
@@ -1488,6 +1523,7 @@ class ReActAgent:
             raise ValueError("Ukuran file audio melebihi batas maksimal 10MB.")
 
         skipped_models: set[UUID] = set()
+        failures: List[tuple[str, Optional[str]]] = []
         for candidate in candidates:
             if candidate.model_id in skipped_models:
                 continue
@@ -1498,11 +1534,14 @@ class ReActAgent:
                 if res.get("action") != "unknown" or res.get("transcription"):
                     reset_key_cooldown(db, candidate.key_id)
                     return res
+                failures.append(("empty_result", None))
             except Exception as exc:
-                terminal = self._handle_shared_exception(db, candidate, exc, skipped_models)
+                terminal = self._handle_shared_exception(
+                    db, candidate, exc, skipped_models, failures
+                )
                 if terminal is not None:
                     return terminal
-        return self._shared_all_failed_error(manual_selection)
+        return self._shared_audio_failed_error(manual_selection, failures)
 
     async def aexecute_shared_audio(
         self,
@@ -1525,6 +1564,7 @@ class ReActAgent:
             raise ValueError("Ukuran file audio melebihi batas maksimal 10MB.")
 
         skipped_models: set[UUID] = set()
+        failures: List[tuple[str, Optional[str]]] = []
         for candidate in candidates:
             if candidate.model_id in skipped_models:
                 continue
@@ -1535,9 +1575,12 @@ class ReActAgent:
                 if res.get("action") != "unknown" or res.get("transcription"):
                     reset_key_cooldown(db, candidate.key_id)
                     return res
+                failures.append(("empty_result", None))
             except Exception as exc:
-                terminal = self._handle_shared_exception(db, candidate, exc, skipped_models)
+                terminal = self._handle_shared_exception(
+                    db, candidate, exc, skipped_models, failures
+                )
                 if terminal is not None:
                     return terminal
-        return self._shared_all_failed_error(manual_selection)
+        return self._shared_audio_failed_error(manual_selection, failures)
 

@@ -13,6 +13,10 @@ class CapabilityUnsupported(Exception):
     """Raised when a protocol/endpoint does not support a requested modality."""
 
 
+class UnsupportedAudioFormat(CapabilityUnsupported):
+    """Raised when the recording container is not accepted by the model's audio input."""
+
+
 class ProviderTimeoutError(Exception):
     """Raised when a BYOK endpoint times out or returns 502/503/504."""
 
