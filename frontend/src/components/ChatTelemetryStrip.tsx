@@ -94,7 +94,7 @@ export const ChatTelemetryStrip: React.FC<ChatTelemetryStripProps> = ({
         )}
 
         {/* Provider Label, Quota Badge & Reset Chat Button */}
-        <div className="flex flex-wrap items-center justify-end gap-2 ml-auto shrink-0 sm:order-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 ml-auto min-w-0 flex-1 sm:flex-none sm:shrink-0 sm:order-3">
           {quotaBadge && (
             <span
               data-testid="shared-quota-badge"
@@ -106,7 +106,7 @@ export const ChatTelemetryStrip: React.FC<ChatTelemetryStripProps> = ({
           {providerLabel && (
             <span
               data-testid="active-model-badge"
-              className="inline-flex items-center px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold tracking-wide bg-teal-500/10 text-teal-700 dark:text-teal-400 border border-teal-500/30 max-w-[140px] sm:max-w-[320px] truncate"
+              className="inline-flex items-center px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold tracking-wide bg-teal-500/10 text-teal-700 dark:text-teal-400 border border-teal-500/30 whitespace-normal break-words leading-snug text-left min-w-0 flex-1 sm:flex-none sm:max-w-[320px] sm:truncate"
             >
               {providerLabel}
             </span>
@@ -129,17 +129,17 @@ export const ChatTelemetryStrip: React.FC<ChatTelemetryStripProps> = ({
       </div>
 
       {telemetry ? (
-        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,0.95fr)] gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-x-6 sm:gap-y-1 text-[11px] sm:text-xs sm:order-2">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,0.85fr)] gap-x-3 gap-y-1 sm:flex sm:flex-wrap sm:items-center sm:gap-x-6 sm:gap-y-1 text-[11px] sm:text-xs sm:order-2">
           {/* Saldo Bebas Pakai */}
           <div className="flex flex-col min-w-0">
-            <span className="text-[9px] sm:text-[10px] uppercase font-extrabold tracking-wider text-slate-600 dark:text-slate-400 truncate">Saldo Bebas Pakai</span>
-            <span className="font-extrabold font-mono tabular-nums text-slate-900 dark:text-white truncate">{formatCurrency(telemetry.operational_free_cash)}</span>
+            <span className="text-[9px] sm:text-[10px] uppercase font-extrabold tracking-wider text-slate-600 dark:text-slate-400 whitespace-normal break-words leading-tight sm:whitespace-nowrap">Saldo Bebas Pakai</span>
+            <span className="font-extrabold font-mono tabular-nums text-slate-900 dark:text-white whitespace-normal break-words leading-tight">{formatCurrency(telemetry.operational_free_cash)}</span>
           </div>
 
           {/* Batas Aman Harian + Health Badge */}
           <div className="flex flex-col min-w-0">
-            <div className="flex items-center gap-1 min-w-0">
-              <span className="text-[9px] sm:text-[10px] uppercase font-extrabold tracking-wider text-slate-600 dark:text-slate-400 truncate">Batas Aman Harian</span>
+            <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0">
+              <span className="text-[9px] sm:text-[10px] uppercase font-extrabold tracking-wider text-slate-600 dark:text-slate-400 whitespace-normal break-words leading-tight sm:whitespace-nowrap">Batas Aman Harian</span>
               <span
                 className={`inline-flex items-center px-1 sm:px-1.5 py-0.5 rounded-md text-[8px] sm:text-[10px] font-extrabold border shrink-0 ${
                   HEALTH_BADGE_STYLES[telemetry.health_status] || HEALTH_BADGE_STYLES.HEALTHY
@@ -148,15 +148,15 @@ export const ChatTelemetryStrip: React.FC<ChatTelemetryStripProps> = ({
                 {HEALTH_STATUS_LABELS[telemetry.health_status] || telemetry.health_status}
               </span>
             </div>
-            <span className="font-extrabold font-mono tabular-nums text-slate-900 dark:text-white truncate">
+            <span className="font-extrabold font-mono tabular-nums text-slate-900 dark:text-white whitespace-normal break-words leading-tight">
               {formatCurrency(telemetry.daily_safe_runway)} <span className="text-slate-600 dark:text-slate-400 font-medium font-sans">/ hari</span>
             </span>
           </div>
 
           {/* Sisa Siklus */}
           <div className="flex flex-col min-w-0">
-            <span className="text-[9px] sm:text-[10px] uppercase font-extrabold tracking-wider text-slate-600 dark:text-slate-400 truncate">Sisa Siklus</span>
-            <span className="font-extrabold font-mono tabular-nums text-slate-700 dark:text-slate-200 truncate">{telemetry.days_remaining} hari tersisa</span>
+            <span className="text-[9px] sm:text-[10px] uppercase font-extrabold tracking-wider text-slate-600 dark:text-slate-400 whitespace-normal break-words leading-tight sm:whitespace-nowrap">Sisa Siklus</span>
+            <span className="font-extrabold font-mono tabular-nums text-slate-700 dark:text-slate-200 whitespace-normal break-words leading-tight">{telemetry.days_remaining} hari tersisa</span>
           </div>
         </div>
       ) : (
