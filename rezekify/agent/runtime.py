@@ -4,6 +4,7 @@ import base64
 import asyncio
 from dataclasses import dataclass
 import json
+import logging
 import re
 from typing import Any, Dict, List, Optional, Union
 from uuid import UUID
@@ -30,9 +31,13 @@ from rezekify.services.media_security import audio_extension_for_mime
 from rezekify.services.runway import RunwayReport
 from rezekify.services.shared_ai import (
     SharedExecutionCandidate,
+    classify_shared_no_candidate,
     mark_key_cooldown,
     reset_key_cooldown,
+    sanitize_shared_error_summary,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _is_overflow_exception(exc: Exception) -> bool:
@@ -1338,6 +1343,13 @@ class ReActAgent:
     ) -> Optional[Dict[str, Any]]:
         """Handles a candidate failure: propagates overflow, skips unsupported, or cools down key."""
         mapped = _classify_provider_exception(exc)
+        logger.warning(
+            "Shared AI candidate failed provider=%s model=%s key=%s error=%s",
+            candidate.provider_name,
+            candidate.model_name,
+            candidate.key_hint,
+            sanitize_shared_error_summary(mapped),
+        )
         if isinstance(mapped, ContextOverflowError):
             return {"action": "context_overflow", "detail": str(mapped)}
         if isinstance(mapped, CapabilityUnsupported):
@@ -1347,13 +1359,36 @@ class ReActAgent:
         return None
 
     @staticmethod
-    def _shared_all_failed_error(manual_selection: bool) -> Dict[str, Any]:
-        """Builds standardized shared_error payload when all enabled candidates fail."""
-        return {
+    def _shared_all_failed_error(
+        manual_selection: bool,
+        reason: str = "all_providers_failed",
+        detail: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Builds shared_error payload distinguishing no-candidate from all-failed."""
+        payload: Dict[str, Any] = {
             "action": "shared_error",
-            "reason": "all_providers_failed",
+            "reason": reason,
             "manual_selection": manual_selection,
         }
+        if detail:
+            payload["detail"] = detail
+        return payload
+
+    @staticmethod
+    def _shared_no_candidate_error(
+        db: Session,
+        modality: str,
+        manual_selection: bool,
+        shared_model_id: Optional[UUID],
+    ) -> Dict[str, Any]:
+        """Classifies and logs an empty execution plan instead of calling it busy."""
+        reason = classify_shared_no_candidate(
+            db, modality=modality, shared_model_id=shared_model_id  # type: ignore[arg-type]
+        )
+        logger.warning(
+            "Shared AI %s plan empty (manual=%s): %s", modality, manual_selection, reason
+        )
+        return ReActAgent._shared_all_failed_error(manual_selection, reason=reason)
 
     def execute_shared_input(
         self,
@@ -1365,8 +1400,13 @@ class ReActAgent:
         user_context: Optional[Dict[str, Any]] = None,
         manual_selection: bool = False,
         guardrail_mode: str = "STRICT_FINANCE",
+        shared_model_id: Optional[UUID] = None,
     ) -> Dict[str, Any]:
         """Executes a text/vision request across shared candidates with key rotation and failover."""
+        if not candidates:
+            return self._shared_no_candidate_error(
+                db, "vision" if image_bytes else "text", manual_selection, shared_model_id
+            )
         sys_prompt = (
             build_cognitive_system_prompt(user_context=user_context, guardrail_mode=guardrail_mode)
             if user_context is not None
@@ -1398,8 +1438,13 @@ class ReActAgent:
         user_context: Optional[Dict[str, Any]] = None,
         manual_selection: bool = False,
         guardrail_mode: str = "STRICT_FINANCE",
+        shared_model_id: Optional[UUID] = None,
     ) -> Dict[str, Any]:
         """Async execution across shared candidates with key rotation and provider failover."""
+        if not candidates:
+            return self._shared_no_candidate_error(
+                db, "vision" if image_bytes else "text", manual_selection, shared_model_id
+            )
         sys_prompt = (
             build_cognitive_system_prompt(user_context=user_context, guardrail_mode=guardrail_mode)
             if user_context is not None
@@ -1429,8 +1474,13 @@ class ReActAgent:
         mime_type: str = "audio/webm",
         text_context: Optional[str] = None,
         manual_selection: bool = False,
+        shared_model_id: Optional[UUID] = None,
     ) -> Dict[str, Any]:
         """Executes an audio request across shared audio-capable candidates with failover."""
+        if not candidates:
+            return self._shared_no_candidate_error(
+                db, "audio", manual_selection, shared_model_id
+            )
         if not audio_bytes:
             return {"action": "unknown", "transcription": ""}
         if len(audio_bytes) > 10 * 1024 * 1024:
@@ -1461,8 +1511,13 @@ class ReActAgent:
         mime_type: str = "audio/webm",
         text_context: Optional[str] = None,
         manual_selection: bool = False,
+        shared_model_id: Optional[UUID] = None,
     ) -> Dict[str, Any]:
         """Async execution of an audio request across shared audio-capable candidates."""
+        if not candidates:
+            return self._shared_no_candidate_error(
+                db, "audio", manual_selection, shared_model_id
+            )
         if not audio_bytes:
             return {"action": "unknown", "transcription": ""}
         if len(audio_bytes) > 10 * 1024 * 1024:

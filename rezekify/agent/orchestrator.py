@@ -57,6 +57,17 @@ _SHARED_ALL_FAILED_REPLY = (
     "Data keuangan Anda tetap aman dan tidak ada transaksi yang berubah. "
     "Silakan coba lagi beberapa saat atau gunakan Kunci API Pribadi (BYOK) di menu Pengaturan."
 )
+_SHARED_NO_CANDIDATE_CONFIGURATION_REPLY = (
+    "Model AI platform belum siap digunakan karena konfigurasinya belum lengkap. Data keuangan Anda tetap aman dan tidak ada "
+    "transaksi yang berubah. Silakan hubungi admin platform atau gunakan Kunci API "
+    "Pribadi (BYOK) di menu Pengaturan."
+)
+_SHARED_NO_CANDIDATE_COOLDOWN_REPLY = (
+    "Model AI platform sedang jeda sementara setelah kegagalan sebelumnya, jadi belum "
+    "ada model yang bisa melayani permintaan Anda. Data keuangan Anda tetap aman dan "
+    "tidak ada transaksi yang berubah. Silakan coba lagi beberapa menit lagi atau "
+    "gunakan Kunci API Pribadi (BYOK) di menu Pengaturan."
+)
 
 
 def strip_markdown_for_plain_text(text: str) -> str:
@@ -230,6 +241,7 @@ class AgentOrchestrator:
             user_context=user_context,
             manual_selection=shared_model_id is not None,
             guardrail_mode=self._get_guardrail_mode(),
+            shared_model_id=shared_model_id,
         )
 
     async def _arun_shared_input(
@@ -254,6 +266,7 @@ class AgentOrchestrator:
             user_context=user_context,
             manual_selection=shared_model_id is not None,
             guardrail_mode=self._get_guardrail_mode(),
+            shared_model_id=shared_model_id,
         )
 
     def _run_shared_audio(
@@ -278,6 +291,7 @@ class AgentOrchestrator:
             mime_type=mime_type,
             text_context=caption,
             manual_selection=shared_model_id is not None,
+            shared_model_id=shared_model_id,
         )
 
     async def _arun_shared_audio(
@@ -302,6 +316,7 @@ class AgentOrchestrator:
             mime_type=mime_type,
             text_context=caption,
             manual_selection=shared_model_id is not None,
+            shared_model_id=shared_model_id,
         )
 
     def extract_entities(
@@ -412,11 +427,15 @@ class AgentOrchestrator:
             }
 
         if action == "shared_error":
-            reply = (
-                _SHARED_MANUAL_ERROR_REPLY
-                if entities.get("manual_selection")
-                else _SHARED_ALL_FAILED_REPLY
-            )
+            reason = entities.get("reason")
+            if reason == "no_candidate_configuration":
+                reply = _SHARED_NO_CANDIDATE_CONFIGURATION_REPLY
+            elif reason == "no_candidate_cooldown":
+                reply = _SHARED_NO_CANDIDATE_COOLDOWN_REPLY
+            elif entities.get("manual_selection"):
+                reply = _SHARED_MANUAL_ERROR_REPLY
+            else:
+                reply = _SHARED_ALL_FAILED_REPLY
             return {
                 "reply": sanitize_agent_reply(reply),
                 "transaction_id": None,

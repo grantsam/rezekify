@@ -1127,3 +1127,63 @@ async def test_arun_autonomous_loop_propagates_pay_bill_transaction(db_session, 
 
 
 
+
+
+def test_handle_voice_byok_openrouter_multimodal_commits_transaction(db_session, sample_user):
+    """Voice via BYOK OpenRouter: audio goes to chat/completions input_audio and
+    the extraction commits through the same record_transaction pipeline."""
+    import httpx
+
+    from rezekify.agent.providers.base import BYOKConfig
+    from rezekify.agent.runtime import ReActAgent
+
+    acc = Account(
+        user_id=sample_user.id,
+        name="Tunai",
+        account_type=AccountType.CASH,
+        current_balance=Decimal("100000.00"),
+    )
+    db_session.add(acc)
+    db_session.commit()
+
+    agent = ReActAgent(
+        byok=BYOKConfig(
+            protocol="OPENAI",
+            base_url="https://openrouter.ai/api/v1",
+            model="meta/muse-ember-1.1:free",
+            api_key="sk-test",
+        ),
+        is_byok=True,
+    )
+    orchestrator = AgentOrchestrator(db=db_session, agent=agent)
+    calls = []
+
+    def _fake_post(self, url, **kwargs):
+        calls.append(url)
+        body = {
+            "choices": [
+                {
+                    "message": {
+                        "content": (
+                            '{"transcription":"beli kopi 18 ribu pakai tunai","action":"expense",'
+                            '"amount":18000,"account_name":"Tunai","category_name":"Makanan",'
+                            '"note":"Kopi"}'
+                        )
+                    }
+                }
+            ]
+        }
+        return httpx.Response(
+            status_code=200, json=body, request=httpx.Request("POST", url)
+        )
+
+    with patch("httpx.Client.post", new=_fake_post):
+        result = orchestrator.handle_voice(
+            user_id=sample_user.id, audio_bytes=b"voice", mime_type="audio/webm"
+        )
+
+    assert calls == ["https://openrouter.ai/api/v1/chat/completions"]
+    assert result["success"] is True
+    assert result["transcription"] == "beli kopi 18 ribu pakai tunai"
+    db_session.refresh(acc)
+    assert acc.current_balance == Decimal("82000.00")
