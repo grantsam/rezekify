@@ -1312,18 +1312,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {() => (
           <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
             <ModalHeader>
-              <div className="flex items-center justify-between w-full gap-2">
-                <div>
-                  <h3 className="font-extrabold text-base sm:text-lg text-zinc-900 dark:text-white">
-                    Pengaturan Akun &amp; Sistem
-                  </h3>
-                  <p className="text-xs text-zinc-600 dark:text-zinc-400 font-medium mt-0.5">
-                    Kelola integrasi bot Telegram, Asisten AI, dan siklus keuangan Anda
-                  </p>
-                </div>
-                {isLoading && <Loader2 className="w-4 h-4 text-teal-600 dark:text-teal-400 animate-spin" />}
+              <div>
+                <h3 className="font-extrabold text-base sm:text-lg text-zinc-900 dark:text-white">
+                  Pengaturan Akun &amp; Sistem
+                </h3>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400 font-medium mt-0.5">
+                  Kelola integrasi bot Telegram, Asisten AI, dan siklus keuangan Anda
+                </p>
               </div>
             </ModalHeader>
+
+            {/* Loading feedback lives in a thin bar under the header, never in
+                the header's top-right corner beside/overlapping the close X.
+                Height is always reserved so content does not shift. */}
+            <div aria-hidden={!isLoading} className="shrink-0 h-0.5 mx-6 rounded-full overflow-hidden">
+              {isLoading && (
+                <div
+                  role="status"
+                  aria-label="Memuat pengaturan Anda"
+                  data-testid="settings-loading-bar"
+                  className="h-full w-full bg-teal-500 dark:bg-teal-400 animate-pulse"
+                />
+              )}
+            </div>
 
             <ModalBody className="pb-6 space-y-4">
               {feedbackMsg && (

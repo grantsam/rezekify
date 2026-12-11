@@ -67,6 +67,33 @@ const baseProvider: SharedProviderResponse = {
 const renderTab = (provider: SharedProviderResponse = baseProvider) =>
   render(<SharedProvidersTab providers={[provider]} onRefresh={vi.fn().mockResolvedValue(undefined)} />);
 
+const readyProvider: SharedProviderResponse = {
+  ...baseProvider,
+  id: 'prov-2',
+  name: 'Groq Cloud',
+  base_url: 'https://api.groq.com/openai/v1',
+  is_enabled: true,
+  keys: [{ ...baseProvider.keys[0], id: 'key-2', provider_id: 'prov-2' }],
+  models: [
+    {
+      ...baseProvider.models[0],
+      id: 'model-2',
+      provider_id: 'prov-2',
+      model_name: 'llama-3.3-70b-versatile',
+      display_name: 'Llama 3.3 70B',
+      is_enabled: true,
+      is_user_selectable: true,
+    },
+  ],
+};
+
+const renderProviders = (providers: SharedProviderResponse[]) =>
+  render(<SharedProvidersTab providers={providers} onRefresh={vi.fn().mockResolvedValue(undefined)} />);
+
+const expandProvider = (name: string) => {
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`Buka detail provider ${name}`, 'i') }));
+};
+
 describe('getModelEffectiveStatus', () => {
   it('maps the execution gate to an explicit effective status', () => {
     const model = baseProvider.models[0];
@@ -127,6 +154,7 @@ describe('SharedProvidersTab activation clarity', () => {
 
   it('labels model controls by meaning, explains Auto-only, and shows effective status', async () => {
     renderTab();
+    expandProvider('Open Router');
     const row = screen.getByTestId('shared-model-row-model-1');
     expect(within(row).getByText('Tidak dipakai: provider nonaktif')).toBeInTheDocument();
     expect(
@@ -157,7 +185,10 @@ describe('SharedProvidersTab activation clarity', () => {
       is_enabled: true,
       models: [{ ...baseProvider.models[0], is_enabled: true, is_user_selectable: true }],
     });
-    expect(screen.getByText('Siap dipilih user')).toBeInTheDocument();
+    expandProvider('Open Router');
+    expect(
+      within(screen.getByTestId('shared-model-row-model-1')).getByText('Siap dipilih user')
+    ).toBeInTheDocument();
     expect(
       screen.getByRole('switch', { name: /Nonaktifkan provider Open Router/i })
     ).toBeChecked();
@@ -165,6 +196,7 @@ describe('SharedProvidersTab activation clarity', () => {
 
   it('defaults a new model to active and user-selectable', async () => {
     renderTab({ ...baseProvider, is_enabled: true });
+    expandProvider('Open Router');
     expect(screen.getByRole('switch', { name: /Model baru bisa dipilih user/i })).toBeChecked();
     fireEvent.change(screen.getByLabelText('Kode Model'), {
       target: { value: 'gemini-2.5-flash' },
@@ -179,5 +211,95 @@ describe('SharedProvidersTab activation clarity', () => {
         expect.objectContaining({ is_enabled: true, is_user_selectable: true })
       )
     );
+  });
+});
+
+describe('SharedProvidersTab accordion, search, and status filter', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(adminApi.updateSharedProvider).mockResolvedValue(baseProvider);
+    vi.mocked(adminApi.updateSharedModel).mockResolvedValue(baseProvider.models[0]);
+  });
+
+  it('keeps provider detail closed by default and opens it from the header toggle', () => {
+    renderProviders([baseProvider, readyProvider]);
+    expect(screen.getByRole('heading', { name: 'Open Router' })).toBeInTheDocument();
+    expect(screen.getAllByText(/1 model/).length).toBe(2);
+    expect(screen.getAllByText(/1 kunci/).length).toBe(2);
+    expect(screen.queryByTestId('shared-model-row-model-1')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Kunci API Provider/)).not.toBeInTheDocument();
+
+    const toggle = screen.getByRole('button', { name: /Buka detail provider Open Router/i });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(screen.getByTestId('shared-model-row-model-1')).toBeInTheDocument();
+    expect(screen.getByText(/Kunci API Provider \(1\)/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Tutup detail provider Open Router/i }));
+    expect(screen.queryByTestId('shared-model-row-model-1')).not.toBeInTheDocument();
+  });
+
+  it('keeps the header activation switch working while detail is closed', async () => {
+    renderProviders([baseProvider]);
+    expect(screen.queryByTestId('shared-model-row-model-1')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: /Aktifkan provider Open Router/i }));
+    await waitFor(() =>
+      expect(adminApi.updateSharedProvider).toHaveBeenCalledWith('prov-1', { is_enabled: true })
+    );
+    expect(screen.queryByTestId('shared-model-row-model-1')).not.toBeInTheDocument();
+  });
+
+  it('searching a model name filters other providers out and reveals the matching model', () => {
+    renderProviders([baseProvider, readyProvider]);
+    fireEvent.change(screen.getByPlaceholderText(/Cari nama provider atau model/i), {
+      target: { value: 'llama' },
+    });
+    expect(screen.queryByRole('heading', { name: 'Open Router' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Groq Cloud' })).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('shared-model-row-model-2')).getByText('Siap dipilih user')
+    ).toBeInTheDocument();
+  });
+
+  it('searching a provider name filters other providers out', () => {
+    renderProviders([baseProvider, readyProvider]);
+    fireEvent.change(screen.getByPlaceholderText(/Cari nama provider atau model/i), {
+      target: { value: 'open router' },
+    });
+    expect(screen.getByRole('heading', { name: 'Open Router' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Groq Cloud' })).not.toBeInTheDocument();
+  });
+
+  it('filters providers by status, including ready-for-user', () => {
+    renderProviders([baseProvider, readyProvider]);
+    const select = screen.getByRole('button', { name: /Filter status/i });
+
+    fireEvent.click(select);
+    fireEvent.click(screen.getByRole('option', { name: 'Aktif' }));
+    expect(screen.queryByRole('heading', { name: 'Open Router' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Groq Cloud' })).toBeInTheDocument();
+
+    fireEvent.click(select);
+    fireEvent.click(screen.getByRole('option', { name: 'Nonaktif' }));
+    expect(screen.getByRole('heading', { name: 'Open Router' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Groq Cloud' })).not.toBeInTheDocument();
+
+    fireEvent.click(select);
+    fireEvent.click(screen.getByRole('option', { name: 'Siap dipilih user' }));
+    expect(screen.queryByRole('heading', { name: 'Open Router' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Groq Cloud' })).toBeInTheDocument();
+  });
+
+  it('shows an honest empty state with a filter reset', () => {
+    renderProviders([baseProvider, readyProvider]);
+    const search = screen.getByPlaceholderText(/Cari nama provider atau model/i);
+    fireEvent.change(search, { target: { value: 'tidak-ada-provider-ini' } });
+    expect(screen.getByText(/Tidak ada provider yang cocok/i)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Open Router' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Reset filter/i }));
+    expect(screen.getByRole('heading', { name: 'Open Router' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Groq Cloud' })).toBeInTheDocument();
+    expect(search).toHaveValue('');
   });
 });

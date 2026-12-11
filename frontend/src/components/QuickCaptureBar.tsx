@@ -136,28 +136,45 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
   const submitPayload = async () => {
     const trimmed = text.trim();
     if (!trimmed && !file) return;
+    // Tahan kirim saat satu mutasi masih diproses: tidak ada antrean otomatis,
+    // sehingga tidak ada kirim ganda / transaksi dobel. Draft berikutnya
+    // tetap bisa diketik dan dikirim manual setelah proses selesai.
     if (isLoading) return;
+
+    const submittedText = text;
+    const submittedFile = file;
+
+    // Kosongkan draft seketika agar bar tidak terasa freeze menunggu hasil.
+    setText('');
+    setFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+
+    const restoreDraft = () => {
+      // Pulihkan hanya bila belum ada draft/lampiran baru, jangan menimpa ketikan berikutnya.
+      setText((prev) => prev || submittedText);
+      if (submittedFile) {
+        setFile((prev) => prev ?? submittedFile);
+      }
+    };
 
     try {
       let result: void | boolean;
       if (onSubmit.length === 2) {
         result = await (onSubmit as (t: string, f: File | null) => Promise<void | boolean> | void | boolean)(
           trimmed,
-          file
+          submittedFile
         );
       } else {
         result = await (
           onSubmit as (p: { text: string; file: File | null }) => Promise<void | boolean> | void | boolean
-        )({ text: trimmed, file });
+        )({ text: trimmed, file: submittedFile });
       }
 
-      if (result !== false) {
-        setText('');
-        setFile(null);
-        if (fileInputRef.current) fileInputRef.current.value = '';
+      if (result === false) {
+        restoreDraft();
       }
     } catch {
-      // Preserve draft text and attached receipt when submission rejects so the user can retry.
+      restoreDraft();
     }
   };
 
@@ -425,7 +442,8 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={handleKeyDown}
-              disabled={isLoading}
+              aria-busy={isLoading}
+              aria-label="Catat mutasi keuangan Anda"
               placeholder="Ketik mutasi, tempel foto struk kasir, atau rekam suara..."
               className="bg-transparent flex-1 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 font-medium focus:outline-none min-w-0"
             />
@@ -503,10 +521,16 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
         )}
       </div>
 
-      {/* Subtle Media & Voice Constraint Hint */}
-      <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium px-1 pt-1.5">
-        {MEDIA_CONSTRAINT_HINT}
-      </p>
+      {/* Subtle Media & Voice Constraint Hint / sending status */}
+      {isLoading ? (
+        <p role="status" className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium px-1 pt-1.5">
+          Mengirim mutasi Anda... Anda tetap dapat mengetik draft berikutnya.
+        </p>
+      ) : (
+        <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium px-1 pt-1.5">
+          {MEDIA_CONSTRAINT_HINT}
+        </p>
+      )}
 
       {/* Suggestion Chips */}
       <div data-testid="quick-capture-suggestions" className="flex items-center gap-2 flex-wrap pt-2 px-1 text-xs">
@@ -526,7 +550,6 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
             <button
               key={chip.label}
               type="button"
-              disabled={isLoading}
               onClick={() => {
                 if ('isAssistant' in chip && chip.isAssistant) {
                   onOpenChat?.();

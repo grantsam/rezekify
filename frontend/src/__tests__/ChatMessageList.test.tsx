@@ -283,4 +283,27 @@ describe('ChatMessageList Component', () => {
     expect(screen.getByRole('button', { name: /memuat pesan lebih lama/i })).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent('Gagal memuat pesan sebelumnya.');
   });
+
+  it('animates only newly arriving messages in, not the existing history', () => {
+    const history: ChatMessageItem[] = [
+      { id: '1', role: 'user', content: 'pesan lama', created_at: '2026-09-29T10:30:00Z' },
+    ];
+    const { rerender } = render(
+      <ChatMessageList messages={history} onCancelTransaction={vi.fn()} />
+    );
+    expect(screen.getByText('pesan lama').parentElement).not.toHaveClass('animate-fade-in');
+
+    rerender(
+      <ChatMessageList
+        messages={[
+          ...history,
+          { id: '2', role: 'user', content: 'pesan baru terkirim', created_at: '2026-09-29T10:31:00Z' },
+        ]}
+        onCancelTransaction={vi.fn()}
+      />
+    );
+    // animate-fade-in: 150ms fade/slide di index.css, dimatikan prefers-reduced-motion global.
+    expect(screen.getByText('pesan baru terkirim').parentElement).toHaveClass('animate-fade-in');
+    expect(screen.getByText('pesan lama').parentElement).not.toHaveClass('animate-fade-in');
+  });
 });

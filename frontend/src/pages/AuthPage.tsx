@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { LayoutGroup, motion, AnimatePresence } from 'framer-motion';
-import { Button } from '@heroui/react';
+import { LayoutGroup, motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { Button, Spinner } from '@heroui/react';
 import {
   Lock,
   Mail,
@@ -83,17 +83,22 @@ export const AuthPage: React.FC = () => {
   const [isResending, setIsResending] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [googleEnabled, setGoogleEnabled] = useState(false);
-  const [isOAuthLoading, setIsOAuthLoading] = useState(false);
 
   const isMountedRef = useRef(true);
   const oauthHandledRef = useRef(false);
 
-  const { isAuthenticated, login, register, forgotPassword, resetPassword, completeOAuthLogin } = useAuth();
+  const { isAuthenticated, isLoading: isSessionLoading, login, register, forgotPassword, resetPassword, completeOAuthLogin } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const reason = searchParams.get('reason');
   const oauth = searchParams.get('oauth');
   const oauthError = searchParams.get('oauth_error');
+  // ponytail: phase (not boolean) so overlay copy stays honest per gap; session check reuses same overlay
+  const [oauthPhase, setOauthPhase] = useState<'idle' | 'redirecting' | 'finalizing'>(() =>
+    oauth === 'google_success' ? 'finalizing' : 'idle'
+  );
+  const isOAuthLoading = oauthPhase !== 'idle';
+  const shouldReduceMotion = useReducedMotion();
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -132,7 +137,7 @@ export const AuthPage: React.FC = () => {
   useEffect(() => {
     if (oauth !== 'google_success' || oauthHandledRef.current) return;
     oauthHandledRef.current = true;
-    setIsOAuthLoading(true);
+    setOauthPhase('finalizing');
     setErrorMessage(null);
     setSuccessMessage(null);
 
@@ -149,13 +154,21 @@ export const AuthPage: React.FC = () => {
         setErrorMessage(
           normalizeApiError(err, 'Gagal menyelesaikan masuk dengan Google. Silakan coba lagi.')
         );
-        setIsOAuthLoading(false);
+        setOauthPhase('idle');
         navigate('/login', { replace: true });
       }
     };
 
     void finalizeGoogleLogin();
   }, [oauth, completeOAuthLogin, navigate]);
+
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setOauthPhase('idle');
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, []);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -194,8 +207,13 @@ export const AuthPage: React.FC = () => {
   const handleGoogleLogin = () => {
     setErrorMessage(null);
     setSuccessMessage(null);
-    setIsOAuthLoading(true);
-    window.location.assign(getGoogleOAuthStartUrl());
+    setOauthPhase('redirecting');
+    try {
+      window.location.assign(getGoogleOAuthStartUrl());
+    } catch {
+      setOauthPhase('idle');
+      setErrorMessage(DEFAULT_OAUTH_ERROR_MESSAGE);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -836,6 +854,39 @@ export const AuthPage: React.FC = () => {
           </div>
         </motion.div>
       </div>
+
+      <AnimatePresence>
+        {(isOAuthLoading || isSessionLoading) && (
+          <motion.div
+            key="google-auth-overlay"
+            data-testid="google-auth-overlay"
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { duration: shouldReduceMotion ? 0 : 0.2, ease: TAUT_EASE } }}
+            exit={{ opacity: 0, transition: { duration: shouldReduceMotion ? 0 : 0.15, ease: TAUT_EASE } }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-50/80 dark:bg-black/70 backdrop-blur-sm p-4"
+          >
+            <div className="flex flex-col items-center gap-3 rounded-[28px] border border-slate-200/80 dark:border-zinc-800/80 bg-white dark:bg-[#141417] px-8 py-7 shadow-2xl shadow-black/20 text-center max-w-sm w-full">
+              <Spinner size="lg" color="success" aria-label="Memuat" />
+              <p className="text-sm font-extrabold text-slate-900 dark:text-white">
+                {oauthPhase === 'redirecting'
+                  ? 'Menghubungkan akun Google Anda...'
+                  : oauthPhase === 'finalizing'
+                    ? 'Menyelesaikan masuk dengan Google...'
+                    : 'Memeriksa sesi Anda...'}
+              </p>
+              <p className="text-xs font-medium text-slate-600 dark:text-zinc-400">
+                {oauthPhase === 'redirecting'
+                  ? 'Anda akan diarahkan ke Google untuk memilih akun.'
+                  : oauthPhase === 'finalizing'
+                    ? 'Menyiapkan dashboard Anda, mohon tunggu sebentar.'
+                    : 'Jika sesi Anda masih aktif, Anda akan diarahkan ke dashboard.'}
+              </p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

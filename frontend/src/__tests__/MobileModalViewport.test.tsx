@@ -272,7 +272,9 @@ describe('MobileModalViewport', () => {
       expect(merged.base).toContain('overflow-hidden flex flex-col');
       expect(merged.base).toContain('max-w-2xl rounded-[28px]');
       expect(merged.backdrop).toContain('pointer-events-none');
-      expect(merged.header).toContain('shrink-0 pr-12');
+      // Header reserve must clear the absolute close button (40px + 12px offset)
+      // so right-aligned header content never sits beside/overlapping the X.
+      expect(merged.header).toContain('shrink-0 pr-16');
       expect(merged.header).toContain('border-b pb-4');
       expect(merged.body).toContain('flex-1 min-h-0 overflow-y-auto overscroll-contain');
       expect(merged.footer).toContain('shrink-0 flex-wrap gap-2');

@@ -95,9 +95,10 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
   const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const shouldReduceMotion = useReducedMotion();
 
-  // Sync initialPrompt changes into input text
+  // Sync a newly selected prompt into the input. An empty prompt (parent
+  // clearing it after submit) must not wipe a draft typed while waiting.
   useEffect(() => {
-    if (initialPrompt !== undefined) {
+    if (initialPrompt) {
       setText(initialPrompt);
     }
   }, [initialPrompt]);
@@ -172,35 +173,49 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
 
   const handleSubmit = async () => {
     const trimmed = text.trim();
+    // Tahan kirim saat satu pesan masih diproses: tidak ada antrean otomatis,
+    // sehingga tidak ada kirim ganda / transaksi dobel. Draft berikutnya
+    // tetap bisa diketik dan dikirim manual setelah balasan tiba.
     if ((!trimmed && !file && !pendingAudio) || isLoading) return;
 
-    try {
-      let result: void | boolean;
-      if (pendingAudio && !file) {
-        result = await onVoiceSubmit(pendingAudio, trimmed || undefined);
-        if ((result as unknown) !== false) {
-          setPendingAudio(null);
-          setText('');
-          if (textareaRef.current) {
-            textareaRef.current.style.height = '44px';
-          }
-        }
-        return;
-      }
+    const submittedText = text;
+    const submittedFile = file;
+    const submittedAudio = pendingAudio && !file ? pendingAudio : null;
 
-      result = await onSubmit(trimmed, file);
-      if ((result as unknown) !== false) {
-        setText('');
-        setFile(null);
-        if (fileInputRef.current) {
-          fileInputRef.current.value = '';
-        }
-        if (textareaRef.current) {
-          textareaRef.current.style.height = '44px';
-        }
+    // Kosongkan draft seketika (pesan user sudah muncul optimistis di daftar)
+    // agar chatbox tidak terasa freeze menunggu balasan.
+    setText('');
+    if (submittedAudio) {
+      setPendingAudio(null);
+    } else {
+      setFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+    if (textareaRef.current) {
+      textareaRef.current.style.height = '44px';
+    }
+
+    const restoreDraft = () => {
+      // Pulihkan hanya bila belum ada draft/lampiran baru, jangan menimpa ketikan berikutnya.
+      setText((prev) => prev || submittedText);
+      if (submittedAudio) {
+        setPendingAudio((prev) => prev ?? submittedAudio);
+      } else if (submittedFile) {
+        setFile((prev) => prev ?? submittedFile);
+      }
+    };
+
+    try {
+      const result = submittedAudio
+        ? await onVoiceSubmit(submittedAudio, trimmed || undefined)
+        : await onSubmit(trimmed, submittedFile);
+      if ((result as unknown) === false) {
+        restoreDraft();
       }
     } catch {
-      // Preserve draft text and attached media when submission rejects so the user can retry.
+      restoreDraft();
     }
   };
 
@@ -443,7 +458,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={handleKeyDown}
-            disabled={isLoading}
+            aria-busy={isLoading}
             placeholder={placeholder || 'Tanya atau catat keuangan Anda...'}
             aria-label="Pesan chat keuangan"
             className="w-full bg-transparent text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-600 dark:placeholder:text-slate-400 font-medium focus:outline-none resize-none min-h-[44px] max-h-[160px] py-1.5 px-2 overflow-y-auto leading-relaxed"
@@ -548,9 +563,15 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
             </button>
           </div>
 
-          <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium px-2">
-            {MEDIA_CONSTRAINT_HINT}
-          </p>
+          {isLoading ? (
+            <p role="status" className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium px-2">
+              Mengirim pesan Anda... Anda tetap dapat mengetik draft berikutnya.
+            </p>
+          ) : (
+            <p className="text-[11px] text-slate-600 dark:text-zinc-400 font-medium px-2">
+              {MEDIA_CONSTRAINT_HINT}
+            </p>
+          )}
         </div>
       )}
     </div>

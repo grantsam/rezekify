@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Sparkles, ArrowRight, Copy, Check, ChevronDown, ChevronUp, Loader2, AlertCircle } from 'lucide-react';
 import { ChatMessageItem } from '../types/api';
 import { useToast } from '../context/ToastContext';
@@ -69,6 +69,18 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   const { showToast } = useToast();
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+
+  // Hanya pesan yang baru tiba yang beranimasi masuk (animate-fade-in:
+  // 150ms fade/slide, dimatikan aturan prefers-reduced-motion global).
+  // Riwayat awal / hasil muat-ulang tidak ikut beranimasi.
+  const seenMessageIdsRef = useRef<Set<string> | null>(null);
+  const isNewMessage = (id: string) =>
+    seenMessageIdsRef.current !== null && !seenMessageIdsRef.current.has(id);
+  useEffect(() => {
+    seenMessageIdsRef.current = isHistoryLoading
+      ? null
+      : new Set(messages.map((msg) => msg.id));
+  }, [messages, isHistoryLoading]);
 
   const handleCopy = async (id: string, text: string) => {
     if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
@@ -198,7 +210,10 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
 
         if (isUser) {
           return (
-            <div key={msg.id} className="flex flex-col items-end">
+            <div
+              key={msg.id}
+              className={`${isNewMessage(msg.id) ? 'animate-fade-in ' : ''}flex flex-col items-end`}
+            >
               <div className="max-w-[86%] sm:max-w-[75%] rounded-2xl rounded-tr-xs bg-zinc-800 text-white dark:bg-zinc-800 dark:text-zinc-100 px-4 py-3 text-xs sm:text-sm font-medium shadow-md shadow-zinc-900/10 leading-relaxed whitespace-pre-wrap break-words select-text">
                 {msg.content}
               </div>
@@ -216,7 +231,10 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
         const isTraceOpen = Boolean(expandedTraces[msg.id]);
 
         return (
-          <div key={msg.id} className="flex items-start gap-2.5 sm:gap-3 max-w-[92%] sm:max-w-[85%]">
+          <div
+            key={msg.id}
+            className={`${isNewMessage(msg.id) ? 'animate-fade-in ' : ''}flex items-start gap-2.5 sm:gap-3 max-w-[92%] sm:max-w-[85%]`}
+          >
             <div
               className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-500 shrink-0 mt-0.5 shadow-xs"
               aria-label="Asisten AI"
@@ -379,7 +397,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
 
       {/* AI Thinking/Typing Indicator */}
       {isAiLoading && (
-        <div className="flex items-start gap-2.5 sm:gap-3 max-w-[92%] sm:max-w-[85%]">
+        <div className="animate-fade-in flex items-start gap-2.5 sm:gap-3 max-w-[92%] sm:max-w-[85%]">
           <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-500 shrink-0 mt-0.5">
             <Sparkles className="w-4 h-4 text-emerald-500" />
           </div>

@@ -160,15 +160,20 @@ describe('DashboardPage Component', () => {
     fireEvent.change(input, { target: { value: 'Bensin 35rb BCA' } });
     fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
     await waitFor(() => expect(fetch.mock.calls.filter(([path]) => path === '/dashboard/summary')).toHaveLength(2));
-    expect(input).toBeDisabled();
+    // Input tetap bisa diketik saat mutasi diproses (aria-busy, bukan disabled);
+    // tombol muat ulang tetap terkunci sampai refresh selesai.
+    expect(input).toBeEnabled();
+    expect(input).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByRole('button', { name: /muat ulang data ringkasan/i })).toBeDisabled();
     expect(chartRequests()).toBe(initialCharts);
     await act(async () => summaryRefresh.resolve({ ...mockSummary, daily_safe_runway: 90000 }));
-    expect(input).toBeDisabled();
+    expect(input).toBeEnabled();
+    expect(input).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByRole('button', { name: /muat ulang data ringkasan/i })).toBeDisabled();
     expect(chartRequests()).toBe(initialCharts + 1);
     await act(async () => ledgerRefresh.resolve(mockTransactions));
     expect(input).toBeEnabled();
+    expect(input).toHaveAttribute('aria-busy', 'false');
     expect(screen.getByRole('button', { name: /muat ulang data ringkasan/i })).toBeEnabled();
     expect(chartRequests()).toBe(initialCharts + 1);
     expect(screen.getAllByText(/Rp\s*90\.000/)[0]).toBeInTheDocument();

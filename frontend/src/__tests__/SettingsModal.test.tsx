@@ -643,4 +643,29 @@ describe('SettingsModal Component', () => {
       'Kuota Harian: 25/30 tersisa'
     );
   });
+
+  it('keeps loading indicator out of the header top-right so the close button stays clear while settings load', async () => {
+    // Settings request never resolves: modal stays in its loading state.
+    vi.spyOn(apiClient, 'getSettings').mockReturnValue(new Promise(() => {}));
+    const onClose = vi.fn();
+
+    render(<SettingsModal isOpen={true} onClose={onClose} />);
+
+    const title = await screen.findByText('Pengaturan Akun & Sistem');
+    const header = title.closest('header');
+    expect(header).not.toBeNull();
+    // No spinner beside/overlapping the X in the header's top-right corner.
+    expect(header?.querySelector('.animate-spin')).toBeNull();
+
+    // Loading feedback still exists, as a thin bar below the header.
+    const loadingBar = screen.getByTestId('settings-loading-bar');
+    expect(loadingBar).toBeInTheDocument();
+    expect(header?.contains(loadingBar)).toBe(false);
+
+    // Close button remains present, enabled, and clickable during loading.
+    const closeButton = screen.getByRole('button', { name: /^close$/i });
+    expect(closeButton).not.toBeDisabled();
+    fireEvent.click(closeButton);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

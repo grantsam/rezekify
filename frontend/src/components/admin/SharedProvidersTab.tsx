@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Button, Chip, Switch } from '@heroui/react';
+import { Button, Chip, Input, Select, SelectItem, Switch } from '@heroui/react';
 import {
   Activity,
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
   Cpu,
   Eye,
   EyeOff,
@@ -16,6 +17,7 @@ import {
   Radar,
   RefreshCw,
   RotateCcw,
+  Search,
   Trash2,
 } from 'lucide-react';
 import {
@@ -73,6 +75,32 @@ export function getModelEffectiveStatus(
   if (!model.is_user_selectable) return { label: 'Hanya rotasi Auto', tone: 'warning' };
   return { label: 'Siap dipilih user', tone: 'success' };
 }
+
+type ProviderStatusFilter = 'ALL' | 'ACTIVE' | 'INACTIVE' | 'READY';
+
+const PROVIDER_STATUS_OPTIONS: Array<{ key: ProviderStatusFilter; label: string }> = [
+  { key: 'ALL', label: 'Semua status' },
+  { key: 'ACTIVE', label: 'Aktif' },
+  { key: 'INACTIVE', label: 'Nonaktif' },
+  { key: 'READY', label: 'Siap dipilih user' },
+];
+
+const modelMatchesSearch = (model: SharedModelResponse, query: string) =>
+  model.display_name.toLowerCase().includes(query) ||
+  model.model_name.toLowerCase().includes(query);
+
+const providerFieldsMatchSearch = (provider: SharedProviderResponse, query: string) =>
+  provider.name.toLowerCase().includes(query) ||
+  provider.protocol.toLowerCase().includes(query) ||
+  (provider.base_url ?? '').toLowerCase().includes(query);
+
+const providerMatchesStatus = (provider: SharedProviderResponse, filter: ProviderStatusFilter) => {
+  if (filter === 'ACTIVE') return provider.is_enabled;
+  if (filter === 'INACTIVE') return !provider.is_enabled;
+  if (filter === 'READY')
+    return provider.models.some((m) => getModelEffectiveStatus(provider, m).tone === 'success');
+  return true;
+};
 
 interface ProviderKeysPanelProps {
   provider: SharedProviderResponse;
@@ -332,6 +360,8 @@ const ProviderKeysPanel: React.FC<ProviderKeysPanelProps> = ({
 
 interface ProviderModelsPanelProps {
   provider: SharedProviderResponse;
+  /** Query pencarian yang mengenai nama model; kosong bila pencarian mengenai provider. */
+  modelSearchQuery?: string;
   busyId: string | null;
   onBusyChange: (id: string | null) => void;
   onError: (msg: string | null) => void;
@@ -374,6 +404,7 @@ const MODEL_CAP_BUTTONS: Array<{
 
 const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
   provider,
+  modelSearchQuery = '',
   busyId,
   onBusyChange,
   onError,
@@ -476,6 +507,7 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
   };
 
   const filteredModels = provider.models.filter((m) => {
+    if (modelSearchQuery && !modelMatchesSearch(m, modelSearchQuery)) return false;
     if (categoryFilter === 'TEXT') return m.supports_text;
     if (categoryFilter === 'VISION') return m.supports_vision;
     if (categoryFilter === 'AUDIO') return m.supports_audio;
@@ -523,7 +555,7 @@ const ProviderModelsPanel: React.FC<ProviderModelsPanelProps> = ({
         </p>
       ) : filteredModels.length === 0 ? (
         <p className="text-xs text-slate-600 dark:text-zinc-400 font-medium">
-          Tidak ada model yang sesuai dengan filter kategori ini.
+          Tidak ada model yang sesuai dengan filter kategori{modelSearchQuery ? ' dan pencarian' : ''} ini.
         </p>
       ) : (
         <div className="space-y-2">
@@ -783,6 +815,47 @@ export const SharedProvidersTab: React.FC<SharedProvidersTabProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, SharedProviderTestResponse>>({});
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<ProviderStatusFilter>('ALL');
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(new Set());
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const isFilterActive = normalizedQuery !== '' || statusFilter !== 'ALL';
+  const filteredProviders = providers.filter(
+    (provider) =>
+      providerMatchesStatus(provider, statusFilter) &&
+      (normalizedQuery === '' ||
+        providerFieldsMatchSearch(provider, normalizedQuery) ||
+        provider.models.some((m) => modelMatchesSearch(m, normalizedQuery)))
+  );
+
+  const toggleExpanded = (providerId: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(providerId)) next.delete(providerId);
+      else next.add(providerId);
+      return next;
+    });
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    const query = value.trim().toLowerCase();
+    if (!query) return;
+    // Model yang ditemukan pencarian tidak boleh tersembunyi di detail tertutup.
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      providers.forEach((provider) => {
+        if (provider.models.some((m) => modelMatchesSearch(m, query))) next.add(provider.id);
+      });
+      return next;
+    });
+  };
+
+  const resetFilter = () => {
+    setSearchQuery('');
+    setStatusFilter('ALL');
+  };
 
   const handleTestProvider = async (providerId: string) => {
     try {
@@ -860,6 +933,58 @@ export const SharedProvidersTab: React.FC<SharedProvidersTabProps> = ({
         </div>
       </div>
 
+      {providers.length > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <Input
+            label="Cari provider atau model"
+            labelPlacement="outside"
+            placeholder="Cari nama provider atau model"
+            value={searchQuery}
+            onValueChange={handleSearchChange}
+            onClear={() => handleSearchChange('')}
+            isClearable
+            startContent={<Search className="w-4 h-4 text-slate-500 dark:text-zinc-400 shrink-0" />}
+            className="flex-1"
+            classNames={{
+              label: 'text-[11px] font-extrabold text-slate-700 dark:text-zinc-300',
+              inputWrapper:
+                'min-h-[40px] bg-white dark:bg-[#0c0c0e] border border-slate-300 dark:border-zinc-800 rounded-xl shadow-none',
+              input:
+                'text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-500 dark:placeholder:text-zinc-400',
+            }}
+          />
+          <Select
+            label="Filter status"
+            labelPlacement="outside"
+            selectedKeys={[statusFilter]}
+            disallowEmptySelection
+            onSelectionChange={(keys) => {
+              const selected = Array.from(keys)[0] as ProviderStatusFilter | undefined;
+              if (selected) setStatusFilter(selected);
+            }}
+            className="w-full sm:w-[220px]"
+            classNames={{
+              label: 'text-[11px] font-extrabold text-slate-700 dark:text-zinc-300',
+              trigger:
+                'min-h-[40px] bg-white dark:bg-[#0c0c0e] border border-slate-300 dark:border-zinc-800 rounded-xl shadow-none',
+              value: 'text-xs font-bold text-slate-900 dark:text-white',
+            }}
+          >
+            {PROVIDER_STATUS_OPTIONS.map((option) => (
+              <SelectItem key={option.key} textValue={option.label}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </Select>
+        </div>
+      )}
+
+      {isFilterActive && providers.length > 0 && (
+        <p aria-live="polite" className="text-xs font-semibold text-slate-600 dark:text-zinc-400">
+          Menampilkan {filteredProviders.length} dari {providers.length} provider.
+        </p>
+      )}
+
       {errorMsg && (
         <div
           role="alert"
@@ -879,11 +1004,30 @@ export const SharedProvidersTab: React.FC<SharedProvidersTabProps> = ({
             Saat daftar ini kosong, sistem tetap memakai kunci bawaan environment secara otomatis. Tambahkan provider baru untuk mengaktifkan rotasi multi-provider dan multi-key.
           </p>
         </div>
+      ) : filteredProviders.length === 0 ? (
+        <div className="bg-white/80 dark:bg-[#141417] border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] p-8 text-center space-y-3">
+          <p className="text-sm font-extrabold text-slate-900 dark:text-white">
+            Tidak ada provider yang cocok dengan pencarian dan filter Anda
+          </p>
+          <p className="text-xs text-slate-600 dark:text-zinc-400 max-w-lg mx-auto">
+            Periksa kembali kata kunci pencarian Anda, atau reset filter untuk melihat seluruh
+            provider yang terdaftar.
+          </p>
+          <Button
+            type="button"
+            variant="flat"
+            onPress={resetFilter}
+            className="min-h-[40px] px-4 rounded-xl bg-slate-100 dark:bg-zinc-900 text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-zinc-800 text-xs font-extrabold"
+          >
+            Reset filter
+          </Button>
+        </div>
       ) : (
         <div className="space-y-4">
-          {providers.map((provider) => {
+          {filteredProviders.map((provider) => {
             const testResult = testResults[provider.id];
             const isConfirmingDelete = confirmDeleteProviderId === provider.id;
+            const isExpanded = expandedIds.has(provider.id);
 
             return (
               <section
@@ -910,6 +1054,9 @@ export const SharedProvidersTab: React.FC<SharedProvidersTabProps> = ({
                       <span className="text-xs font-bold text-slate-600 dark:text-zinc-400 tabular-nums">
                         Prioritas {provider.priority}
                       </span>
+                      <span className="text-xs font-bold text-slate-600 dark:text-zinc-400 tabular-nums">
+                        {provider.models.length} model · {provider.keys.length} kunci
+                      </span>
                     </div>
                     {provider.base_url && (
                       <p className="text-xs font-mono text-slate-600 dark:text-zinc-400 break-all">
@@ -919,6 +1066,20 @@ export const SharedProvidersTab: React.FC<SharedProvidersTabProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="flat"
+                      aria-expanded={isExpanded}
+                      aria-controls={`provider-detail-${provider.id}`}
+                      aria-label={`${isExpanded ? 'Tutup' : 'Buka'} detail provider ${provider.name}`}
+                      onPress={() => toggleExpanded(provider.id)}
+                      className="min-h-[38px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-zinc-800 text-xs font-extrabold"
+                    >
+                      <span>Detail</span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`}
+                      />
+                    </Button>
                     <Switch
                       size="sm"
                       color="success"
@@ -1018,21 +1179,30 @@ export const SharedProvidersTab: React.FC<SharedProvidersTabProps> = ({
                   </div>
                 )}
 
-                <ProviderKeysPanel
-                  provider={provider}
-                  busyId={busyId}
-                  onBusyChange={setBusyId}
-                  onError={setErrorMsg}
-                  onRefresh={onRefresh}
-                />
+                {isExpanded && (
+                  <div id={`provider-detail-${provider.id}`} className="space-y-4">
+                    <ProviderKeysPanel
+                      provider={provider}
+                      busyId={busyId}
+                      onBusyChange={setBusyId}
+                      onError={setErrorMsg}
+                      onRefresh={onRefresh}
+                    />
 
-                <ProviderModelsPanel
-                  provider={provider}
-                  busyId={busyId}
-                  onBusyChange={setBusyId}
-                  onError={setErrorMsg}
-                  onRefresh={onRefresh}
-                />
+                    <ProviderModelsPanel
+                      provider={provider}
+                      modelSearchQuery={
+                        normalizedQuery && !providerFieldsMatchSearch(provider, normalizedQuery)
+                          ? normalizedQuery
+                          : ''
+                      }
+                      busyId={busyId}
+                      onBusyChange={setBusyId}
+                      onError={setErrorMsg}
+                      onRefresh={onRefresh}
+                    />
+                  </div>
+                )}
               </section>
             );
           })}
