@@ -377,9 +377,18 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   if (!hasLoaded || !summary) {
     return errorNotice || (
-      <div role="status" aria-label="Memuat ringkasan" aria-busy="true" data-testid="overview-bento-skeleton" className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
-        {[1, 2, 3].map((i) => (
-          <div key={i} aria-hidden="true" className="bg-white/80 dark:bg-[#141417]/90 border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] p-6 animate-pulse min-h-[260px] space-y-6">
+      <div role="status" aria-label="Memuat ringkasan" aria-busy="true" data-testid="overview-bento-skeleton" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-6 items-stretch">
+        {[
+          'md:col-span-2 lg:col-span-8 lg:row-span-2 min-h-[260px]',
+          'lg:col-span-4 min-h-[124px]',
+          'lg:col-span-4 min-h-[124px]',
+          'lg:col-span-5 min-h-[160px]',
+          'lg:col-span-3 min-h-[160px]',
+          'md:col-span-2 lg:col-span-4 min-h-[160px]',
+          'md:col-span-2 lg:col-span-7 min-h-[340px]',
+          'lg:col-span-5 min-h-[340px]',
+        ].map((span, i) => (
+          <div key={i} aria-hidden="true" className={`${span} bg-white/80 dark:bg-[#141417]/90 border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] p-6 animate-pulse space-y-6`}>
             <div className="h-3 w-28 bg-slate-200 dark:bg-zinc-800 rounded-md" />
             <div className="h-8 w-44 bg-slate-200 dark:bg-zinc-800 rounded-xl" />
             <div className="h-10 w-full bg-slate-200 dark:bg-zinc-800 rounded-2xl" />
@@ -397,6 +406,20 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       className="space-y-6 text-left pb-8"
     >
       {errorNotice}
+      {/* QUICK CAPTURE AI: PALING ATAS RINGKASAN */}
+      <motion.div variants={overviewItemVariants} className="w-full">
+        <QuickCaptureBar
+          onSubmit={handleQuickCaptureSubmit}
+          onVoiceSubmit={handleQuickCaptureVoiceSubmit}
+          isLoading={isQuickCaptureLoading}
+          toastMessage={quickCaptureToast}
+          onDismissToast={() => setQuickCaptureToast(null)}
+          draftText={quickCaptureDraft}
+          onDraftConsumed={() => setQuickCaptureDraft(undefined)}
+          onOpenChat={onOpenChat}
+        />
+      </motion.div>
+
       {/* 1. ONBOARDING BANNER (JIKA REKENING KOSONG) */}
       {activeAccounts.length === 0 && (
         <motion.div variants={overviewItemVariants}>
@@ -427,13 +450,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </motion.div>
       )}
 
+      {/* BENTO ASIMETRIS 12 KOLOM: span mengikuti kepentingan & isi */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-6 items-stretch">
       {/* D3 (1)+(2): TOTAL DANA HERO + PECAHAN */}
-      <motion.div variants={overviewItemVariants}>
-        <Card className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5">
-          <CardBody className="p-6 space-y-5" data-testid="total-dana-hero">
+      <motion.div variants={overviewItemVariants} data-testid="total-dana-tile" className="md:col-span-2 lg:col-span-8 lg:row-span-2 h-full">
+        <Card className="h-full bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5">
+          <CardBody className="p-6 space-y-6 h-full flex flex-col justify-center" data-testid="total-dana-hero">
             <div>
               <p className="text-xs font-bold text-slate-600 dark:text-zinc-400">Total Dana</p>
-              <p className="text-3xl sm:text-4xl font-mono font-black text-slate-900 dark:text-white tabular-nums tracking-tight mt-1">
+              <p className="text-3xl sm:text-4xl lg:text-5xl font-mono font-black text-slate-900 dark:text-white tabular-nums tracking-tight mt-1">
                 {formatRupiah(totalDana)}
               </p>
               <p className="text-xs text-slate-600 dark:text-zinc-400 mt-1">
@@ -453,14 +478,28 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   <span aria-hidden="true" className="h-full bg-rose-500" style={{ width: `${breakdownPct(utangPayLater)}%` }} />
                 )}
               </div>
+              <div aria-hidden="true" className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px] font-bold text-slate-600 dark:text-zinc-400">
+                <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500" />Saldo Bebas Pakai {formatRupiah(saldoBebasPakai)}</span>
+                <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-amber-500" />Diamankan di Pos Dana {formatRupiah(diamankanDiPosDana)}</span>
+                {utangPayLater > 0 && (
+                  <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-rose-500" />Utang/PayLater {formatRupiah(utangPayLater)}</span>
+                )}
+              </div>
               {breakdownExceedsTotal && (
                 <p className="text-[11px] text-slate-600 dark:text-zinc-400">
                   Jumlah pecahan melebihi Total Dana karena Saldo Bebas Pakai dibatasi minimum Rp 0.
                 </p>
               )}
 
-              <div className={`grid grid-cols-1 sm:grid-cols-2 ${utangPayLater > 0 ? 'lg:grid-cols-3' : ''} gap-4`}>
-                <div className="space-y-1.5">
+            </div>
+          </CardBody>
+        </Card>
+      </motion.div>
+
+      <motion.div variants={overviewItemVariants} data-testid="saldo-bebas-tile" className="lg:col-span-4 h-full">
+        <Card className="h-full bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5">
+          <CardBody className="p-6 h-full flex flex-col justify-between">
+                <div className="space-y-1.5 flex flex-col h-full w-full">
                   <p className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                     Saldo Bebas Pakai
                   </p>
@@ -474,58 +513,21 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     size="sm"
                     variant="bordered"
                     onPress={onOpenManualModal}
-                    className="min-h-[40px] text-xs font-extrabold rounded-2xl bg-slate-100 dark:bg-zinc-900/80 text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800/80 transition-all active:scale-[0.97] cursor-pointer"
+                    className="mt-auto min-h-[40px] text-xs font-extrabold rounded-2xl bg-slate-100 dark:bg-zinc-900/80 text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800/80 transition-all active:scale-[0.97] cursor-pointer"
                     startContent={<PlusCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
                   >
                     Catat Manual
                   </Button>
                 </div>
 
-                <div className="space-y-1.5">
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                    Diamankan di Pos Dana
-                  </p>
-                  <p className="text-xl font-mono font-black text-slate-900 dark:text-white tabular-nums">
-                    {formatRupiah(diamankanDiPosDana)}
-                  </p>
-                  <p className="text-[11px] text-slate-600 dark:text-zinc-400">
-                    Disisihkan untuk membayar tagihan dan tabungan impian Anda. {vaults.length} Pos Dana Aktif,{' '}
-                    {dueSoonCount > 0 ? `${dueSoonCount} Tagihan H-7` : 'H-7 Bersih'}.
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="bordered"
-                    onPress={onOpenLumpSumModal}
-                    className="min-h-[40px] text-xs font-extrabold rounded-2xl bg-slate-100 dark:bg-zinc-900/80 text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800/80 transition-all active:scale-[0.97] cursor-pointer"
-                    startContent={<Layers className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
-                  >
-                    Alokasikan Dana ke Pos
-                  </Button>
-                </div>
-
-                {utangPayLater > 0 && (
-                  <div className="space-y-1.5" data-testid="liability-debt-badge">
-                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-rose-700 dark:text-rose-400">
-                      Utang/PayLater
-                    </p>
-                    <p className="text-xl font-mono font-black text-slate-900 dark:text-white tabular-nums">
-                      {formatRupiah(utangPayLater)}
-                    </p>
-                    <p className="text-[11px] text-slate-600 dark:text-zinc-400">
-                      Tagihan berjalan yang sudah mengurangi Saldo Bebas Pakai Anda.
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
           </CardBody>
         </Card>
       </motion.div>
 
       {/* D3 (3): KONDISI & JATAH AMAN HARIAN */}
-      <motion.div variants={overviewItemVariants}>
+      <motion.div variants={overviewItemVariants} data-testid="kondisi-tile" className="lg:col-span-4 h-full">
             {/* Card 1: Batas Aman Harian */}
-            <Card className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5 p-6 flex flex-col justify-between">
+            <Card className="h-full bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5 p-6 flex flex-col justify-between">
               <CardBody className="p-0 flex flex-col justify-between h-full space-y-4">
                 <div>
                   <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 dark:border-zinc-800/60 pb-3 mb-3">
@@ -596,7 +598,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             exit={{ opacity: 0, scaleY: 0.96, y: -8 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             style={{ originY: 0 }}
-            className="overflow-hidden"
+            className="overflow-hidden md:col-span-2 lg:col-span-12"
           >
             <Card className="bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-emerald-500/30 dark:border-emerald-500/20 rounded-[28px] shadow-xl p-6 sm:p-8">
               <CardBody className="p-0 space-y-4">
@@ -833,7 +835,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         <motion.div
           variants={overviewItemVariants}
           data-testid="survival-guidance-banner"
-          className={`rounded-2xl p-4 border transition-all ${guidanceTheme.containerClass}`}
+          className={`rounded-2xl p-4 border transition-all md:col-span-2 lg:col-span-12 ${guidanceTheme.containerClass}`}
         >
           <div className="flex items-start gap-3">
             {guidanceTheme.icon}
@@ -891,39 +893,56 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </motion.div>
       )}
 
-      {/* QUICK CAPTURE COMMAND BAR (CENTER OF GRAVITY) */}
-      <motion.div variants={overviewItemVariants} className="w-full">
-        <QuickCaptureBar
-          onSubmit={handleQuickCaptureSubmit}
-          onVoiceSubmit={handleQuickCaptureVoiceSubmit}
-          isLoading={isQuickCaptureLoading}
-          toastMessage={quickCaptureToast}
-          onDismissToast={() => setQuickCaptureToast(null)}
-          draftText={quickCaptureDraft}
-          onDraftConsumed={() => setQuickCaptureDraft(undefined)}
-          onOpenChat={onOpenChat}
-        />
+      <motion.div variants={overviewItemVariants} data-testid="pos-dana-tile" className={`${utangPayLater > 0 ? 'lg:col-span-5' : 'md:col-span-2 lg:col-span-8'} h-full`}>
+        <Card className="h-full bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5">
+          <CardBody className="p-6 h-full flex flex-col justify-between">
+                <div className="space-y-1.5 flex flex-col h-full w-full">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                    Diamankan di Pos Dana
+                  </p>
+                  <p className="text-xl font-mono font-black text-slate-900 dark:text-white tabular-nums">
+                    {formatRupiah(diamankanDiPosDana)}
+                  </p>
+                  <p className="text-[11px] text-slate-600 dark:text-zinc-400">
+                    Disisihkan untuk membayar tagihan dan tabungan impian Anda. {vaults.length} Pos Dana Aktif,{' '}
+                    {dueSoonCount > 0 ? `${dueSoonCount} Tagihan H-7` : 'H-7 Bersih'}.
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="bordered"
+                    onPress={onOpenLumpSumModal}
+                    className="mt-auto min-h-[40px] text-xs font-extrabold rounded-2xl bg-slate-100 dark:bg-zinc-900/80 text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-zinc-800 border border-slate-200/80 dark:border-zinc-800/80 transition-all active:scale-[0.97] cursor-pointer"
+                    startContent={<Layers className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
+                  >
+                    Alokasikan Dana ke Pos
+                  </Button>
+                </div>
+
+          </CardBody>
+        </Card>
       </motion.div>
 
-      {/* CYCLE CONTEXT: income vs expense for the running financial cycle */}
-      <motion.div variants={overviewItemVariants}>
-        <CycleSummaryBand refreshTrigger={refreshTrigger} onOpenCashflowTab={handleOpenCashflowTab} />
-      </motion.div>
+      {utangPayLater > 0 && (
+        <motion.div variants={overviewItemVariants} data-testid="utang-tile" className="lg:col-span-3 h-full">
+          <Card className="h-full bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5">
+            <CardBody className="p-6 h-full flex flex-col justify-between">
+                  <div className="space-y-1.5" data-testid="liability-debt-badge">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-rose-700 dark:text-rose-400">
+                      Utang/PayLater
+                    </p>
+                    <p className="text-xl font-mono font-black text-slate-900 dark:text-white tabular-nums">
+                      {formatRupiah(utangPayLater)}
+                    </p>
+                    <p className="text-[11px] text-slate-600 dark:text-zinc-400">
+                      Tagihan berjalan yang sudah mengurangi Saldo Bebas Pakai Anda.
+                    </p>
+                  </div>
+            </CardBody>
+          </Card>
+        </motion.div>
+      )}
 
-      {/* D3 (4): PENGINGAT TAGIHAN + REKENING & DOMPET */}
-      <motion.div variants={overviewItemVariants} className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-        {/* Col 1: Upcoming Bills Card */}
-        <div className="w-full min-h-[340px] h-full flex flex-col">
-          <UpcomingBillsCard
-            bills={summary?.upcoming_bills}
-            isLoading={isLoading && !hasLoaded}
-            vaults={vaults}
-            onDepositVault={onDepositVault}
-            onPayBillVault={onPayBillVault}
-          />
-        </div>
-
-        <div className="w-full min-h-[340px] h-full flex flex-col">
+        <div data-testid="rekening-tile" className="w-full h-full flex flex-col md:col-span-2 lg:col-span-4">
           <Card className="w-full h-full bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5 flex flex-col justify-between">
             <CardBody className="p-6 flex flex-col h-full">
               <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-200/60 dark:border-zinc-800/80">
@@ -1017,11 +1036,22 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </CardBody>
           </Card>
         </div>
+      {/* CYCLE CONTEXT: income vs expense for the running financial cycle */}
+      <motion.div variants={overviewItemVariants} className="md:col-span-2 lg:col-span-12">
+        <CycleSummaryBand refreshTrigger={refreshTrigger} onOpenCashflowTab={handleOpenCashflowTab} />
       </motion.div>
 
-      {/* D3 (4): TRANSAKSI TERAKHIR + POS DANA */}
-      <motion.div variants={overviewItemVariants} className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-        <div className="w-full min-h-[380px] h-full flex flex-col">
+        <div data-testid="pengingat-tile" className="w-full min-h-[340px] h-full flex flex-col md:col-span-2 lg:col-span-7">
+          <UpcomingBillsCard
+            bills={summary?.upcoming_bills}
+            isLoading={isLoading && !hasLoaded}
+            vaults={vaults}
+            onDepositVault={onDepositVault}
+            onPayBillVault={onPayBillVault}
+          />
+        </div>
+
+        <div data-testid="transaksi-tile" className="w-full min-h-[380px] h-full flex flex-col lg:col-span-5">
           <RecentTransactionsCard
             transactions={transactions ?? []}
             isLoading={isLoading && !hasLoaded}
@@ -1030,7 +1060,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           />
         </div>
         {/* Col 2: Komitmen & Vaults Prioritas */}
-        <div className="w-full min-h-[340px] h-full flex flex-col">
+        <div data-testid="pos-prioritas-tile" className="w-full h-full flex flex-col lg:col-span-5">
           <Card className="w-full h-full bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5 flex flex-col justify-between">
             <CardBody className="p-6 flex flex-col justify-start h-full">
               <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-200/60 dark:border-zinc-800/80">
@@ -1155,13 +1185,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </CardBody>
           </Card>
         </div>
+      <motion.div variants={overviewItemVariants} data-testid="analitik-tile" className="md:col-span-2 lg:col-span-7 h-full">
+        <div className="space-y-6 h-full">
+          <ExpenseCharts refreshTrigger={refreshTrigger} />
+          <TopCategoriesCard refreshTrigger={refreshTrigger} />
+        </div>
       </motion.div>
-
-      {/* ANALITIK */}
-      <motion.div variants={overviewItemVariants} className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-        <ExpenseCharts refreshTrigger={refreshTrigger} />
-        <TopCategoriesCard refreshTrigger={refreshTrigger} />
-      </motion.div>
+      </div>
     </motion.div>
   );
 };
