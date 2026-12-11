@@ -195,7 +195,7 @@ def test_process_audio_openrouter_multimodal_uses_chat_input_audio():
         )
 
     with patch("httpx.Client.post", new=_fake_post):
-        out = adapter.process_audio(b"voice-bytes", mime_type="audio/webm")
+        out = adapter.process_audio(b"voice-bytes", mime_type="audio/wav")
     assert len(calls) == 1
     assert calls[0][0].endswith("/chat/completions")
     assert not any("audio/transcriptions" in url for url, _ in calls)
@@ -205,7 +205,7 @@ def test_process_audio_openrouter_multimodal_uses_chat_input_audio():
     parts = payload["messages"][-1]["content"]
     audio_part = next(p for p in parts if p.get("type") == "input_audio")
     assert audio_part["input_audio"]["data"] == base64.b64encode(b"voice-bytes").decode()
-    assert audio_part["input_audio"]["format"] == "webm"
+    assert audio_part["input_audio"]["format"] == "wav"
     assert out["transcription"] == "beli kopi 18 ribu pakai tunai"
     assert out["action"] == "expense"
     assert out["account_name"] == "Tunai"
@@ -274,9 +274,29 @@ def test_process_audio_provider_402_error_is_logged_and_raised():
         "rezekify.agent.providers.openai_compatible.logger"
     ) as mock_logger:
         with pytest.raises(ProviderError) as exc_info:
-            adapter.process_audio(b"audio", mime_type="audio/webm")
+            adapter.process_audio(b"audio", mime_type="audio/wav")
     assert exc_info.value.status_code == 402
     assert "Insufficient credits" in exc_info.value.message
     log_args = mock_logger.warning.call_args[0]
     assert 402 in log_args
     assert any("Insufficient credits" in str(a) for a in log_args)
+
+
+def test_process_audio_multimodal_webm_rejected_before_http():
+    """Browser MediaRecorder webm is not a documented input_audio format for
+    chat-completions providers (wav/mp3/flac/ogg/...); sending it earns a
+    provider 400 that masquerades as platform busy and cools the key down.
+    It must fail explicitly as CapabilityUnsupported with zero HTTP calls."""
+    adapter = OpenAICompatibleAdapter(
+        _cfg_url("https://openrouter.ai/api/v1", "meta/muse-ember-1.1:free")
+    )
+    calls = []
+
+    def _fake_post(self, url, **kwargs):
+        calls.append(url)
+        return _chat_response('{"action":"expense","amount":18000}')
+
+    with patch("httpx.Client.post", new=_fake_post):
+        with pytest.raises(CapabilityUnsupported):
+            adapter.process_audio(b"voice-bytes", mime_type="audio/webm;codecs=opus")
+    assert calls == []

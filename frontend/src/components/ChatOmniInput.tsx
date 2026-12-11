@@ -8,6 +8,7 @@ import {
   MEDIA_CONSTRAINT_HINT,
   MEDIA_ERROR_MESSAGES,
   formatRecordingDuration,
+  convertAudioBlobToWav,
   resolveSupportedAudioMimeType,
   validateAndCompressReceiptFile,
 } from '../utils/mediaValidation';
@@ -232,9 +233,10 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
       };
 
       recorder.onstop = async () => {
-        const audioBlob = new Blob(audioChunksRef.current, {
+        const recordedBlob = new Blob(audioChunksRef.current, {
           type: recorder.mimeType || 'audio/webm',
         });
+        const audioBlob = await convertAudioBlobToWav(recordedBlob);
         cleanupRecordingState();
         if (audioBlob.size > MAX_UPLOAD_BYTES) {
           setInputError(MEDIA_ERROR_MESSAGES.FILE_TOO_LARGE);
