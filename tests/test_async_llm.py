@@ -303,6 +303,10 @@ async def test_orchestrator_handle_message_async(db_session, sample_user):
     )
     db_session.add(acc)
     db_session.commit()
+    from rezekify.db.models import Category, CategoryType
+
+    db_session.add(Category(user_id=sample_user.id, name="Makanan", category_type=CategoryType.EXPENSE))
+    db_session.commit()
 
     orchestrator = AgentOrchestrator(db=db_session)
     orchestrator.extract_entities_async = AsyncMock(
@@ -322,7 +326,8 @@ async def test_orchestrator_handle_message_async(db_session, sample_user):
     reply = res["reply"] if isinstance(res, dict) else res
     db_session.refresh(acc)
 
-    assert acc.current_balance == Decimal("100000.00")
+    assert acc.current_balance == Decimal("150000.00")
+    assert "Draf transaksi" in reply
     assert "Rp 50,000" in reply
     assert "Makan malam" in reply
 

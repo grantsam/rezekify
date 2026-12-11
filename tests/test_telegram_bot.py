@@ -77,6 +77,10 @@ def test_telegram_natural_language_expense(db_session, sample_user):
     )
     db_session.add(acc)
     db_session.commit()
+    from rezekify.db.models import Category, CategoryType
+
+    db_session.add(Category(user_id=sample_user.id, name="Transport", category_type=CategoryType.EXPENSE))
+    db_session.commit()
 
     gateway = TelegramGateway(db_session)
     gateway.orchestrator.extract_entities = MagicMock(
@@ -92,9 +96,21 @@ def test_telegram_natural_language_expense(db_session, sample_user):
     reply = gateway.process_text_message(chat_id=999111, text="naik ojol 30rb pake gopay")
     db_session.refresh(acc)
 
-    assert acc.current_balance == Decimal("120000.00")
-    assert "Tercatat" in reply
+    # Draft held for confirmation; balance unchanged
+    assert acc.current_balance == Decimal("150000.00")
+    assert "Draf Transaksi" in reply
     assert "Ojek Online" in reply
+    assert "/konfirmasi" in reply
+
+    import re
+
+    draft_id = re.search(r"/konfirmasi ([0-9a-f-]{36})", reply).group(1)
+    confirm_reply = gateway.process_text_message(
+        chat_id=999111, text=f"/konfirmasi {draft_id}"
+    )
+    assert "Transaksi tercatat" in confirm_reply
+    db_session.refresh(acc)
+    assert acc.current_balance == Decimal("120000.00")
 
 
 def test_telegram_photo_message(db_session, sample_user):

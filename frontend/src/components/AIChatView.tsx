@@ -315,6 +315,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
         role: 'assistant',
         content: res.reply,
         transaction: res.transaction,
+        draft: res.draft,
         metadata: { traces: res.traces, thought: res.thought || (res as any).thought },
         created_at: new Date().toISOString(),
       };
@@ -374,6 +375,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
         role: 'assistant',
         content: res.reply,
         transaction: res.transaction,
+        draft: res.draft,
         metadata: { traces: res.traces, thought: res.thought || (res as any).thought },
         created_at: new Date().toISOString(),
       };
@@ -442,6 +444,28 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
       console.error('Failed to cancel transaction:', err);
       throw err;
     }
+  };
+
+  const handleConfirmDraft = async (draftId: string) => {
+    const res = await apiClient.confirmDraft(draftId);
+    setMessages((prev) =>
+      prev.map((msg) =>
+        msg.draft?.id === draftId
+          ? { ...msg, draft: res.draft, transaction: res.transaction ?? msg.transaction }
+          : msg
+      )
+    );
+    if (res.telemetry) {
+      setTelemetry(res.telemetry);
+    }
+    await onDataMutated();
+  };
+
+  const handleCancelDraft = async (draftId: string) => {
+    const res = await apiClient.cancelDraft(draftId);
+    setMessages((prev) =>
+      prev.map((msg) => (msg.draft?.id === draftId ? { ...msg, draft: res.draft } : msg))
+    );
   };
 
   const handleSelectModel = async (option: AvailableAIModel) => {
@@ -567,6 +591,8 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
             loadOlderError={loadOlderError}
             onLoadOlder={handleLoadOlderMessages}
             onCancelTransaction={handleCancelTransaction}
+            onConfirmDraft={handleConfirmDraft}
+            onCancelDraft={handleCancelDraft}
             onViewLedger={onNavigateToLedger}
             onSelectPrompt={(prompt) => setActivePrompt(prompt)}
           />

@@ -12,9 +12,17 @@ from rezekify.db.models import (
     AccountType,
     AIProtocol,
     AIProvider,
+    Category,
+    CategoryType,
     Transaction,
     UserSettings,
 )
+
+
+def _seed_categories(db_session, user_id, *specs):
+    for name, cat_type in specs:
+        db_session.add(Category(user_id=user_id, name=name, category_type=cat_type))
+    db_session.commit()
 
 
 def test_agent_parses_natural_language_and_records_expense(db_session, sample_user):
@@ -26,6 +34,7 @@ def test_agent_parses_natural_language_and_records_expense(db_session, sample_us
     )
     db_session.add(acc)
     db_session.commit()
+    _seed_categories(db_session, sample_user.id, ("Makanan", CategoryType.EXPENSE))
 
     orchestrator = AgentOrchestrator(db=db_session)
     orchestrator.extract_entities = MagicMock(
@@ -43,10 +52,12 @@ def test_agent_parses_natural_language_and_records_expense(db_session, sample_us
     )
     db_session.refresh(acc)
 
-    assert acc.current_balance == Decimal("75000.00")
+    # Draft only: balance unchanged until user confirmation
+    assert acc.current_balance == Decimal("100000.00")
+    assert "Draf transaksi" in reply
     assert "Rp 25,000" in reply
     assert "Kopi Susu" in reply
-    assert "Sisa Jatah Belanja Hari Ini" in reply
+    assert "belum berubah" in reply
 
 
 def test_agent_queries_runway_telemetry(db_session, sample_user):
@@ -78,6 +89,7 @@ def test_agent_parses_income(db_session, sample_user):
     )
     db_session.add(acc)
     db_session.commit()
+    _seed_categories(db_session, sample_user.id, ("Freelance", CategoryType.INCOME))
 
     orchestrator = AgentOrchestrator(db=db_session)
     orchestrator.extract_entities = MagicMock(
@@ -93,8 +105,8 @@ def test_agent_parses_income(db_session, sample_user):
     reply = orchestrator.handle_message(user_id=sample_user.id, text="dapat transferan proyek 500rb bca")
     db_session.refresh(acc)
 
-    assert acc.current_balance == Decimal("1000000.00")
-    assert "Pemasukan Berhasil Dicatat" in reply
+    assert acc.current_balance == Decimal("500000.00")
+    assert "Draf transaksi" in reply
     assert "Rp 500,000" in reply
 
 
@@ -129,9 +141,9 @@ def test_agent_parses_transfer(db_session, sample_user):
     db_session.refresh(acc_bca)
     db_session.refresh(acc_gopay)
 
-    assert acc_bca.current_balance == Decimal("400000.00")
-    assert acc_gopay.current_balance == Decimal("150000.00")
-    assert "Transfer Berhasil" in reply
+    assert acc_bca.current_balance == Decimal("500000.00")
+    assert acc_gopay.current_balance == Decimal("50000.00")
+    assert "Draf transaksi" in reply
 
 
 def test_agent_fallback_to_highest_balance_account(db_session, sample_user):
@@ -208,7 +220,8 @@ def test_agent_expense_no_account_fails_gracefully(db_session, sample_user):
         return_value={"action": "expense", "amount": 10000}
     )
     reply = orchestrator.handle_message(user_id=sample_user.id, text="jajan 10rb")
-    assert "Gagal: Anda belum memiliki akun keuangan" in reply
+    assert "Akun sumber wajib disebutkan" in reply
+    assert "tidak ditebak" in reply
 
 
 def test_agent_handle_message_with_receipt_image(db_session, sample_user):
@@ -221,6 +234,7 @@ def test_agent_handle_message_with_receipt_image(db_session, sample_user):
     db_session.add(acc)
     db_session.commit()
 
+    _seed_categories(db_session, sample_user.id, ("Makanan", CategoryType.EXPENSE))
     mock_agent = MagicMock()
     orchestrator = AgentOrchestrator(db=db_session, agent=mock_agent)
 
@@ -242,12 +256,12 @@ def test_agent_handle_message_with_receipt_image(db_session, sample_user):
         image_bytes=b"fake_image_bytes",
         mime_type="image/jpeg",
     )
-    assert "Tercatat:" in reply
+    assert "Draf transaksi" in reply
     assert "Rp 45,000" in reply
     assert "Makan Padang" in reply
 
     db_session.refresh(acc)
-    assert acc.current_balance == Decimal("55000.00")
+    assert acc.current_balance == Decimal("100000.00")
 
 
 def test_orchestrator_handle_voice_success(db_session, sample_user):
@@ -260,6 +274,7 @@ def test_orchestrator_handle_voice_success(db_session, sample_user):
     db_session.add(acc)
     db_session.commit()
 
+    _seed_categories(db_session, sample_user.id, ("Makanan", CategoryType.EXPENSE))
     mock_agent = MagicMock()
     mock_agent.process_audio.return_value = {
         "transcription": "makan bakso 25rb pake gopay",
@@ -285,8 +300,10 @@ def test_orchestrator_handle_voice_success(db_session, sample_user):
         text_context=None,
     )
 
+    assert result["draft"] is not None
+    assert result["transaction"] is None
     db_session.refresh(acc)
-    assert acc.current_balance == Decimal("75000.00")
+    assert acc.current_balance == Decimal("100000.00")
 
 
 def test_orchestrator_handle_voice_silent_audio(db_session, sample_user):
@@ -318,6 +335,7 @@ def test_orchestrator_handle_voice_with_caption(db_session, sample_user):
     db_session.add(acc)
     db_session.commit()
 
+    _seed_categories(db_session, sample_user.id, ("Transport", CategoryType.EXPENSE))
     mock_agent = MagicMock()
     mock_agent.process_audio.return_value = {
         "transcription": "isi bensin 50rb",
@@ -362,6 +380,7 @@ def test_agent_orchestrator_rolls_back_if_runway_calculation_fails(db_session, s
     db_session.add(acc)
     db_session.commit()
 
+    _seed_categories(db_session, sample_user.id, ("Makanan", CategoryType.EXPENSE))
     orchestrator = AgentOrchestrator(db=db_session)
     orchestrator.extract_entities = MagicMock(
         return_value={
@@ -380,10 +399,11 @@ def test_agent_orchestrator_rolls_back_if_runway_calculation_fails(db_session, s
     ):
         reply = orchestrator.handle_message(sample_user.id, "beli makan 25000")
 
+    # Telemetry failure must not corrupt anything: draft pending, ledger empty
     db_session.refresh(acc)
     assert acc.current_balance == Decimal("100000.00")
     assert db_session.query(Transaction).filter_by(user_id=sample_user.id).count() == 0
-    assert "Gagal" in reply
+    assert "Draf transaksi" in reply
 
 
 def test_resolve_agent_uses_system_pool_when_byok_disabled(db_session, sample_user):
@@ -637,6 +657,7 @@ async def test_handle_message_async_returns_enriched_dict_with_transaction(db_se
     )
     db_session.add(acc)
     db_session.commit()
+    _seed_categories(db_session, sample_user.id, ("Makanan", CategoryType.EXPENSE))
 
     orchestrator = AgentOrchestrator(db=db_session)
     orchestrator.extract_entities_async = AsyncMock(
@@ -656,10 +677,11 @@ async def test_handle_message_async_returns_enriched_dict_with_transaction(db_se
     assert isinstance(result, dict)
     assert "reply" in result
     assert "Rp 25,000" in result["reply"]
-    assert result["transaction_id"] is not None
-    assert result["transaction"]["amount"] == Decimal("25000")
-    assert result["transaction"]["account_name"] == "Kas"
-    assert result["transaction"]["account_balance_after"] == Decimal("75000.00")
+    assert result["transaction_id"] is None
+    assert result["transaction"] is None
+    assert result["draft"]["amount"] == Decimal("25000")
+    assert result["draft"]["account_name"] == "Kas"
+    assert result["draft"]["status"] == "PENDING"
     assert result["telemetry"]["operational_free_cash"] is not None
 
 
@@ -674,6 +696,7 @@ async def test_handle_message_async_returns_enriched_dict_with_income(db_session
     )
     db_session.add(acc)
     db_session.commit()
+    _seed_categories(db_session, sample_user.id, ("Gaji", CategoryType.INCOME))
 
     orchestrator = AgentOrchestrator(db=db_session)
     orchestrator.extract_entities_async = AsyncMock(
@@ -691,11 +714,10 @@ async def test_handle_message_async_returns_enriched_dict_with_income(db_session
         text="bonus 100rb bca",
     )
     assert isinstance(result, dict)
-    assert "Pemasukan Berhasil Dicatat" in result["reply"]
-    assert result["transaction_id"] is not None
-    assert result["transaction"]["amount"] == Decimal("100000")
-    assert result["transaction"]["type"] == "INCOME"
-    assert result["transaction"]["account_balance_after"] == Decimal("300000.00")
+    assert "Draf transaksi" in result["reply"]
+    assert result["transaction_id"] is None
+    assert result["draft"]["amount"] == Decimal("100000")
+    assert result["draft"]["type"] == "INCOME"
     assert result["telemetry"]["operational_free_cash"] is not None
 
 
@@ -733,11 +755,10 @@ async def test_handle_message_async_returns_enriched_dict_with_transfer(db_sessi
         text="transfer 100rb dari bca ke gopay",
     )
     assert isinstance(result, dict)
-    assert "Transfer Berhasil" in result["reply"]
-    assert result["transaction_id"] is not None
-    assert result["transaction"]["amount"] == Decimal("100000")
-    assert result["transaction"]["type"] == "TRANSFER"
-    assert result["transaction"]["account_balance_after"] == Decimal("400000.00")
+    assert "Draf transaksi" in result["reply"]
+    assert result["transaction_id"] is None
+    assert result["draft"]["amount"] == Decimal("100000")
+    assert result["draft"]["type"] == "TRANSFER"
     assert result["telemetry"]["operational_free_cash"] is not None
 
 
@@ -752,6 +773,7 @@ async def test_handle_voice_async_returns_enriched_dict(db_session, sample_user)
     )
     db_session.add(acc)
     db_session.commit()
+    _seed_categories(db_session, sample_user.id, ("Minuman", CategoryType.EXPENSE))
 
     mock_agent = MagicMock()
     mock_agent.aprocess_audio = AsyncMock(
@@ -773,8 +795,8 @@ async def test_handle_voice_async_returns_enriched_dict(db_session, sample_user)
     assert result["success"] is True
     assert result["transcription"] == "beli es teh 5rb"
     assert "Rp 5,000" in result["reply"]
-    assert result["transaction_id"] is not None
-    assert result["transaction"]["account_balance_after"] == Decimal("45000.00")
+    assert result["transaction_id"] is None
+    assert result["draft"]["status"] == "PENDING"
     assert result["telemetry"] is not None
 
 
@@ -933,17 +955,17 @@ def test_handle_message_with_meta_propagates_record_transaction_and_pay_bill(db_
     )
     assert meta_a["is_autonomous"] is True
     assert meta_a["reply"] == "**Tercatat** pengeluaran Rp 50.000 via BCA."
-    assert meta_a["transaction_id"] is not None
+    assert meta_a["transaction_id"] is None
+    assert meta_a["transaction"] is None
     assert meta_a["telemetry"] is not None
-    tx_a = meta_a["transaction"]
-    assert isinstance(tx_a, dict)
-    assert str(meta_a["transaction_id"]) == str(tx_a["id"])
-    assert Decimal(str(tx_a["amount"])) == Decimal("50000")
-    assert tx_a["account_name"] == "BCA"
-    assert tx_a["category_name"] == "Makanan"
-    assert tx_a["description"] == "Nasi Padang"
-    assert tx_a["type"] == "EXPENSE"
-    assert Decimal(str(tx_a["account_balance_after"])) == Decimal("1950000.00")
+    draft_a = meta_a["draft"]
+    assert isinstance(draft_a, dict)
+    assert Decimal(str(draft_a["amount"])) == Decimal("50000")
+    assert draft_a["account_name"] == "BCA"
+    assert draft_a["category_name"] == "Makanan"
+    assert draft_a["description"] == "Nasi Padang"
+    assert draft_a["type"] == "EXPENSE"
+    assert draft_a["status"] == "PENDING"
 
     mock_agent.process_input.side_effect = [
         {"raw": json.dumps({"thought": "Sapaan.", "final_response": "Halo!"})}
@@ -991,7 +1013,7 @@ def test_handle_message_with_meta_propagates_record_transaction_and_pay_bill(db_
     assert tx_b["category_name"] == "Tagihan"
     assert "Listrik PLN" in tx_b["description"]
     assert tx_b["type"] == "EXPENSE"
-    assert Decimal(str(tx_b["account_balance_after"])) == Decimal("1550000.00")
+    assert Decimal(str(tx_b["account_balance_after"])) == Decimal("1600000.00")
 
 
 def test_handle_message_with_meta_fast_paths_and_clean_replies(db_session, sample_user):
@@ -1009,6 +1031,12 @@ def test_handle_message_with_meta_fast_paths_and_clean_replies(db_session, sampl
     )
     db_session.add_all([acc_bca, acc_gopay])
     db_session.commit()
+    _seed_categories(
+        db_session,
+        sample_user.id,
+        ("Makanan", CategoryType.EXPENSE),
+        ("Bonus", CategoryType.INCOME),
+    )
 
     # Fast path 2: query_runway
     orchestrator = AgentOrchestrator(db=db_session)
@@ -1033,17 +1061,18 @@ def test_handle_message_with_meta_fast_paths_and_clean_replies(db_session, sampl
         user_id=sample_user.id, text="struk", image_bytes=b"img-bytes"
     )
     assert meta_img["is_autonomous"] is False
-    assert meta_img["transaction_id"] is not None
+    assert meta_img["transaction_id"] is None
+    assert meta_img["draft"]["status"] == "PENDING"
     assert "**" not in meta_img["reply"]
-    assert "Tercatat:" in meta_img["reply"]
+    assert "Draf transaksi" in meta_img["reply"]
 
     # Mocked extract_entities compatibility path (income + transfer)
     orchestrator.extract_entities = MagicMock(
-        return_value={"action": "income", "amount": 100000, "account_name": "BCA", "note": "Bonus"}
+        return_value={"action": "income", "amount": 100000, "account_name": "BCA", "category_name": "Bonus", "note": "Bonus"}
     )
     meta_inc = orchestrator.handle_message_with_meta(user_id=sample_user.id, text="bonus 100rb")
     assert meta_inc["is_autonomous"] is False
-    assert meta_inc["transaction"]["type"] == "INCOME"
+    assert meta_inc["draft"]["type"] == "INCOME"
     assert "**" not in meta_inc["reply"]
 
     orchestrator.extract_entities = MagicMock(
@@ -1058,7 +1087,7 @@ def test_handle_message_with_meta_fast_paths_and_clean_replies(db_session, sampl
         user_id=sample_user.id, text="transfer 50rb bca ke gopay"
     )
     assert meta_trf["is_autonomous"] is False
-    assert meta_trf["transaction"]["type"] == "TRANSFER"
+    assert meta_trf["draft"]["type"] == "TRANSFER"
     assert "**" not in meta_trf["reply"]
 
 
@@ -1129,9 +1158,9 @@ async def test_arun_autonomous_loop_propagates_pay_bill_transaction(db_session, 
 
 
 
-def test_handle_voice_byok_openrouter_multimodal_commits_transaction(db_session, sample_user):
+def test_handle_voice_byok_openrouter_multimodal_creates_draft(db_session, sample_user):
     """Voice via BYOK OpenRouter: audio goes to chat/completions input_audio and
-    the extraction commits through the same record_transaction pipeline."""
+    the extraction becomes a pending draft, not a committed transaction."""
     import httpx
 
     from rezekify.agent.providers.base import BYOKConfig
@@ -1145,6 +1174,7 @@ def test_handle_voice_byok_openrouter_multimodal_commits_transaction(db_session,
     )
     db_session.add(acc)
     db_session.commit()
+    _seed_categories(db_session, sample_user.id, ("Makanan", CategoryType.EXPENSE))
 
     agent = ReActAgent(
         byok=BYOKConfig(
@@ -1185,5 +1215,7 @@ def test_handle_voice_byok_openrouter_multimodal_commits_transaction(db_session,
     assert calls == ["https://openrouter.ai/api/v1/chat/completions"]
     assert result["success"] is True
     assert result["transcription"] == "beli kopi 18 ribu pakai tunai"
+    assert result["draft"]["status"] == "PENDING"
+    assert result["transaction"] is None
     db_session.refresh(acc)
-    assert acc.current_balance == Decimal("82000.00")
+    assert acc.current_balance == Decimal("100000.00")

@@ -1,0 +1,31 @@
+sample_id,modality,text,type,amount_idr,expected_category
+TXT-01,text,beli kopi susu di kantin 18 ribu,expense,18000,Makanan & Minuman
+TXT-02,text,makan siang nasi ayam geprek 25000,expense,25000,Makanan & Minuman
+TXT-03,text,isi bensin motor 45rb di pom dekat kampus,expense,45000,Transportasi
+TXT-04,text,bayar parkir kampus 5.000,expense,5000,Transportasi
+TXT-05,text,top up e-wallet 100.000 buat jajan minggu ini,expense,100000,Belanja
+TXT-06,text,beli pulsa 25rb,expense,25000,Tagihan & Utilitas
+TXT-07,text,gaji part time bulan ini masuk 2 jt,income,2000000,Pemasukan
+TXT-08,text,bayar kos bulan desember 950.000,expense,950000,Tagihan & Utilitas
+TXT-09,text,belanja sayur dan telur di pasar 67.500,expense,67500,Belanja
+TXT-10,text,nonton bioskop berdua habis 120rb,expense,120000,Hiburan
+TXT-11,text,beli buku fotokopi materi kuliah 38 ribu,expense,38000,Pendidikan
+TXT-12,text,ojek online ke stasiun 17.500,expense,17500,Transportasi
+TXT-13,text,transfer ke ibu 500rb,expense,500000,Transfer
+TXT-14,text,dapat kiriman dari orang tua Rp1.500.000,income,1500000,Pemasukan
+TXT-15,text,beli obat flu di apotek 32.000,expense,32000,Kesehatan
+TXT-16,text,langganan spotify premium 54.990,expense,54990,Hiburan
+TXT-17,text,makan bakso 2 porsi total 30 ribu,expense,30000,Makanan & Minuman
+TXT-18,text,beli tiket kereta pulang kampung 185.000,expense,185000,Transportasi
+TXT-19,text,print tugas 40 halaman kena 20rb,expense,20000,Pendidikan
+TXT-20,text,bayar listrik token 200.000,expense,200000,Tagihan & Utilitas
+TXT-21,text,beli sepatu lari diskon jadi 349rb,expense,349000,Belanja
+TXT-22,text,"ngopi sama teman, patungan aku bayar 42.000",expense,42000,Makanan & Minuman
+TXT-23,text,servis motor ganti oli 85 ribu,expense,85000,Transportasi
+TXT-24,text,jual buku bekas laku 75rb,income,75000,Pemasukan
+TXT-25,text,beli skincare 129.000 di marketplace,expense,129000,Belanja
+TXT-26,text,"isi galon air 2 kali, total 16 ribu",expense,16000,Tagihan & Utilitas
+TXT-27,text,bayar iuran kas kelas 10rb,expense,10000,Pendidikan
+TXT-28,text,"pesan makanan online ongkirnya doang 9.000, makanannya 41.000 jadi total yang kubayar 50.000",expense,50000,Makanan & Minuman
+TXT-29,text,beli kado buat teman 150rb,expense,150000,Belanja
+TXT-30,text,dapat cashback e-wallet 12.500,income,12500,Pemasukan

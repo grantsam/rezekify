@@ -1,0 +1,16 @@
+{
+  "database_url_scheme": "sqlite",
+  "threads": 20,
+  "per_thread": 50,
+  "transactions_attempted": 1000,
+  "transactions_committed": 1000,
+  "amount_each": "1000",
+  "initial_balance": "100000000.00",
+  "expected_final_balance": "99000000.00",
+  "actual_final_balance": "99000000.00",
+  "balance_difference": "0.00",
+  "debit_total": "1000000.00",
+  "credit_total": "1000000.00",
+  "double_entry_difference": "0.00",
+  "errors": []
+}

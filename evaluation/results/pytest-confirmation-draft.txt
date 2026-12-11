@@ -1,0 +1,94 @@
+/home/hatch/workspace/rezekify-confirmation-draft/.venv/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  8%]
+........................................................................ [ 17%]
+........................................................................ [ 26%]
+........................................................................ [ 34%]
+........................................................................ [ 43%]
+.................................ssssss................................. [ 52%]
+........................................................................ [ 61%]
+........................................................................ [ 69%]
+........................................................................ [ 78%]
+....................................FFF................................. [ 87%]
+........................................................................ [ 96%]
+................................                                         [100%]
+=================================== FAILURES ===================================
+_____________________ test_validate_ai_credentials_success _____________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x74e4690d8530>
+
+    def test_validate_ai_credentials_success(monkeypatch):
+        from rezekify.schemas import settings as settings_mod
+    
+        monkeypatch.setattr(
+            "rezekify.agent.providers.openai_compatible.OpenAICompatibleAdapter.ping",
+            lambda self: None,
+        )
+        ok, msg = settings_mod.validate_ai_credentials(
+            protocol=AIProtocol.OPENAI,
+            base_url="https://api.openai.com/v1",
+            api_key="sk-valid-key",
+            model="gpt-4o-mini",
+        )
+>       assert ok is True
+E       assert False is True
+
+tests/test_settings_api.py:53: AssertionError
+__________________ test_validate_ai_credentials_auth_failure ___________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x74e476527140>
+
+    def test_validate_ai_credentials_auth_failure(monkeypatch):
+        from rezekify.agent.providers.base import AuthError
+        from rezekify.schemas import settings as settings_mod
+    
+        def _raise(self):
+            raise AuthError("401")
+    
+        monkeypatch.setattr(
+            "rezekify.agent.providers.openai_compatible.OpenAICompatibleAdapter.ping", _raise
+        )
+        ok, msg = settings_mod.validate_ai_credentials(
+            protocol=AIProtocol.OPENAI,
+            base_url="https://api.openai.com/v1",
+            api_key="sk-bad-key",
+            model="gpt-4o-mini",
+        )
+        assert ok is False
+>       assert "Kunci API ditolak" in msg
+E       AssertionError: assert 'Kunci API ditolak' in 'base_url menunjuk ke alamat privat/loopback yang tidak diizinkan.'
+
+tests/test_settings_api.py:73: AssertionError
+_____ test_validate_ai_credentials_rate_limit_and_generic_error_sanitized ______
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x74e474a29d90>
+
+    def test_validate_ai_credentials_rate_limit_and_generic_error_sanitized(monkeypatch):
+        from rezekify.agent.providers.base import RateLimitError
+        from rezekify.schemas import settings as settings_mod
+    
+        def _raise_rate_limit(self):
+            raise RateLimitError("429 Rate Limit")
+    
+        monkeypatch.setattr(
+            "rezekify.agent.providers.openai_compatible.OpenAICompatibleAdapter.ping",
+            _raise_rate_limit,
+        )
+        ok, msg = settings_mod.validate_ai_credentials(
+            protocol=AIProtocol.OPENAI,
+            base_url="https://api.openai.com/v1",
+            api_key="sk-key",
+            model="gpt-4o-mini",
+        )
+        assert ok is False
+>       assert "membatasi permintaan" in msg
+E       AssertionError: assert 'membatasi permintaan' in 'base_url menunjuk ke alamat privat/loopback yang tidak diizinkan.'
+
+tests/test_settings_api.py:96: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_settings_api.py::test_validate_ai_credentials_success - ass...
+FAILED tests/test_settings_api.py::test_validate_ai_credentials_auth_failure
+FAILED tests/test_settings_api.py::test_validate_ai_credentials_rate_limit_and_generic_error_sanitized
+3 failed, 815 passed, 6 skipped in 91.97s (0:01:31)

@@ -159,6 +159,31 @@ def format_transaction_confirmation_html(
     return "\n".join(lines)
 
 
+def format_draft_confirmation_html(draft: Dict[str, Any]) -> str:
+    """Formats a pending AI draft card; balance is unchanged until confirmed."""
+    lines = [
+        "────────────────────",
+        "📝 <b>Draf Transaksi · Menunggu Konfirmasi</b>",
+        f"💵 Nominal: <code>{_format_rp(draft.get('amount', 0))}</code>",
+    ]
+    desc = str(draft.get("description") or "").strip()
+    if desc:
+        lines.append(f"📝 Catatan: {html.escape(desc, quote=False)}")
+    acc = html.escape(str(draft.get("account_name") or "-"), quote=False)
+    lines.append(f"🏦 Rekening: <b>{acc}</b> (saldo belum berubah)")
+    cat = str(draft.get("category_name") or "").strip()
+    if cat:
+        lines.append(f"🏷️ Kategori: {html.escape(cat, quote=False)}")
+    for warning in draft.get("warnings") or []:
+        lines.append(f"⚠️ {html.escape(str(warning), quote=False)}")
+    draft_id = html.escape(str(draft.get("id") or ""), quote=False)
+    lines.append(
+        f"Kirim <code>/konfirmasi {draft_id}</code> untuk mencatat, "
+        f"atau <code>/batal {draft_id}</code> untuk membatalkan."
+    )
+    return "\n".join(lines)
+
+
 def format_upcoming_bills_html(bills: list) -> str:
     """Formats upcoming bills inquiry in Telegram HTML for on-demand /tagihan replies."""
     if not bills:
@@ -353,6 +378,10 @@ class TelegramGateway:
         if reserved_shared and isinstance(meta, dict) and meta.get("is_infrastructure_failure"):
             refund_shared_quota(self.db, user_id)
         reply_html = format_telegram_html(sanitize_agent_reply(str(meta.get("reply") or "")))
+        draft = meta.get("draft")
+        if isinstance(draft, dict):
+            card = format_draft_confirmation_html(draft)
+            return f"{reply_html}\n\n{card}" if reply_html else card
         tx = meta.get("transaction")
         if meta.get("is_autonomous") and isinstance(tx, dict):
             card = format_transaction_confirmation_html(tx, meta.get("telemetry"))
@@ -422,6 +451,8 @@ class TelegramGateway:
             "• <code>/tagihan</code> — Daftar tagihan jatuh tempo (H-7)\n"
             "• <code>/vaults</code> — Daftar Pos Dana Anda\n"
             "• <code>/model</code> — Pilih model AI aktif\n"
+            "• <code>/konfirmasi &lt;id-draf&gt;</code> — Catat draf transaksi AI\n"
+            "• <code>/batal &lt;id-draf&gt;</code> — Batalkan draf transaksi AI\n"
             "• <code>/help</code> — Tampilkan panduan ini\n\n"
             "Anda juga bisa langsung mengetik transaksi (misal: <i>makan siang 25rb pake GoPay</i>), "
             "mengirim foto struk belanja, atau mengirim pesan suara."
@@ -470,6 +501,40 @@ class TelegramGateway:
             f"(<code>{html.escape(chosen.model, quote=False)}</code>)."
         )
 
+
+    def _handle_draft_command(self, user: User, cmd: str, args: list[str]) -> str:
+        """Confirms or cancels an AI draft; the only Telegram path to the ledger."""
+        from uuid import UUID as _UUID
+
+        from rezekify.services.transaction_drafts import (
+            DraftValidationError,
+            cancel_draft,
+            confirm_draft,
+            serialize_draft,
+        )
+
+        if len(args) != 1:
+            return f"❌ Format perintah belum sesuai. Kirim <code>{cmd} &lt;id-draf&gt;</code>."
+        try:
+            draft_id = _UUID(args[0])
+        except (ValueError, TypeError):
+            return "❌ ID draf tidak valid."
+        try:
+            if cmd == "/konfirmasi":
+                draft, tx, balance_after = confirm_draft(self.db, user.id, draft_id)
+                draft_dict = serialize_draft(self.db, draft)
+                return (
+                    "✅ <b>Transaksi tercatat.</b>\n"
+                    f"💵 Nominal: <code>{_format_rp(draft_dict.get('amount', 0))}</code>\n"
+                    f"🏦 Rekening: <b>{html.escape(str(draft_dict.get('account_name') or '-'), quote=False)}</b> "
+                    f"(Sisa: <code>{_format_rp(balance_after)}</code>)"
+                )
+            cancel_draft(self.db, user.id, draft_id)
+            return "🗑️ Draf transaksi dibatalkan. Tidak ada perubahan saldo atau buku besar."
+        except DraftValidationError as exc:
+            self.db.rollback()
+            return f"❌ {html.escape(str(exc), quote=False)}"
+
     def process_text_message(self, chat_id: int, text: str) -> str:
         """Handles incoming text messages, pairing commands, model switches, and runway inquiries."""
         cleaned_text = text.strip()
@@ -495,6 +560,8 @@ class TelegramGateway:
             return self._handle_help_command()
         if cmd == "/model":
             return self._handle_model_command(user, parts[1:])
+        if cmd in ("/konfirmasi", "/batal"):
+            return self._handle_draft_command(user, cmd, parts[1:])
 
         blocked_reply, reserved_shared = self._guard_ai_request(
             user, is_media=False, text=cleaned_text
@@ -593,7 +660,11 @@ class TelegramGateway:
 
         escaped_tx = html.escape(str(result["transcription"]), quote=False)
         formatted_reply = format_telegram_html(sanitize_agent_reply(str(result.get("reply") or "")))
-        return f'<b>🎙️ Transkripsi: "{escaped_tx}"</b>\n\n{formatted_reply}'
+        base = f'<b>🎙️ Transkripsi: "{escaped_tx}"</b>\n\n{formatted_reply}'
+        draft = result.get("draft")
+        if isinstance(draft, dict):
+            return f"{base}\n\n{format_draft_confirmation_html(draft)}"
+        return base
 
     @classmethod
     def clear_dedup_cache(cls) -> None:

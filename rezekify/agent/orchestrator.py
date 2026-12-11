@@ -101,6 +101,16 @@ def _extract_executed_transaction(
     return tx_info, tx_id
 
 
+def _extract_draft(tool_name: Optional[str], observation: Any) -> Optional[Dict[str, Any]]:
+    """Extracts a pending confirmation draft from a record_transaction observation."""
+    if tool_name != "record_transaction" or not isinstance(observation, dict):
+        return None
+    if observation.get("status") != "draft_created":
+        return None
+    draft = observation.get("draft")
+    return draft if isinstance(draft, dict) else None
+
+
 class AgentOrchestrator:
     """Coordinates between ReActAgent entity extraction and deterministic Layer 1 financial services.
 
@@ -485,185 +495,61 @@ class AgentOrchestrator:
                 "telemetry": self._safe_get_telemetry(user_id),
             }
 
-        if action == "expense":
-            amount = Decimal(str(entities.get("amount", 0)))
-            account = self._resolve_account(user_id, entities.get("account_name"))
-            if not account:
-                return {
-                    "reply": "❌ Gagal: Anda belum memiliki akun keuangan. Silakan tambahkan akun terlebih dahulu.",
-                    "transaction_id": None,
-                    "transaction": None,
-                    "telemetry": self._safe_get_telemetry(user_id),
-                }
-
-            category = self._resolve_or_create_category(
-                user_id, entities.get("category_name"), CategoryType.EXPENSE
+        if action in ("expense", "income", "transfer"):
+            from rezekify.services.transaction_drafts import (
+                DraftValidationError,
+                create_draft,
+                serialize_draft,
             )
-            note = entities.get("note") or "Pengeluaran"
 
             try:
-                tx = self.ledger.record_expense(
+                amount = Decimal(str(entities.get("amount", 0)))
+            except Exception:
+                amount = Decimal("0")
+            account_name = (
+                entities.get("account_name")
+                or entities.get("from_account")
+                or entities.get("account")
+            )
+            to_account_name = entities.get("to_account_name") or entities.get("to_account")
+            note = entities.get("note") or entities.get("description") or "Transaksi"
+            try:
+                draft = create_draft(
+                    self.db,
                     user_id=user_id,
-                    account_id=account.id,
-                    category_id=category.id,
+                    action=action,
                     amount=amount,
+                    account_name=account_name,
+                    category_name=entities.get("category_name") or entities.get("category"),
                     description=note,
+                    to_account_name=to_account_name,
                     source_channel="AI_AGENT",
                     raw_input_text=text,
                 )
-
-                runway = self.runway.calculate_runway(user_id)
-                self.db.commit()
-                self.db.refresh(account)
-            except Exception as e:
+            except DraftValidationError as exc:
                 self.db.rollback()
                 return {
-                    "reply": f"❌ Gagal mencatat pengeluaran: {str(e)}",
+                    "reply": f"❌ {exc}",
                     "transaction_id": None,
                     "transaction": None,
+                    "draft": None,
                     "telemetry": self._safe_get_telemetry(user_id),
                 }
-
+            draft_dict = serialize_draft(self.db, draft)
+            warnings = draft_dict.get("warnings") or []
             reply = (
-                f"✅ Tercatat: Rp {amount:,.0f} ({note}) via {account.name}.\n"
-                f"📊 Sisa Jatah Belanja Hari Ini: Rp {runway.daily_safe_runway:,.0f} "
-                f"({runway.days_remaining} hari menuju siklus baru)."
+                f"📝 Draf transaksi: Rp {amount:,.0f} ({note}) via {draft_dict.get('account_name')}.\n"
+                "Saldo dan buku besar belum berubah. Periksa drafnya lalu konfirmasi untuk mencatat, "
+                "atau batalkan bila tidak sesuai."
             )
+            if warnings:
+                reply += "\n⚠️ " + " ".join(warnings)
             return {
                 "reply": reply,
-                "transaction_id": tx.id,
-                "transaction": {
-                    "id": tx.id,
-                    "amount": amount,
-                    "account_name": account.name,
-                    "category_name": category.name,
-                    "description": note,
-                    "type": "EXPENSE",
-                    "account_balance_after": account.current_balance,
-                },
-                "telemetry": {
-                    "operational_free_cash": runway.operational_free_cash,
-                    "daily_safe_runway": runway.daily_safe_runway,
-                    "days_remaining": runway.days_remaining,
-                    "health_status": runway.health_status,
-                },
-            }
-
-        elif action == "income":
-            amount = Decimal(str(entities.get("amount", 0)))
-            account = self._resolve_account(user_id, entities.get("account_name"))
-            if not account:
-                return {
-                    "reply": "❌ Gagal: Tidak ada akun tujuan yang ditemukan.",
-                    "transaction_id": None,
-                    "transaction": None,
-                    "telemetry": self._safe_get_telemetry(user_id),
-                }
-
-            category = self._resolve_or_create_category(
-                user_id, entities.get("category_name"), CategoryType.INCOME
-            )
-            note = entities.get("note") or "Pemasukan"
-
-            try:
-                tx = self.ledger.record_income(
-                    user_id=user_id,
-                    account_id=account.id,
-                    category_id=category.id,
-                    amount=amount,
-                    description=note,
-                    source_channel="AI_AGENT",
-                )
-
-                runway = self.runway.calculate_runway(user_id)
-                self.db.commit()
-                self.db.refresh(account)
-            except Exception as e:
-                self.db.rollback()
-                return {
-                    "reply": f"❌ Gagal mencatat pemasukan: {str(e)}",
-                    "transaction_id": None,
-                    "transaction": None,
-                    "telemetry": self._safe_get_telemetry(user_id),
-                }
-
-            reply = (
-                f"💰 Pemasukan Berhasil Dicatat: Rp {amount:,.0f} ({note}) ke {account.name}.\n"
-                f"📈 Jatah aman belanja harian Anda meningkat menjadi Rp {runway.daily_safe_runway:,.0f}/hari."
-            )
-            return {
-                "reply": reply,
-                "transaction_id": tx.id,
-                "transaction": {
-                    "id": tx.id,
-                    "amount": amount,
-                    "account_name": account.name,
-                    "category_name": category.name,
-                    "description": note,
-                    "type": "INCOME",
-                    "account_balance_after": account.current_balance,
-                },
-                "telemetry": {
-                    "operational_free_cash": runway.operational_free_cash,
-                    "daily_safe_runway": runway.daily_safe_runway,
-                    "days_remaining": runway.days_remaining,
-                    "health_status": runway.health_status,
-                },
-            }
-
-        elif action == "transfer":
-            amount = Decimal(str(entities.get("amount", 0)))
-            from_acc = self._resolve_account(user_id, entities.get("from_account"))
-            to_acc = self._resolve_account(user_id, entities.get("to_account"))
-            if not from_acc or not to_acc or from_acc.id == to_acc.id:
-                return {
-                    "reply": "❌ Gagal: Akun sumber dan tujuan transfer harus berbeda dan terdaftar.",
-                    "transaction_id": None,
-                    "transaction": None,
-                    "telemetry": self._safe_get_telemetry(user_id),
-                }
-
-            note = entities.get("note") or f"Transfer {from_acc.name} ke {to_acc.name}"
-
-            try:
-                tx = self.ledger.record_transfer(
-                    user_id=user_id,
-                    from_account_id=from_acc.id,
-                    to_account_id=to_acc.id,
-                    amount=amount,
-                    description=note,
-                )
-                runway = self.runway.calculate_runway(user_id)
-                self.db.commit()
-                self.db.refresh(from_acc)
-            except Exception as e:
-                self.db.rollback()
-                return {
-                    "reply": f"❌ Gagal memproses transfer: {str(e)}",
-                    "transaction_id": None,
-                    "transaction": None,
-                    "telemetry": self._safe_get_telemetry(user_id),
-                }
-
-            reply = f"🔁 Transfer Berhasil: Rp {amount:,.0f} dari {from_acc.name} ke {to_acc.name}."
-            return {
-                "reply": reply,
-                "transaction_id": tx.id,
-                "transaction": {
-                    "id": tx.id,
-                    "amount": amount,
-                    "account_name": from_acc.name,
-                    "category_name": "Transfer",
-                    "description": note,
-                    "type": "TRANSFER",
-                    "account_balance_after": from_acc.current_balance,
-                },
-                "telemetry": {
-                    "operational_free_cash": runway.operational_free_cash,
-                    "daily_safe_runway": runway.daily_safe_runway,
-                    "days_remaining": runway.days_remaining,
-                    "health_status": runway.health_status,
-                },
+                "transaction_id": None,
+                "transaction": None,
+                "draft": draft_dict,
+                "telemetry": self._safe_get_telemetry(user_id),
             }
 
         elif action == "query_runway" or text.lower().strip() in ("cek runway", "/runway", "/saldo", "runway", "saldo", "status"):
@@ -764,7 +650,7 @@ class AgentOrchestrator:
         hop: int,
         traces: list[Dict[str, Any]],
         history_context: str,
-    ) -> tuple[str, str, Optional[Dict[str, Any]], Any]:
+    ) -> tuple[str, str, Optional[Dict[str, Any]], Any, Optional[Dict[str, Any]]]:
         """Dispatches a ReAct tool call, records traces, and appends truncated observation."""
         tool_name = turn.tool_name or ""
         observation = self.dispatcher.dispatch(
@@ -783,6 +669,7 @@ class AgentOrchestrator:
             "observation": safe_obs,
         })
         tx_meta, tx_id = _extract_executed_transaction(tool_name, observation)
+        draft_meta = _extract_draft(tool_name, observation)
         obs_str = truncate_tool_observation(safe_obs)
         action_desc = f"Memanggil alat '{tool_name}'"
         if safe_thought:
@@ -792,7 +679,7 @@ class AgentOrchestrator:
             f"[OBSERVASI DARI {tool_name}]: {obs_str}\n"
             "Sintesis jawaban akhir yang komprehensif, faktual, dan ramah untuk pengguna berdasarkan observasi di atas:"
         )
-        return updated_context, obs_str, tx_meta, tx_id
+        return updated_context, obs_str, tx_meta, tx_id, draft_meta
 
     def _finalize_loop_turn(
         self,
@@ -804,6 +691,7 @@ class AgentOrchestrator:
         traces: list[Dict[str, Any]],
         executed_tx_id: Any,
         executed_tx_meta: Optional[Dict[str, Any]],
+        draft_meta: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Builds final ReAct loop output when model stops calling tools."""
         safe_thought = sanitize_agent_reply(turn.thought) if turn.thought else turn.thought
@@ -819,6 +707,7 @@ class AgentOrchestrator:
             "reply": sanitize_agent_reply(turn.final_response or raw_text),
             "transaction_id": executed_tx_id,
             "transaction": executed_tx_meta,
+            "draft": draft_meta,
             "telemetry": self._safe_get_telemetry(user_id),
             "hops": hops,
             "traces": sanitize_trace_value(traces),
@@ -834,6 +723,7 @@ class AgentOrchestrator:
         hops: int,
         traces: list[Dict[str, Any]],
         turn: Optional[AgentTurnResult],
+        draft_meta: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Returns safe wrap-up response when ReAct loop reaches max_turns ceiling."""
         safe_reply = (
@@ -848,6 +738,7 @@ class AgentOrchestrator:
             "reply": sanitize_agent_reply(safe_reply),
             "transaction_id": executed_tx_id,
             "transaction": executed_tx_meta,
+            "draft": draft_meta,
             "telemetry": self._safe_get_telemetry(user_id),
             "hops": hops,
             "traces": sanitize_trace_value(traces),
@@ -876,6 +767,7 @@ class AgentOrchestrator:
         )
         executed_tx_meta: Optional[Dict[str, Any]] = None
         executed_tx_id: Any = None
+        draft_meta: Optional[Dict[str, Any]] = None
         last_observation_summary = ""
         hops = 0
         turn: Optional[AgentTurnResult] = None
@@ -920,19 +812,21 @@ class AgentOrchestrator:
 
             if not turn.is_tool_call or not turn.tool_name:
                 return self._finalize_loop_turn(
-                    user_id, turn, raw_text, hop, hops, traces, executed_tx_id, executed_tx_meta
+                    user_id, turn, raw_text, hop, hops, traces, executed_tx_id, executed_tx_meta, draft_meta
                 )
 
-            history_context, obs_str, tx_meta, tx_id = self._apply_tool_observation(
+            history_context, obs_str, tx_meta, tx_id, new_draft = self._apply_tool_observation(
                 user_id, turn, hop, traces, history_context
             )
             last_observation_summary = obs_str
             if tx_meta is not None:
                 executed_tx_meta = tx_meta
                 executed_tx_id = tx_id
+            if new_draft is not None:
+                draft_meta = new_draft
 
         return self._ceiling_loop_response(
-            user_id, last_observation_summary, executed_tx_id, executed_tx_meta, hops, traces, turn
+            user_id, last_observation_summary, executed_tx_id, executed_tx_meta, hops, traces, turn, draft_meta
         )
 
     async def arun_autonomous_loop(
@@ -954,6 +848,7 @@ class AgentOrchestrator:
         )
         executed_tx_meta: Optional[Dict[str, Any]] = None
         executed_tx_id: Any = None
+        draft_meta: Optional[Dict[str, Any]] = None
         last_observation_summary = ""
         hops = 0
         turn: Optional[AgentTurnResult] = None
@@ -998,19 +893,21 @@ class AgentOrchestrator:
 
             if not turn.is_tool_call or not turn.tool_name:
                 return self._finalize_loop_turn(
-                    user_id, turn, raw_text, hop, hops, traces, executed_tx_id, executed_tx_meta
+                    user_id, turn, raw_text, hop, hops, traces, executed_tx_id, executed_tx_meta, draft_meta
                 )
 
-            history_context, obs_str, tx_meta, tx_id = self._apply_tool_observation(
+            history_context, obs_str, tx_meta, tx_id, new_draft = self._apply_tool_observation(
                 user_id, turn, hop, traces, history_context
             )
             last_observation_summary = obs_str
             if tx_meta is not None:
                 executed_tx_meta = tx_meta
                 executed_tx_id = tx_id
+            if new_draft is not None:
+                draft_meta = new_draft
 
         return self._ceiling_loop_response(
-            user_id, last_observation_summary, executed_tx_id, executed_tx_meta, hops, traces, turn
+            user_id, last_observation_summary, executed_tx_id, executed_tx_meta, hops, traces, turn, draft_meta
         )
 
     _FAST_RUNWAY_COMMANDS = (
@@ -1060,6 +957,7 @@ class AgentOrchestrator:
                 "reply": sanitize_agent_reply("" if res is None else str(res)),
                 "transaction_id": None,
                 "transaction": None,
+                "draft": None,
                 "telemetry": None,
                 "is_autonomous": is_autonomous,
             }
@@ -1069,6 +967,7 @@ class AgentOrchestrator:
             "reply": sanitize_agent_reply(reply),
             "transaction_id": res.get("transaction_id"),
             "transaction": res.get("transaction"),
+            "draft": res.get("draft"),
             "telemetry": res.get("telemetry"),
             "is_autonomous": is_autonomous,
         }
@@ -1221,6 +1120,7 @@ class AgentOrchestrator:
         reply = sanitize_agent_reply(str(res.get("reply", "") if isinstance(res, dict) else res))
         tx_id = res.get("transaction_id") if isinstance(res, dict) else None
         tx = res.get("transaction") if isinstance(res, dict) else None
+        draft = res.get("draft") if isinstance(res, dict) else None
         telemetry = res.get("telemetry") if isinstance(res, dict) else None
 
         out = {
@@ -1230,6 +1130,7 @@ class AgentOrchestrator:
             "parsed_data": parsed_result,
             "transaction_id": tx_id,
             "transaction": tx,
+            "draft": draft,
             "telemetry": telemetry,
         }
         if action == "shared_error":
@@ -1415,6 +1316,7 @@ class AgentOrchestrator:
         reply = sanitize_agent_reply(str(res.get("reply", "") if isinstance(res, dict) else res))
         tx_id = res.get("transaction_id") if isinstance(res, dict) else None
         tx = res.get("transaction") if isinstance(res, dict) else None
+        draft = res.get("draft") if isinstance(res, dict) else None
         telemetry = res.get("telemetry") if isinstance(res, dict) else None
 
         out = {
@@ -1424,6 +1326,7 @@ class AgentOrchestrator:
             "parsed_data": parsed_result,
             "transaction_id": tx_id,
             "transaction": tx,
+            "draft": draft,
             "telemetry": telemetry,
         }
         if action == "shared_error":

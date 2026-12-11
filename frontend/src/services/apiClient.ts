@@ -32,6 +32,8 @@ import {
   UserProfileUpdateRequest,
   VoiceChatResponse,
   ChatMessageItem,
+  DraftActionResponse,
+  DraftSummary,
   EnrichedChatResponse,
   CashflowSummaryResponse,
 } from '../types/api';
@@ -560,6 +562,22 @@ export async function submitChatVoice(blob: Blob, caption?: string): Promise<Enr
   });
 }
 
+export async function getPendingDrafts(): Promise<DraftSummary[]> {
+  return apiFetch<DraftSummary[]>('/dashboard/ai-drafts/pending');
+}
+
+export async function confirmDraft(draftId: string): Promise<DraftActionResponse> {
+  return apiFetch<DraftActionResponse>(`/dashboard/ai-drafts/${draftId}/confirm`, {
+    method: 'POST',
+  });
+}
+
+export async function cancelDraft(draftId: string): Promise<DraftActionResponse> {
+  return apiFetch<DraftActionResponse>(`/dashboard/ai-drafts/${draftId}/cancel`, {
+    method: 'POST',
+  });
+}
+
 export async function getCashflowSummary(): Promise<CashflowSummaryResponse> {
   return apiFetch<CashflowSummaryResponse>('/analytics/cashflow-summary');
 }
@@ -594,6 +612,9 @@ export const apiClient = {
   submitChatMessage,
   submitChatReceipt,
   submitChatVoice,
+  getPendingDrafts,
+  confirmDraft,
+  cancelDraft,
   getCashflowSummary,
   apiFetch,
   setAuthToken,
