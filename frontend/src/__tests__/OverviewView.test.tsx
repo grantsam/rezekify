@@ -1070,26 +1070,46 @@ describe('OverviewView Component', () => {
         .not.toMatch(/Utang/);
     });
 
-    it('mengurutkan DOM: QuickCapture, Total Dana, Saldo Bebas, Kondisi, Pos Dana, Rekening, Pengingat, Transaksi, Pos Prioritas', () => {
+    it('hero Total Dana diperkaya rincian per rekening aktif dan statistik siklus', () => {
+      renderD3();
+      const hero = screen.getByTestId('total-dana-hero');
+      const rincian = within(hero).getByTestId('hero-account-breakdown');
+      expect(within(rincian).getByText(/BCA Utama/)).toBeInTheDocument();
+      expect(within(rincian).getByText('Rp 2.000.000')).toBeInTheDocument();
+      expect(within(rincian).getByText(/GoPay/)).toBeInTheDocument();
+      expect(within(rincian).getByText('Rp 1.000.000')).toBeInTheDocument();
+      // Rekening nonaktif tidak masuk rincian hero.
+      expect(within(rincian).queryByText(/Rekening Lama/)).not.toBeInTheDocument();
+      expect(within(hero).getByText(/1 rekening nonaktif/)).toBeInTheDocument();
+      expect(within(hero).getByText(/15 hari tersisa/)).toBeInTheDocument();
+      expect(within(hero).getByText(/Jatah Aman/)).toBeInTheDocument();
+    });
+
+    it('mengurutkan DOM: QuickCapture, Pemasukan/Pengeluaran/Selisih, Total Dana, Saldo Bebas, Kondisi, Pos Dana, Rekening, Analitik, Transaksi, Pengingat, Pos Prioritas', () => {
       const onOpenCreateAccount = vi.fn();
       renderD3(d3Summary, onOpenCreateAccount);
       const quick = screen.getByPlaceholderText('Ketik mutasi, tempel foto struk kasir, atau rekam suara...');
+      const cycleBand = screen.getByTestId('cycle-summary-band-skeleton');
+      expect(screen.getAllByTestId('cycle-summary-band-skeleton')).toHaveLength(1);
       const total = screen.getByText('Total Dana');
       const saldo = screen.getByText('Saldo Bebas Pakai');
       const kondisi = screen.getByText(/Kondisi:\s*Aman Terkendali/i);
       const posTile = screen.getByTestId('pos-dana-tile');
       const rekening = screen.getByText('Rekening & Dompet');
-      const pengingat = screen.getByText(/Pengingat Tagihan/i);
+      const analitik = screen.getByTestId('analitik-tile');
       const transaksi = screen.getByText('Transaksi Terakhir');
+      const pengingat = screen.getByText(/Pengingat Tagihan/i);
       const posDana = screen.getByText('Pos Dana Prioritas');
-      expect(isBefore(quick, total)).toBe(true);
+      expect(isBefore(quick, cycleBand)).toBe(true);
+      expect(isBefore(cycleBand, total)).toBe(true);
       expect(isBefore(total, saldo)).toBe(true);
       expect(isBefore(saldo, kondisi)).toBe(true);
       expect(isBefore(kondisi, posTile)).toBe(true);
       expect(isBefore(posTile, rekening)).toBe(true);
-      expect(isBefore(rekening, pengingat)).toBe(true);
-      expect(isBefore(pengingat, transaksi)).toBe(true);
-      expect(isBefore(transaksi, posDana)).toBe(true);
+      expect(isBefore(rekening, analitik)).toBe(true);
+      expect(isBefore(analitik, transaksi)).toBe(true);
+      expect(isBefore(transaksi, pengingat)).toBe(true);
+      expect(isBefore(pengingat, posDana)).toBe(true);
 
       fireEvent.click(screen.getByRole('button', { name: /^Kelola$/i }));
       expect(onOpenCreateAccount).toHaveBeenCalledTimes(1);

@@ -302,6 +302,18 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       ? '. Jumlah pecahan melebihi Total Dana karena Saldo Bebas Pakai dibatasi minimum Rp 0.'
       : '');
 
+  // Enrichment hero: rincian saldo per rekening aset aktif (data props existing).
+  const heroAccounts = [...activeAssetAccounts].sort(
+    (a, b) => Number(b.current_balance || 0) - Number(a.current_balance || 0)
+  );
+  const heroTopAccounts = heroAccounts.slice(0, 4);
+  const heroRestAccounts = heroAccounts.slice(4);
+  const heroRestTotal = heroRestAccounts.reduce(
+    (sum, acc) => sum + Number(acc.current_balance || 0),
+    0
+  );
+  const inactiveAccountCount = accounts.filter((acc) => acc.is_active === false).length;
+
   const getStatusConfig = (status?: string) => {
     switch (status) {
       case 'HEALTHY':
@@ -379,6 +391,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     return errorNotice || (
       <div role="status" aria-label="Memuat ringkasan" aria-busy="true" data-testid="overview-bento-skeleton" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-6 items-stretch">
         {[
+          'md:col-span-2 lg:col-span-12 min-h-[76px]',
           'md:col-span-2 lg:col-span-8 lg:row-span-2 min-h-[260px]',
           'lg:col-span-4 min-h-[124px]',
           'lg:col-span-4 min-h-[124px]',
@@ -386,7 +399,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           'lg:col-span-3 min-h-[160px]',
           'md:col-span-2 lg:col-span-4 min-h-[160px]',
           'md:col-span-2 lg:col-span-7 min-h-[340px]',
-          'lg:col-span-5 min-h-[340px]',
+          'md:col-span-2 lg:col-span-5 min-h-[340px]',
+          'md:col-span-2 lg:col-span-7 min-h-[340px]',
+          'md:col-span-2 lg:col-span-5 min-h-[340px]',
         ].map((span, i) => (
           <div key={i} aria-hidden="true" className={`${span} bg-white/80 dark:bg-[#141417]/90 border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] p-6 animate-pulse space-y-6`}>
             <div className="h-3 w-28 bg-slate-200 dark:bg-zinc-800 rounded-md" />
@@ -418,6 +433,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           onDraftConsumed={() => setQuickCaptureDraft(undefined)}
           onOpenChat={onOpenChat}
         />
+      </motion.div>
+
+      {/* PEMASUKAN / PENGELUARAN / SELISIH SIKLUS: tepat di bawah quick chat */}
+      <motion.div variants={overviewItemVariants} className="w-full">
+        <CycleSummaryBand refreshTrigger={refreshTrigger} onOpenCashflowTab={handleOpenCashflowTab} />
       </motion.div>
 
       {/* 1. ONBOARDING BANNER (JIKA REKENING KOSONG) */}
@@ -455,18 +475,23 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       {/* D3 (1)+(2): TOTAL DANA HERO + PECAHAN */}
       <motion.div variants={overviewItemVariants} data-testid="total-dana-tile" className="md:col-span-2 lg:col-span-8 lg:row-span-2 h-full">
         <Card className="h-full bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5">
-          <CardBody className="p-6 space-y-6 h-full flex flex-col justify-center" data-testid="total-dana-hero">
-            <div>
-              <p className="text-xs font-bold text-slate-600 dark:text-zinc-400">Total Dana</p>
-              <p className="text-3xl sm:text-4xl lg:text-5xl font-mono font-black text-slate-900 dark:text-white tabular-nums tracking-tight mt-1">
-                {formatRupiah(totalDana)}
-              </p>
-              <p className="text-xs text-slate-600 dark:text-zinc-400 mt-1">
-                dari {activeAssetAccounts.length} rekening aktif
-              </p>
+          <CardBody className="p-6 space-y-5 h-full flex flex-col justify-between" data-testid="total-dana-hero">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold text-slate-600 dark:text-zinc-400">Total Dana</p>
+                <p className="text-3xl sm:text-4xl lg:text-5xl font-mono font-black text-slate-900 dark:text-white tabular-nums tracking-tight mt-1">
+                  {formatRupiah(totalDana)}
+                </p>
+                <p className="text-xs text-slate-600 dark:text-zinc-400 mt-1">
+                  <span>dari {activeAssetAccounts.length} rekening aktif</span>
+                  {inactiveAccountCount > 0 && <span>, {inactiveAccountCount} rekening nonaktif tidak dihitung</span>}
+                </p>
+              </div>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 items-center flex-1">
             <div data-testid="dana-breakdown" className="space-y-4">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-400">Komposisi Dana</p>
               <div
                 role="img"
                 aria-label={breakdownAriaLabel}
@@ -490,7 +515,49 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   Jumlah pecahan melebihi Total Dana karena Saldo Bebas Pakai dibatasi minimum Rp 0.
                 </p>
               )}
+            </div>
 
+            <div data-testid="hero-account-breakdown" className="space-y-2">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-400">Saldo per Rekening Aktif</p>
+              {heroTopAccounts.length === 0 ? (
+                <p className="text-[11px] text-slate-600 dark:text-zinc-400">Belum ada rekening aktif. Tambahkan rekening pertama Anda untuk mulai menghitung.</p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {heroTopAccounts.map((acc) => (
+                    <li key={acc.id} className="flex items-center justify-between gap-3 text-xs">
+                      <span className="font-semibold text-slate-700 dark:text-zinc-300 truncate">{acc.name}</span>
+                      <span className="flex items-baseline gap-2 shrink-0">
+                        <span className="text-[10px] font-bold text-slate-600 dark:text-zinc-400 tabular-nums">
+                          {totalDana > 0 ? `${Math.round((Number(acc.current_balance || 0) / totalDana) * 100)}%` : '0%'}
+                        </span>
+                        <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums">{formatRupiah(acc.current_balance)}</span>
+                      </span>
+                    </li>
+                  ))}
+                  {heroRestAccounts.length > 0 && (
+                    <li className="flex items-center justify-between gap-3 text-xs">
+                      <span className="font-semibold text-slate-600 dark:text-zinc-400">+{heroRestAccounts.length} rekening lain</span>
+                      <span className="font-mono font-bold text-slate-900 dark:text-white tabular-nums">{formatRupiah(heroRestTotal)}</span>
+                    </li>
+                  )}
+                </ul>
+              )}
+            </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 pt-4 border-t border-slate-200/60 dark:border-zinc-800/80">
+              <div>
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-400">Rekening Aktif</p>
+                <p className="text-sm font-mono font-black text-slate-900 dark:text-white tabular-nums mt-0.5">{activeAssetAccounts.length}</p>
+              </div>
+              <div>
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-400">Sisa Siklus</p>
+                <p className="text-sm font-mono font-black text-slate-900 dark:text-white tabular-nums mt-0.5">{summary?.days_remaining ?? 0} hari tersisa</p>
+              </div>
+              <div>
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-zinc-400">Jatah Aman</p>
+                <p className="text-sm font-mono font-black text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5">{formatRupiah(dailyRunway)}<span className="text-[10px] font-bold text-slate-600 dark:text-zinc-400"> /hari</span></p>
+              </div>
             </div>
           </CardBody>
         </Card>
@@ -1036,11 +1103,20 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </CardBody>
           </Card>
         </div>
-      {/* CYCLE CONTEXT: income vs expense for the running financial cycle */}
-      <motion.div variants={overviewItemVariants} className="md:col-span-2 lg:col-span-12">
-        <CycleSummaryBand refreshTrigger={refreshTrigger} onOpenCashflowTab={handleOpenCashflowTab} />
+      <motion.div variants={overviewItemVariants} data-testid="analitik-tile" className="md:col-span-2 lg:col-span-7 h-full">
+        <div className="space-y-6 h-full">
+          <ExpenseCharts refreshTrigger={refreshTrigger} />
+          <TopCategoriesCard refreshTrigger={refreshTrigger} />
+        </div>
       </motion.div>
-
+        <div data-testid="transaksi-tile" className="w-full min-h-[380px] h-full flex flex-col md:col-span-2 lg:col-span-5">
+          <RecentTransactionsCard
+            transactions={transactions ?? []}
+            isLoading={isLoading && !hasLoaded}
+            onViewAll={onNavigateToLedger}
+            onOpenTransaction={onOpenTransaction}
+          />
+        </div>
         <div data-testid="pengingat-tile" className="w-full min-h-[340px] h-full flex flex-col md:col-span-2 lg:col-span-7">
           <UpcomingBillsCard
             bills={summary?.upcoming_bills}
@@ -1051,16 +1127,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           />
         </div>
 
-        <div data-testid="transaksi-tile" className="w-full min-h-[380px] h-full flex flex-col lg:col-span-5">
-          <RecentTransactionsCard
-            transactions={transactions ?? []}
-            isLoading={isLoading && !hasLoaded}
-            onViewAll={onNavigateToLedger}
-            onOpenTransaction={onOpenTransaction}
-          />
-        </div>
         {/* Col 2: Komitmen & Vaults Prioritas */}
-        <div data-testid="pos-prioritas-tile" className="w-full h-full flex flex-col lg:col-span-5">
+        <div data-testid="pos-prioritas-tile" className="w-full h-full flex flex-col md:col-span-2 lg:col-span-5">
           <Card className="w-full h-full bg-white/80 dark:bg-[#141417]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-lg shadow-black/5 flex flex-col justify-between">
             <CardBody className="p-6 flex flex-col justify-start h-full">
               <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-200/60 dark:border-zinc-800/80">
@@ -1185,12 +1253,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </CardBody>
           </Card>
         </div>
-      <motion.div variants={overviewItemVariants} data-testid="analitik-tile" className="md:col-span-2 lg:col-span-7 h-full">
-        <div className="space-y-6 h-full">
-          <ExpenseCharts refreshTrigger={refreshTrigger} />
-          <TopCategoriesCard refreshTrigger={refreshTrigger} />
-        </div>
-      </motion.div>
       </div>
     </motion.div>
   );
