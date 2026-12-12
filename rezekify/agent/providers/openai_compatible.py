@@ -91,13 +91,25 @@ class OpenAICompatibleAdapter:
             )
         raise_for_provider_http_error(resp, self.config.model)
 
-    def _post_chat(self, messages: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def _post_chat(
+        self,
+        messages: List[Dict[str, Any]],
+        timeout: Optional[float] = None,
+        extra: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """POSTs chat/completions and parses the JSON extraction result."""
+        payload: Dict[str, Any] = {
+            "model": self.config.model,
+            "messages": messages,
+            "temperature": 0.1,
+        }
+        if extra:
+            payload.update(extra)
         try:
-            with httpx.Client(timeout=self.timeout) as client:
+            with httpx.Client(timeout=timeout or self.timeout) as client:
                 resp = client.post(
                     f"{self.config.base_url}/chat/completions",
-                    json={"model": self.config.model, "messages": messages, "temperature": 0.1},
+                    json=payload,
                     headers=self._headers(),
                 )
                 self._raise_for_http_error(resp)
@@ -185,7 +197,17 @@ class OpenAICompatibleAdapter:
             {"role": "system", "content": AUDIO_SYSTEM_PROMPT},
             {"role": "user", "content": user_content},
         ]
-        result = self._post_chat(messages)
+        host = (urlparse(self.config.base_url or "").hostname or "").lower()
+        extra = None
+        if host == "openrouter.ai" or host.endswith(".openrouter.ai"):
+            # Free reasoning models default to max effort and huge output caps;
+            # an uncapped request inflates the provider credit estimate (402)
+            # and latency. Extraction needs neither.
+            extra = {
+                "reasoning": {"effort": "low", "exclude": True},
+                "max_tokens": 2048,
+            }
+        result = self._post_chat(messages, timeout=max(self.timeout, 60.0), extra=extra)
         result.setdefault("transcription", "")
         return result
 

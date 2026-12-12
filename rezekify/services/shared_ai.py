@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+import json
 import re
 from typing import List, Literal, Optional
 from uuid import UUID
@@ -56,14 +57,38 @@ def _as_utc(dt: datetime) -> datetime:
 
 def _sanitize_error_summary(exc: Exception) -> str:
     """Builds a short, secret-free error summary (max 120 chars) for SharedAIKey.last_error."""
-    if isinstance(exc, AuthError):
-        return "HTTP 401: Unauthorized"
-    if isinstance(exc, RateLimitError):
-        return "HTTP 429: Rate limit"
+    if isinstance(exc, (AuthError, RateLimitError)):
+        code = 401 if isinstance(exc, AuthError) else 429
+        detail = str(exc).split(":", 1)[-1].strip()
+        try:
+            parsed = json.loads(detail)
+            err = parsed.get("error") if isinstance(parsed, dict) else None
+            if isinstance(err, dict) and err.get("message"):
+                detail = str(err["message"])
+        except (ValueError, TypeError):
+            pass
+        for idx, pat in enumerate(_SECRET_PATTERNS):
+            detail = pat.sub(r"\1***" if idx < 2 else "***", detail)
+        detail = " ".join(detail.split())[:90]
+        label = "Unauthorized" if code == 401 else "Rate limit"
+        return f"HTTP {code}: {detail}"[:120] if detail and detail != label else f"HTTP {code}: {label}"
     if isinstance(exc, ProviderTimeoutError):
         return "Timeout / Service unavailable"
     if isinstance(exc, ProviderError):
-        return f"HTTP {exc.status_code}"
+        detail = (exc.message or "").strip()
+        try:
+            parsed = json.loads(detail)
+            err = parsed.get("error") if isinstance(parsed, dict) else None
+            if isinstance(err, dict) and err.get("message"):
+                detail = str(err["message"])
+            elif isinstance(err, str):
+                detail = err
+        except (ValueError, TypeError):
+            pass
+        for idx, pat in enumerate(_SECRET_PATTERNS):
+            detail = pat.sub(r"\1***" if idx < 2 else "***", detail)
+        detail = " ".join(detail.split())[:90]
+        return f"HTTP {exc.status_code}: {detail}"[:120] if detail else f"HTTP {exc.status_code}"
 
     text = str(exc) or type(exc).__name__
     for idx, pat in enumerate(_SECRET_PATTERNS):

@@ -63,6 +63,36 @@ _SHARED_AUDIO_REPLIES = {
         "pilihan model ke Auto (Rotasi Otomatis) di Pengaturan atau ketik transaksi Anda. "
         "Data keuangan Anda tetap aman dan tidak ada perubahan yang disimpan."
     ),
+    "provider_rate_limit": (
+        "Model mencapai batas layanan sementara (rate limit). Silakan coba lagi "
+        "beberapa menit atau ganti pilihan model ke Auto (Rotasi Otomatis) di "
+        "Pengaturan. Data keuangan Anda tetap aman dan tidak ada perubahan yang disimpan."
+    ),
+    "provider_credit": (
+        "Kredit layanan model ini habis. Silakan ganti pilihan model ke Auto "
+        "(Rotasi Otomatis) di Pengaturan atau hubungi admin. Data keuangan Anda "
+        "tetap aman dan tidak ada perubahan yang disimpan."
+    ),
+    "provider_timeout": (
+        "Model terlalu lama merespons rekaman Anda. Silakan kirim ulang rekaman "
+        "yang lebih singkat atau ganti pilihan model ke Auto (Rotasi Otomatis) di "
+        "Pengaturan. Data keuangan Anda tetap aman dan tidak ada perubahan yang disimpan."
+    ),
+    "provider_bad_request": (
+        "Provider menolak permintaan rekaman ini. Silakan kirim ulang rekaman Anda "
+        "atau ganti pilihan model ke Auto (Rotasi Otomatis) di Pengaturan. "
+        "Data keuangan Anda tetap aman dan tidak ada perubahan yang disimpan."
+    ),
+    "provider_model_not_found": (
+        "Model yang Anda pilih tidak ditemukan di provider. Silakan ganti pilihan "
+        "model ke Auto (Rotasi Otomatis) di Pengaturan atau hubungi admin. "
+        "Data keuangan Anda tetap aman dan tidak ada perubahan yang disimpan."
+    ),
+    "provider_auth": (
+        "Kunci layanan model ini ditolak provider. Silakan ganti pilihan model ke "
+        "Auto (Rotasi Otomatis) di Pengaturan atau hubungi admin. Data keuangan "
+        "Anda tetap aman dan tidak ada perubahan yang disimpan."
+    ),
     "empty_result": (
         "Rekaman suara Anda belum bisa dikenali sebagai transaksi. Silakan rekam ulang "
         "dengan suara lebih jelas atau ketik transaksi Anda. Data keuangan Anda tetap "

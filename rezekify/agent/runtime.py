@@ -109,8 +109,22 @@ def _audio_failure(mapped: Exception) -> tuple[str, Optional[str]]:
         return "audio_unsupported_format", None
     if isinstance(mapped, CapabilityUnsupported):
         return "audio_capability_unsupported", None
+    if isinstance(mapped, RateLimitError):
+        return "provider_rate_limit", "HTTP 429"
+    if isinstance(mapped, AuthError):
+        return "provider_auth", "HTTP 401"
+    if isinstance(mapped, ProviderTimeoutError):
+        return "provider_timeout", None
     if isinstance(mapped, ProviderError):
-        return "provider_error", f"HTTP {mapped.status_code}"
+        named = {
+            400: "provider_bad_request",
+            401: "provider_auth",
+            402: "provider_credit",
+            403: "provider_auth",
+            404: "provider_model_not_found",
+            429: "provider_rate_limit",
+        }.get(mapped.status_code, "provider_error")
+        return named, f"HTTP {mapped.status_code}"
     return "provider_error", type(mapped).__name__
 
 
