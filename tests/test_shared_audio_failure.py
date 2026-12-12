@@ -113,7 +113,7 @@ def test_provider_error_reason_has_status_without_secret(db_session):
         res = ReActAgent().execute_shared_audio(
             db_session, candidates, WAV, "audio/wav", manual_selection=True
         )
-    assert res["reason"] == "provider_error"
+    assert res["reason"] == "provider_bad_request"
     assert "400" in res.get("detail", "")
     assert RAW_KEY not in json.dumps(res)
 
@@ -184,3 +184,80 @@ def test_orchestrator_maps_named_reasons(db_session, reason):
     ]
     assert "tidak merespons" not in reply
     assert "Anda" in reply
+
+
+@pytest.mark.parametrize(
+    "code,reason,fragment",
+    [
+        (400, "provider_bad_request", "permintaan"),
+        (402, "provider_credit", "kredit"),
+        (404, "provider_model_not_found", "model"),
+        (429, "provider_rate_limit", "batas"),
+    ],
+)
+def test_provider_status_named_reason_reply_and_last_error(db_session, code, reason, fragment):
+    candidates = _seed(
+        db_session,
+        base_url="https://openrouter.ai/api/v1",
+        model="meta/muse-ember-1.1:free",
+    )
+
+    def fake_post(self, url, **kwargs):
+        req = httpx.Request("POST", str(url))
+        body = {"error": {"message": f"upstream detail {code} " + RAW_KEY}}
+        return httpx.Response(code, json=body, request=req)
+
+    with patch("httpx.Client.post", new=fake_post):
+        res = ReActAgent().execute_shared_audio(
+            db_session, candidates, WAV, "audio/wav", manual_selection=True
+        )
+    assert res["reason"] == reason
+    assert RAW_KEY not in json.dumps(res)
+    reply = AgentOrchestrator(db=db_session)._execute_action(
+        _seed_user_with_account(db_session, email=f"s{code}@rezekify.id").id, res, ""
+    )["reply"]
+    assert fragment in reply.lower()
+    assert "tidak merespons atau mencapai batas layanan" not in reply
+    from rezekify.db.models import SharedAIKey
+
+    key = db_session.query(SharedAIKey).first()
+    assert f"HTTP {code}" in (key.last_error or "")
+    assert "upstream detail" in (key.last_error or "")
+    assert RAW_KEY not in (key.last_error or "")
+
+
+def test_provider_timeout_named_reason(db_session):
+    candidates = _seed(db_session)
+
+    def fake_post(self, url, **kwargs):
+        raise httpx.ReadTimeout("slow", request=httpx.Request("POST", str(url)))
+
+    with patch("httpx.Client.post", new=fake_post):
+        res = ReActAgent().execute_shared_audio(
+            db_session, candidates, WAV, "audio/wav", manual_selection=True
+        )
+    assert res["reason"] == "provider_timeout"
+
+
+def test_openrouter_audio_payload_low_reasoning_and_longer_timeout(db_session):
+    candidates = _seed(
+        db_session,
+        base_url="https://openrouter.ai/api/v1",
+        model="meta/muse-ember-1.1:free",
+    )
+    captured: list = []
+    ok = _chat_ok(captured)
+    timeouts: list = []
+    orig_init = httpx.Client.__init__
+
+    def spy_init(self, *args, **kwargs):
+        timeouts.append(kwargs.get("timeout"))
+        return orig_init(self, *args, **kwargs)
+
+    with patch("httpx.Client.post", new=ok), patch.object(httpx.Client, "__init__", spy_init):
+        res = ReActAgent().execute_shared_audio(db_session, candidates, WAV, "audio/wav")
+    assert res["transcription"] == "beli bakso 15rb"
+    payload = captured[0][1]
+    assert payload["reasoning"] == {"effort": "low", "exclude": True}
+    assert payload["max_tokens"] >= 1024
+    assert timeouts and max(t for t in timeouts if t) >= 60

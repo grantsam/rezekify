@@ -74,9 +74,9 @@ def is_context_overflow_message(text: str) -> bool:
 def raise_for_provider_http_error(resp: Any, model: str) -> None:
     """Maps HTTP error responses from OpenAI/Anthropic-compatible endpoints to typed exceptions."""
     if resp.status_code == 401:
-        raise AuthError("401 Unauthorized")
+        raise AuthError(f"401 Unauthorized: {resp.text[:300]}")
     if resp.status_code == 429:
-        raise RateLimitError("429 Too Many Requests")
+        raise RateLimitError(f"429 Too Many Requests: {resp.text[:300]}")
     if resp.status_code in (502, 503, 504):
         raise ProviderTimeoutError(
             f"HTTP {resp.status_code} Gateway Timeout / Service Unavailable"
