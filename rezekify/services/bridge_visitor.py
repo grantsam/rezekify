@@ -243,7 +243,12 @@ async def run_muse_job(
     deadline = (
         deadline_monotonic
         if deadline_monotonic is not None
-        else time.monotonic() + settings.BRIDGE_WAIT_SECONDS
+        else time.monotonic()
+        + (
+            settings.BRIDGE_VOICE_WAIT_SECONDS
+            if kind == "voice"
+            else settings.BRIDGE_WAIT_SECONDS
+        )
     )
     remaining = deadline - time.monotonic()
     if remaining <= 0:
