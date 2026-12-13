@@ -14,6 +14,7 @@ from rezekify.api.deps import get_db
 from rezekify.api.v1.accounts_router import accounts_router
 from rezekify.api.v1.admin_router import admin_router
 from rezekify.api.v1.auth_router import auth_router
+from rezekify.api.v1.bridge_router import bridge_router
 from rezekify.api.v1.categories_router import categories_router
 from rezekify.api.v1.dashboard_router import analytics_router, dashboard_router
 from rezekify.api.v1.gateway_router import gateway_router
@@ -70,7 +71,11 @@ app.add_middleware(
 async def enforce_gateway_secret(request: Request, call_next):
     """Defense-in-depth check ensuring decoupled traffic originates from the frontend gateway."""
     expected = settings.GATEWAY_SECRET.strip()
-    if expected and request.url.path != "/healthz":
+    if (
+        expected
+        and request.url.path != "/healthz"
+        and not request.url.path.startswith("/api/v1/bridge/")
+    ):  # bridge paths are protected by HMAC instead
         provided = request.headers.get("X-Gateway-Secret", "")
         if not hmac.compare_digest(provided, expected):
             return JSONResponse(status_code=403, content={"detail": "Forbidden"})
@@ -86,6 +91,7 @@ app.include_router(vaults_router, prefix="/api/v1/vaults", tags=["Vaults"])
 app.include_router(gateway_router, prefix="/api/v1/gateway", tags=["Gateway"])
 app.include_router(settings_router, prefix="/api/v1/settings", tags=["Settings"])
 app.include_router(admin_router, prefix="/api/v1/admin", tags=["Admin"])
+app.include_router(bridge_router, prefix="/api/v1/bridge", tags=["Bridge"])
 
 
 @app.get("/healthz", tags=["Health"])

@@ -425,5 +425,17 @@ describe('ChatOmniInput Component', () => {
         label: 'OpenAI · gpt-4o-mini',
       })
     ).toBe('CUSTOM:prof-1:gpt-4o-mini');
+
+    expect(
+      getModelOptionKey({
+        source: 'SYSTEM',
+        profile_id: null,
+        shared_model_id: null,
+        profile_name: 'Muse',
+        model: 'muse',
+        label: 'Muse (Agen Pameran)',
+        capabilities: ['text', 'vision', 'audio'],
+      })
+    ).toBe('SYSTEM:muse');
   });
 });

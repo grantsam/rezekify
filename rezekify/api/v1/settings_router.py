@@ -41,8 +41,10 @@ from rezekify.schemas.settings import (
 )
 from rezekify.services.ai_quota import get_user_shared_quota_status
 from rezekify.services.shared_ai import (
+    MUSE_MODEL_NAME,
     build_shared_model_options,
     default_auto_model_option,
+    muse_bridge_enabled,
 )
 
 settings_router = APIRouter()
@@ -216,6 +218,11 @@ def _sync_legacy_ai_columns(
 ) -> None:
     """Keeps legacy single-profile UserSettings columns synchronized with active profile."""
     if not is_custom or active_profile is None:
+        if model == MUSE_MODEL_NAME and not muse_bridge_enabled():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Model Muse tidak tersedia.",
+            )
         settings_rec.is_custom_ai_enabled = False
         settings_rec.ai_provider = AIProvider.SYSTEM
         settings_rec.active_profile_id = None
@@ -294,12 +301,22 @@ def _build_ai_settings_response(
         active_pid = settings_rec.active_profile_id or (profiles[0]["id"] if len(profiles) == 1 else None)
     elif settings_rec.shared_model_id is not None:
         active_shared_id = str(settings_rec.shared_model_id)
+    effective_model = settings_rec.ai_model
+    if (
+        effective_model == MUSE_MODEL_NAME
+        and not settings_rec.is_custom_ai_enabled
+        and settings_rec.shared_model_id is None
+        and not muse_bridge_enabled()
+    ):
+        # Stored Muse selection with the bridge off/absent: routing uses
+        # Auto, so report Auto and leave no Muse label behind.
+        effective_model = "auto"
     return AISettingsResponse(
         is_custom_ai_enabled=settings_rec.is_custom_ai_enabled,
         provider=settings_rec.ai_provider,
         protocol=settings_rec.ai_protocol,
         base_url=settings_rec.ai_base_url,
-        model=settings_rec.ai_model,
+        model=effective_model,
         has_api_key=bool(settings_rec.encrypted_api_key),
         key_hint=settings_rec.key_hint,
         active_profile_id=active_pid,
@@ -375,7 +392,10 @@ def switch_user_active_model(
                 settings_rec, False, shared_model.model_name, shared_model_id=shared_model.id
             )
         else:
-            if model_name not in ("auto", "gemini-2.5-flash"):
+            allowed = ("auto", "gemini-2.5-flash") + (
+                (MUSE_MODEL_NAME,) if muse_bridge_enabled() else ()
+            )
+            if model_name not in allowed:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Model Shared Platform tidak valid.",
