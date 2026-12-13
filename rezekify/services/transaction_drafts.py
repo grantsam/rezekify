@@ -40,7 +40,13 @@ def _clean_name(name: Optional[str]) -> str:
     return (name or "").replace("%", "").replace("_", "").strip()
 
 
-def _resolve_account(db: Session, user_id: UUID, name: Optional[str], label: str) -> Account:
+def _resolve_account(
+    db: Session,
+    user_id: UUID,
+    name: Optional[str],
+    label: str,
+    create_missing: bool = False,
+) -> Account:
     cleaned = _clean_name(name)
     if not cleaned:
         raise DraftValidationError(
@@ -60,15 +66,38 @@ def _resolve_account(db: Session, user_id: UUID, name: Optional[str], label: str
         .filter(Account.user_id == user_id, Account.is_active.is_(True), Account.name.ilike(f"%{cleaned}%"))
         .all()
     )
-    if len(partial) == 1:
+    if len(partial) == 1 and not create_missing:
         return partial[0]
-    if len(partial) > 1:
+    if partial:
+        # Extraction creating accounts must never silently merge a
+        # similar name into an existing account (Syariah -> BCA
+        # Syariah); the chat path keeps its partial-match behavior.
         names = ", ".join(sorted(a.name for a in partial))
         raise DraftValidationError(
-            f"{label} '{cleaned}' ambigu, cocok dengan beberapa akun: {names}. Sebutkan nama akun yang persis."
+            f"{label} '{cleaned}' ambigu, mirip dengan akun: {names}. Sebutkan nama akun yang persis."
         )
+    if create_missing:
+        # Extraction paths (receipt/voice) have no tool loop, so the
+        # deterministic backend creates the named funding account
+        # here -- zero balance, validated, user-scoped -- instead of
+        # failing the draft. Only the extraction's account field
+        # reaches this point, never a merchant name; similar names
+        # (BCA vs BCA Syariah) still reject above via partial match
+        # or SimilarAccountError below.
+        from rezekify.services.accounts import (
+            AccountValidationError,
+            create_account_idempotent,
+        )
+
+        try:
+            account, _created = create_account_idempotent(db, user_id, cleaned)
+        except AccountValidationError as exc:
+            raise DraftValidationError(str(exc))
+        return account
     raise DraftValidationError(
-        f"{label} '{cleaned}' tidak ditemukan di daftar akun Anda. Transaksi tidak dicatat."
+        f"{label} '{cleaned}' tidak ditemukan di daftar akun Anda. "
+        "Transaksi tidak dicatat; panggil tool create_account untuk membuat "
+        "akunnya, lalu ulangi record_transaction."
     )
 
 
@@ -117,8 +146,8 @@ def _resolve_category(
         # Extraction paths (receipt/voice) have no tool loop, so the
         # deterministic backend creates the named category here --
         # after the account gate already passed -- instead of
-        # failing the draft. Validated and user-scoped; accounts are
-        # never auto-created. Ambiguous names above still reject.
+        # failing the draft. Validated and user-scoped. Ambiguous
+        # names above still reject.
         from rezekify.services.categories import (
             CategoryValidationError,
             create_category_idempotent,
@@ -208,21 +237,26 @@ def create_draft(
     source_channel: str = "WEB_AI",
     raw_input_text: Optional[str] = None,
     create_missing_category: bool = False,
+    create_missing_account: bool = False,
 ) -> TransactionDraft:
     """Validate an AI proposal semantically and store it as a PENDING draft.
 
     Raises DraftValidationError with a clear reason; nothing is written
-    to the ledger and no account is invented or auto-created. With
-    ``create_missing_category`` (receipt/voice extraction, which has
-    no tool loop) a named-but-missing category is created
-    deterministically after the account gate passes; the chat tool
-    path leaves it off and uses the explicit create_category tool.
+    to the ledger. With ``create_missing_category`` /
+    ``create_missing_account`` (receipt/voice extraction, which has
+    no tool loop) a named-but-missing category and funding account
+    are created deterministically (account at zero balance, similar
+    names rejected); the chat tool path leaves both off and uses the
+    explicit create_category / create_account tools.
     """
     normalized = (action or "").strip().lower()
     if normalized not in VALID_ACTIONS:
         raise DraftValidationError(f"Aksi '{action}' tidak didukung. Transaksi tidak dicatat.")
     parsed_amount = _parse_amount(amount)
-    account = _resolve_account(db, user_id, account_name, "Akun sumber")
+    account = _resolve_account(
+        db, user_id, account_name, "Akun sumber",
+        create_missing=create_missing_account,
+    )
 
     category: Optional[Category] = None
     to_account: Optional[Account] = None
@@ -237,7 +271,10 @@ def create_draft(
             create_missing=create_missing_category,
         )
     else:
-        to_account = _resolve_account(db, user_id, to_account_name, "Akun tujuan transfer")
+        to_account = _resolve_account(
+            db, user_id, to_account_name, "Akun tujuan transfer",
+            create_missing=create_missing_account,
+        )
         if to_account.id == account.id:
             raise DraftValidationError("Akun sumber dan tujuan transfer tidak boleh sama.")
 

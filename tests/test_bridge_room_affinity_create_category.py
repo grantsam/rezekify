@@ -6,8 +6,7 @@ user's job, until the chain ends (final/timeout/failed/lease expiry).
 Create category: the copilot can create a missing category
 deterministically (idempotent, user-scoped) instead of telling the
 user to create it manually; receipt/voice extraction creates a
-missing category before the PENDING draft. Accounts are never
-auto-created.
+missing category before the PENDING draft. Accounts follow the same pattern since the create_account follow-up.
 """
 
 import io
@@ -740,7 +739,9 @@ def test_voice_extraction_new_category_created_before_draft(
     assert balance.current_balance == Decimal("1000000.00")
 
 
-def test_extraction_missing_account_never_auto_created(db_session, bca_user):
+def test_extraction_missing_account_created_before_draft(db_session, bca_user):
+    # Grant 13 Dec 2026 follow-up: extraction creates the named
+    # funding account (zero balance) and category before the draft.
     user, _ = bca_user
     orchestrator = AgentOrchestrator(db_session)
     res = orchestrator._execute_action(
@@ -754,13 +755,15 @@ def test_extraction_missing_account_never_auto_created(db_session, bca_user):
         },
         "beli pulsa",
     )
-    assert res["draft"] is None
+    assert res["draft"] is not None
+    assert res["draft"]["status"] == "PENDING"
+    assert res["draft"]["account_name"] == "Bank Gaib"
     db_session.expire_all()
-    assert db_session.query(Account).filter(Account.name == "Bank Gaib").count() == 0
-    # Category is not created either when the account gate fails first.
+    account = db_session.query(Account).filter(Account.name == "Bank Gaib").one()
+    assert account.current_balance == Decimal("0.00")
     assert (
         db_session.query(Category)
         .filter(Category.user_id == user.id, Category.name == "Pulsa")
         .count()
-        == 0
+        == 1
     )
