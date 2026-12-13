@@ -17,11 +17,13 @@ import threading
 import time
 from datetime import timedelta, timezone
 
+import pytest
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from rezekify.api.v1.bridge_router import MEDIA_URL_TTL_SECONDS
 from rezekify.core.config import Settings, settings
-from rezekify.db.models import AiJob
+from rezekify.db.models import AiJob, Base
 from rezekify.services import bridge_visitor
 from rezekify.services.bridge_jobs import claim_next_job, complete_job, enqueue_job, utc_now
 
@@ -38,6 +40,29 @@ EXTRACTION = {
 
 def _aware(dt):
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+@pytest.fixture(scope="function")
+def db_engine(tmp_path):
+    """Per-test WAL file SQLite so concurrent threads never share a StaticPool connection."""
+    engine = create_engine(
+        f"sqlite:///{tmp_path}/voice_deadline.db",
+        connect_args={"check_same_thread": False, "timeout": 30},
+    )
+
+    @event.listens_for(engine, "connect")
+    def _pragmas(conn, _rec):
+        cur = conn.cursor()
+        cur.execute("PRAGMA journal_mode=WAL")
+        cur.execute("PRAGMA busy_timeout=30000")
+        cur.close()
+
+    Base.metadata.create_all(bind=engine)
+    try:
+        yield engine
+    finally:
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()
 
 
 def test_voice_wait_default_longer_than_chat():
@@ -101,40 +126,46 @@ def test_slow_voice_result_after_old_budget_accepted(
     monkeypatch.setattr(settings, "BRIDGE_WAIT_SECONDS", 1)
     monkeypatch.setattr(settings, "BRIDGE_VOICE_WAIT_SECONDS", 10)
 
+    stop = threading.Event()
+
     def room():
         session = sessionmaker(bind=db_engine)()
         try:
             deadline = time.monotonic() + 10
-            while time.monotonic() < deadline:
+            while time.monotonic() < deadline and not stop.is_set():
                 job = claim_next_job(session, lease_seconds=120, room="Pameran-VD2")
                 if job is not None:
-                    time.sleep(2.5)
+                    if stop.wait(2.5):
+                        return
                     complete_job(
                         session,
                         job.id,
                         {"status": "done", "raw": json.dumps(EXTRACTION)},
                     )
                     return
-                time.sleep(0.05)
+                stop.wait(0.05)
         finally:
             session.close()
 
     thread = threading.Thread(target=room, daemon=True)
     thread.start()
-    started = time.monotonic()
-    result = asyncio.run(
-        bridge_visitor.run_muse_job(
-            db_session,
-            sample_user.id,
-            kind="voice",
-            system_prompt="x",
-            text="y",
-            media_bytes=WEBM,
-            media_mime="audio/webm",
+    try:
+        started = time.monotonic()
+        result = asyncio.run(
+            bridge_visitor.run_muse_job(
+                db_session,
+                sample_user.id,
+                kind="voice",
+                system_prompt="x",
+                text="y",
+                media_bytes=WEBM,
+                media_mime="audio/webm",
+            )
         )
-    )
-    elapsed = time.monotonic() - started
-    thread.join(timeout=10)
+        elapsed = time.monotonic() - started
+    finally:
+        stop.set()
+        thread.join(timeout=10)
     assert result.get("bridge_fallback") is not True, result
     assert result["amount"] == 20000
     assert elapsed > 1  # past the old shared budget, inside voice budget
