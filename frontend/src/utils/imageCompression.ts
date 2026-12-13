@@ -1,82 +1,111 @@
 /**
- * Downscales an image using native HTML5 Canvas to max dimension 1600px.
- * Encodes as image/webp at 0.85 quality.
- * Falls back gracefully to original file if processing fails or produces no size reduction.
+ * Downscales an image using native HTML5 Canvas so its longest side is at
+ * most 1600px (aspect ratio preserved), encoded as JPEG quality 0.8.
+ * Images already within the limit, non-images (including audio), and
+ * zero-byte files are returned as the original file, unmodified.
+ * Never rejects: any decode/canvas failure falls back to the original
+ * file so the upload still goes through.
  */
+
+const DECODE_TIMEOUT_MS = 3000;
+
 export async function compressImage(
   file: File,
   maxDimension = 1600,
-  quality = 0.85
+  quality = 0.8
 ): Promise<File> {
-  // Pass non-image or zero-byte files through unmodified
   if (!file.type.startsWith('image/') || file.size === 0) {
     return file;
   }
 
-  // Graceful fallback for non-DOM / test environments without 2D canvas context support
   if (typeof window === 'undefined' || typeof document === 'undefined' || !window.HTMLCanvasElement) {
     return file;
   }
 
-  // ponytail: HTML5 2D Canvas with bicubic interpolation. Ceiling: main-thread synchronous compression. Upgrade to OffscreenCanvas / Web Worker only if UI thread frame drop (>16ms) is measured on low-end mobile devices.
+  // ponytail: HTML5 2D Canvas. Ceiling: main-thread decode/encode. Upgrade to
+  // OffscreenCanvas / Web Worker only if UI thread frame drop is measured.
   return new Promise((resolve) => {
+    let url: string;
+    try {
+      url = URL.createObjectURL(file);
+    } catch {
+      resolve(file);
+      return;
+    }
+
+    let settled = false;
+    const finish = (result: File) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      resolve(result);
+    };
+    // A decode that neither loads nor errors must not hang the upload.
+    const timer = setTimeout(() => finish(file), DECODE_TIMEOUT_MS);
+
     const img = new Image();
-    const url = URL.createObjectURL(file);
 
     img.onload = () => {
-      URL.revokeObjectURL(url);
       try {
-        let { width, height } = img;
-        if (width > maxDimension || height > maxDimension) {
-          if (width > height) {
-            height = Math.round((height * maxDimension) / width);
-            width = maxDimension;
-          } else {
-            width = Math.round((width * maxDimension) / height);
-            height = maxDimension;
-          }
+        const sourceWidth = img.naturalWidth || img.width;
+        const sourceHeight = img.naturalHeight || img.height;
+        if (!sourceWidth || !sourceHeight) {
+          finish(file);
+          return;
         }
+        if (Math.max(sourceWidth, sourceHeight) <= maxDimension) {
+          finish(file);
+          return;
+        }
+
+        const scale = maxDimension / Math.max(sourceWidth, sourceHeight);
+        const width = Math.max(1, Math.round(sourceWidth * scale));
+        const height = Math.max(1, Math.round(sourceHeight * scale));
 
         const canvas = document.createElement('canvas');
         canvas.width = width;
         canvas.height = height;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(file);
+          finish(file);
           return;
         }
 
+        // JPEG has no alpha channel; flatten transparency onto white
+        // instead of the default black.
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
 
-        const targetType = 'image/webp';
         canvas.toBlob(
           (blob) => {
-            if (!blob || blob.size >= file.size) {
-              // Return original if compression did not yield size savings
-              resolve(file);
+            if (!blob) {
+              finish(file);
               return;
             }
-            const extension = 'webp';
-            const baseName = file.name.replace(/\.[^/.]+$/, '');
-            const compressedFile = new File([blob], `${baseName}.${extension}`, {
-              type: targetType,
-              lastModified: Date.now(),
-            });
-            resolve(compressedFile);
+            const baseName = file.name.replace(/\.[^/.]+$/, '') || 'receipt';
+            finish(
+              new File([blob], `${baseName}.jpg`, {
+                type: 'image/jpeg',
+                lastModified: file.lastModified,
+              })
+            );
           },
-          targetType,
+          'image/jpeg',
           quality
         );
       } catch {
-        resolve(file);
+        finish(file);
       }
     };
 
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(file);
-    };
+    img.onerror = () => finish(file);
 
-    img.src = url;
+    try {
+      img.src = url;
+    } catch {
+      finish(file);
+    }
   });
 }

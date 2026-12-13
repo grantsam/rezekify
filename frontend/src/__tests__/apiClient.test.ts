@@ -1578,6 +1578,15 @@ describe('apiClient chat endpoints', () => {
   });
 
   it('submitChatReceipt sends POST to /dashboard/ai-receipt with FormData file and optional message', async () => {
+    // Undecodable image: compression falls back to the original file.
+    class BrokenImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_val: string) {
+        setTimeout(() => this.onerror?.(), 0);
+      }
+    }
+    vi.stubGlobal('Image', BrokenImage);
     const mockFile = new File(['fake image data'], 'receipt.jpg', { type: 'image/jpeg' });
     const mockResponse: EnrichedChatResponse = {
       reply: 'Struk berhasil diproses: Rp 150.000',
@@ -1612,11 +1621,66 @@ describe('apiClient chat endpoints', () => {
     const callArgs = (global.fetch as any).mock.calls[0];
     const body = callArgs[1].body as FormData;
     expect(body).toBeInstanceOf(FormData);
-    expect(body.get('file')).toBeInstanceOf(File);
+    expect(body.get('file')).toBe(mockFile);
     expect(body.get('message')).toBe('Belanja bulanan');
+    vi.unstubAllGlobals();
+  });
+
+  it('submitChatReceipt uploads the compressed JPEG for a large receipt image', async () => {
+    class LargeImage {
+      width = 3200;
+      height = 2400;
+      naturalWidth = 3200;
+      naturalHeight = 2400;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_val: string) {
+        setTimeout(() => this.onload?.(), 0);
+      }
+    }
+    vi.stubGlobal('Image', LargeImage);
+    const drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillStyle: '',
+      fillRect: vi.fn(),
+      drawImage,
+    } as any);
+    const toBlob = vi
+      .spyOn(HTMLCanvasElement.prototype, 'toBlob')
+      .mockImplementation((callback, type) => {
+        callback(new Blob([new ArrayBuffer(30000)], { type: type || 'image/jpeg' }));
+      });
+    const mockFile = new File([new ArrayBuffer(4000000)], 'struk-kamera.png', {
+      type: 'image/png',
+    });
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ reply: 'Struk diproses' }),
+    });
+
+    await submitChatReceipt(mockFile, 'catat ini');
+
+    expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 1600, 1200);
+    expect(toBlob).toHaveBeenCalledWith(expect.any(Function), 'image/jpeg', 0.8);
+    const body = (global.fetch as any).mock.calls[0][1].body as FormData;
+    const uploaded = body.get('file') as File;
+    expect(uploaded).not.toBe(mockFile);
+    expect(uploaded.name).toBe('struk-kamera.jpg');
+    expect(uploaded.type).toBe('image/jpeg');
+    expect(uploaded.size).toBe(30000);
+    expect(body.get('message')).toBe('catat ini');
+    vi.unstubAllGlobals();
   });
 
   it('submitChatReceipt works without optional message', async () => {
+    class BrokenImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_val: string) {
+        setTimeout(() => this.onerror?.(), 0);
+      }
+    }
+    vi.stubGlobal('Image', BrokenImage);
     const mockFile = new File(['fake image data'], 'receipt.png', { type: 'image/png' });
     const mockResponse: EnrichedChatResponse = {
       reply: 'Struk diproses',
@@ -1632,7 +1696,9 @@ describe('apiClient chat endpoints', () => {
 
     const callArgs = (global.fetch as any).mock.calls[0];
     const body = callArgs[1].body as FormData;
+    expect(body.get('file')).toBe(mockFile);
     expect(body.get('message')).toBeNull();
+    vi.unstubAllGlobals();
   });
 
   it('submitChatVoice sends POST to /dashboard/ai-voice with FormData and returns EnrichedChatResponse', async () => {

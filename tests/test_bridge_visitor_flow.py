@@ -1,4 +1,4 @@
-"""Visitor flow: Muse model selection routes ai-chat/receipt/voice via bridge."""
+"""Visitor flow: Muse model selection routes ai-chat/receipt/voice via the orchestrator seam."""
 
 import io
 import json
@@ -34,7 +34,6 @@ from rezekify.db.models import (
 )
 from rezekify.services.bridge_jobs import claim_next_job, complete_job, enqueue_job, fail_job
 from rezekify.services.shared_ai import build_shared_model_options, is_muse_model_active
-from rezekify.services.transaction_drafts import create_draft, serialize_draft
 
 SECRET = "test-bridge-secret-0123456789abcdef"
 
@@ -129,62 +128,97 @@ def _auth(user):
 
 
 class DummyListener:
-    """Claims the next job in a thread and completes it with a fixed draft."""
+    """Claims jobs and answers with the raw model protocol per kind.
+
+    Chat takes two hops (record_transaction tool_call, then
+    final_response); receipt/voice answer extraction JSON in one job.
+    Draft creation is the orchestrator's job, not the listener's.
+    """
 
     def __init__(self, db_engine, mode="done"):
         self.db_engine = db_engine
         self.mode = mode
-        self.seen_payload = None
-        self.seen_kind = None
+        self.seen_payloads = []
+        self.seen_kinds = []
+        self.stop = threading.Event()
         self.thread = threading.Thread(target=self._run, daemon=True)
+
+    @property
+    def seen_payload(self):
+        return self.seen_payloads[0] if self.seen_payloads else None
+
+    @property
+    def seen_kind(self):
+        return self.seen_kinds[0] if self.seen_kinds else None
 
     def start(self):
         self.thread.start()
         return self
 
+    def _raw_for(self, job, hop):
+        if job.kind == "chat":
+            if hop == 0:
+                return json.dumps(
+                    {
+                        "thought": "catat kopi",
+                        "tool_call": {
+                            "name": "record_transaction",
+                            "arguments": {
+                                "action": "expense",
+                                "amount": 20000,
+                                "account_name": "Tunai",
+                                "category_name": "Makanan & Minuman",
+                                "description": "kopi",
+                            },
+                        },
+                    }
+                )
+            return json.dumps(
+                {"thought": "selesai", "final_response": "Draf kopi menunggu konfirmasi."}
+            )
+        extraction = {
+            "action": "expense",
+            "amount": 20000,
+            "account_name": "Tunai",
+            "category_name": "Makanan & Minuman",
+            "note": "kopi",
+        }
+        if job.kind == "voice":
+            extraction["transcription"] = "beli kopi dua puluh ribu pakai tunai"
+        return json.dumps(extraction)
+
     def _run(self):
         session = sessionmaker(bind=self.db_engine)()
         try:
             deadline = time.time() + 8
-            job = None
-            while time.time() < deadline:
+            hop = 0
+            while time.time() < deadline and not self.stop.is_set():
                 job = claim_next_job(session, lease_seconds=120)
-                if job is not None:
-                    break
-                time.sleep(0.1)
-            if job is None:
-                return
-            self.seen_kind = job.kind
-            self.seen_payload = json.loads(job.payload_json or "{}")
-            if self.mode == "failed":
-                fail_job(session, job.id, "dummy_failure")
-                return
-            draft = create_draft(
-                session,
-                user_id=job.user_id,
-                action="expense",
-                amount=Decimal("20000"),
-                account_name="Tunai",
-                category_name="Makanan & Minuman",
-                description="kopi",
-                source_channel="MUSE_BRIDGE",
-            )
-            complete_job(
-                session,
-                job.id,
-                {
-                    "status": "done",
-                    "reply": "Draf transaksi dibuat oleh Muse.",
-                    "transcription": "beli kopi dua puluh ribu pakai tunai"
-                    if job.kind == "voice"
-                    else None,
-                    "draft": serialize_draft(session, draft),
-                },
-            )
+                if job is None:
+                    if self.seen_kinds and self.seen_kinds[0] != "chat":
+                        return
+                    if hop >= 2:
+                        return
+                    self.stop.wait(0.05)
+                    continue
+                self.seen_kinds.append(job.kind)
+                self.seen_payloads.append(json.loads(job.payload_json or "{}"))
+                if self.mode == "failed":
+                    fail_job(session, job.id, "dummy_failure")
+                    return
+                complete_job(
+                    session,
+                    job.id,
+                    {"status": "done", "raw": self._raw_for(job, hop)},
+                )
+                hop += 1
+                if job.kind != "chat":
+                    return
         finally:
             session.close()
 
     def join(self):
+        self.stop.set()
         self.thread.join(timeout=10)
         assert not self.thread.is_alive()
 
@@ -215,11 +249,11 @@ def test_visitor_text_creates_draft(bridge_on, db_session, db_engine, muse_user)
     )
     listener.join()
     _assert_draft_response(db_session, account, res)
-    assert listener.seen_kind == "text"
-    assert listener.seen_payload["text"] == "beli kopi 20rb pakai Tunai"
-    assert listener.seen_payload["context"]["accounts"] == ["Tunai"]
-    cat_names = {c["name"] for c in listener.seen_payload["context"]["categories"]}
-    assert cat_names == {"Makanan & Minuman", "Gaji"}
+    assert listener.seen_kinds == ["chat", "chat"]
+    assert "beli kopi 20rb pakai Tunai" in listener.seen_payload["text"]
+    assert "Copilot" in listener.seen_payload["system_prompt"]
+    assert "context" not in listener.seen_payload
+    assert "OBSERVASI DARI record_transaction" in listener.seen_payloads[1]["text"]
     roles = [m.role for m in db_session.query(ChatMessage).order_by(ChatMessage.created_at)]
     assert roles == ["user", "assistant"]
 
@@ -282,7 +316,7 @@ def test_visitor_queue_full_fallback(bridge_on, db_session, muse_user):
         enqueue_job(
             db_session,
             user_id=other.id,
-            kind="text",
+            kind="chat",
             payload={"text": "x"},
             idempotency_key=f"filler-{i}",
         )
@@ -304,7 +338,7 @@ def test_visitor_own_active_job_fallback(bridge_on, db_session, muse_user):
     enqueue_job(
         db_session,
         user_id=user.id,
-        kind="text",
+        kind="chat",
         payload={"text": "sebelumnya"},
         idempotency_key="already-active",
     )

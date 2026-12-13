@@ -474,7 +474,7 @@ class AiJob(Base):
     id = Column(GUID, primary_key=True, default=uuid.uuid4)
     user_id = Column(GUID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     status = Column(String(20), nullable=False, default="queued")  # queued|claimed|done|failed|expired
-    kind = Column(String(20), nullable=False)  # text|receipt|voice
+    kind = Column(String(20), nullable=False)  # chat|receipt|voice
     payload_json = Column(Text, nullable=True)
     result_json = Column(Text, nullable=True)
     draft_id = Column(
@@ -492,11 +492,12 @@ class AiJob(Base):
 class BridgeState(Base):
     """Singleton row (id=1) serializing bridge queue ops across workers.
 
-    lock_counter is UPDATEd at the start of the enqueue transaction: the
-    row lock (PostgreSQL) / writer lock (SQLite) serializes enqueue so the
-    queue-cap check and insert are atomic. listener_generation is bumped
-    by every GET /next; an older long-poll seeing a newer generation
-    returns superseded, whichever worker it landed on.
+    lock_counter is UPDATEd at the start of the enqueue/listener
+    transaction: the row lock (PostgreSQL) / writer lock (SQLite)
+    serializes those checks so the queue cap and listener cap are
+    atomic across workers. listener_generation is a monotonic counter
+    handed out to each listener registration, so a superseded long-poll
+    can tell its generation is no longer the room's current one.
     """
 
     __tablename__ = "bridge_state"
@@ -504,6 +505,26 @@ class BridgeState(Base):
     id = Column(Integer, primary_key=True)
     listener_generation = Column(Integer, nullable=False, default=0)
     lock_counter = Column(Integer, nullable=False, default=0)
+
+
+class BridgeListener(Base):
+    """One active Muse long-poll listener slot, keyed by room code.
+
+    At most MAX_ACTIVE_LISTENERS rooms may hold a slot at once (see
+    bridge_jobs.register_listener). The anonymous listener (no room
+    code) uses the empty-string key, so it occupies exactly one slot
+    and supersedes itself on reconnect, like any named room. Rows are
+    released when the long-poll returns and expire shortly after the
+    poll's wait window if the listener dies without returning.
+    """
+
+    __tablename__ = "bridge_listeners"
+    __table_args__ = (Index("idx_bridge_listeners_expires", "expires_at"),)
+
+    room = Column(String(64), primary_key=True)
+    generation = Column(Integer, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
 
 
 class BridgeNonce(Base):

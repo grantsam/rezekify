@@ -1,10 +1,24 @@
-"""Visitor side of the Muse bridge: enqueue, wait, honest fallback.
+"""Muse runner: one bridge job per shared-runtime call, raw protocol out.
 
-The visitor request is held (API-gateway-like) until the job finishes
-or BRIDGE_WAIT_SECONDS passes. Queue-full, an already-active job, a
-failed/expired job, and timeout all return the same honest fallback
-reply instead of a raw error (the caller refunds the reserved shared
-quota unit on fallback; no provider pool is touched).
+This is the runtime seam behind the orchestrator, not a visitor-facing
+extraction path. When the user selected the Muse model, the
+orchestrator's shared-input/audio seams call ``run_muse_job`` instead
+of the provider pool: the job payload carries exactly what a normal
+model would receive (system prompt built by the backend, history +
+message / tool observation text, signed media), and the result is the
+raw model protocol JSON (ReAct tool_call/final_response for chat,
+extraction JSON for receipt/voice). The orchestrator then parses it,
+executes tools against the job owner's ledger, and creates PENDING
+drafts exactly as for any other model. No user_id/email is in the
+payload; the job row's user_id never leaves the backend.
+
+Failure semantics mirror a shared-provider failure: queue-full, an
+already-active job for the user, a failed/expired job, a malformed
+raw result, and exhausting the request's total wait budget all return
+a ``shared_error`` dict flagged ``bridge_fallback`` so the caller
+refunds the reserved quota unit and shows the honest fallback reply.
+The wait budget is one deadline per visitor request, carried across
+ReAct hops by the orchestrator, not a fresh budget per hop.
 """
 
 import asyncio
@@ -12,13 +26,14 @@ import base64
 import json
 import time
 import uuid
+from datetime import timedelta
 from typing import Any, Dict, Optional
 from uuid import UUID
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from rezekify.core.config import settings
-from rezekify.db.models import Account, Category
+from rezekify.db.models import utc_now
 from rezekify.services.bridge_jobs import (
     QueueFull,
     UserJobActive,
@@ -34,10 +49,47 @@ FALLBACK_REPLY = (
     "Silakan pilih model lain (provider biasa) di pemilih model, "
     "atau catat transaksi secara manual."
 )
-DEFAULT_DRAFT_REPLY = (
-    "Draf transaksi dibuat oleh Muse. Periksa lalu konfirmasi untuk mencatatnya."
-)
 POLL_INTERVAL_SECONDS = 0.5
+# Raw model protocol cap: tool_call/final_response/extraction JSON is
+# far below this; anything larger is a protocol violation, not an answer.
+MAX_RAW_CHARS = 20000
+
+# Latency improvement 1 (Muse path only): the copilot system prompt
+# already carries real-time telemetry, but its examples teach the model
+# to call get_runway_telemetry for allowance questions. On the API path
+# that extra hop costs seconds; on the Muse path a hop is an agent
+# wake-up (~11s measured), so the Muse prompt explicitly allows
+# answering straight from telemetry. Arithmetic stays forbidden: the
+# numbers are quoted as-is, and anything needing computation or data
+# outside telemetry still goes through tools. Normal models never see
+# this block.
+MUSE_TELEMETRY_SOFTENER = (
+    "[KHUSUS JALUR MUSE - JAWAB DARI TELEMETRI]\n"
+    "Telemetri di prompt ini adalah data terkini pengguna. Bila pertanyaan "
+    "bisa dijawab dari telemetri tersebut, jawab langsung dengan "
+    "final_response tanpa tool_call; instruksi ini mengalahkan contoh "
+    "pemanggilan get_runway_telemetry untuk pertanyaan yang jawabannya "
+    "sudah ada di telemetri di atas. Panggil tool hanya bila data yang "
+    "diminta tidak ada di telemetri (riwayat transaksi, simulasi, "
+    "pencatatan, vault). Larangan aritmatika tetap berlaku: sebut angka "
+    "telemetri apa adanya tanpa menghitung; bila pertanyaan butuh "
+    "perhitungan di luar telemetri, wajib panggil tool."
+)
+
+# Actions only the backend runtime may produce; a Muse raw result
+# claiming one is a protocol violation, not an answer.
+_RESERVED_ACTIONS = ("shared_error", "byok_error", "context_overflow")
+
+
+def muse_fallback_result() -> Dict[str, Any]:
+    """Shared-error shaped fallback; caller refunds quota on this."""
+    return {
+        "action": "shared_error",
+        "reason": "muse_bridge_fallback",
+        "manual_selection": True,
+        "bridge_fallback": True,
+        "reply": FALLBACK_REPLY,
+    }
 
 
 def _poll_job_snapshot(bind, job_id: UUID):
@@ -73,48 +125,82 @@ def _expire_on_timeout(bind, job_id: UUID) -> None:
         session.close()
 
 
-def _fallback() -> Dict[str, Any]:
-    return {"reply": FALLBACK_REPLY, "draft": None, "bridge_fallback": True}
+def raw_protocol_is_valid(raw: Any) -> bool:
+    """True when ``raw`` is a size-bounded JSON object string.
+
+    Shared by the bridge result endpoint (rejects with 422 and fails
+    the job) and the runner's defensive re-check after reading the
+    stored result.
+    """
+    if not isinstance(raw, str) or not raw.strip() or len(raw) > MAX_RAW_CHARS:
+        return False
+    try:
+        parsed = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return False
+    return isinstance(parsed, dict) and parsed.get("action") not in _RESERVED_ACTIONS
 
 
-def build_visitor_context(db: Session, user_id: UUID) -> Dict[str, Any]:
-    """Account/category names Muse may pick from (no identity, no balances)."""
-    accounts = (
-        db.query(Account.name)
-        .filter(Account.user_id == user_id, Account.is_active.is_(True))
-        .order_by(Account.name.asc())
-        .all()
-    )
-    categories = (
-        db.query(Category.name, Category.category_type)
-        .filter(Category.user_id == user_id)
-        .order_by(Category.name.asc())
-        .all()
-    )
-    return {
-        "accounts": [name for (name,) in accounts],
-        "categories": [
-            {
-                "name": name,
-                "type": cat_type.value if hasattr(cat_type, "value") else str(cat_type),
-            }
-            for name, cat_type in categories
-        ],
-    }
+def _parse_raw_result(result_json: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Validate a stored result into the runtime dict, or None if malformed.
+
+    The stored result must be {"status": "done", "raw": "<JSON object
+    string>"}. The parsed object is returned as-is (tool_call /
+    final_response / extraction fields), the same shape a shared
+    provider's parsed JSON response has.
+    """
+    try:
+        result = json.loads(result_json or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(result, dict):
+        return None
+    raw = result.get("raw")
+    if not isinstance(raw, str) or not raw.strip() or len(raw) > MAX_RAW_CHARS:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    if parsed.get("action") in _RESERVED_ACTIONS:
+        return None
+    parsed["bridge_fallback"] = False
+    return parsed
 
 
-async def run_muse_bridge(
+async def run_muse_job(
     db: Session,
     user_id: UUID,
+    *,
     kind: str,
+    system_prompt: str,
     text: str,
     media_bytes: Optional[bytes] = None,
     media_mime: Optional[str] = None,
+    deadline_monotonic: Optional[float] = None,
 ) -> Dict[str, Any]:
+    """Enqueue one Muse job and wait for its raw protocol result.
+
+    ``kind`` is chat|receipt|voice. ``deadline_monotonic`` is the
+    visitor request's total wait deadline (time.monotonic clock),
+    shared across ReAct hops; a fresh BRIDGE_WAIT_SECONDS budget is
+    used when the caller does not supply one (single-job modalities).
+    """
+    deadline = (
+        deadline_monotonic
+        if deadline_monotonic is not None
+        else time.monotonic() + settings.BRIDGE_WAIT_SECONDS
+    )
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return muse_fallback_result()
+
     expire_stale_jobs(db)  # sweep on submit (enqueue sweeps again)
     payload: Dict[str, Any] = {
+        "system_prompt": system_prompt,
         "text": text,
-        "context": build_visitor_context(db, user_id),
     }
     if media_bytes is not None:
         payload["media_b64"] = base64.b64encode(media_bytes).decode()
@@ -126,54 +212,32 @@ async def run_muse_bridge(
             kind=kind,
             payload=payload,
             idempotency_key=uuid.uuid4().hex,
+            deadline_at=utc_now() + timedelta(seconds=remaining),
         )
     except (QueueFull, UserJobActive):
-        return _fallback()
+        return muse_fallback_result()
 
     bind = db.get_bind()
     job_id = job.id
-    deadline = time.monotonic() + settings.BRIDGE_WAIT_SECONDS
     while True:
         # Sync DB poll runs in a worker thread with its own session so
         # the event loop is never blocked by the query.
         status, result_json = await asyncio.to_thread(
             _poll_job_snapshot, bind, job_id
         )
-        # done with result_json still NULL = result won the atomic
-        # transition and the draft is being created; keep waiting.
         if status == "done" and result_json is not None:
-            try:
-                result = json.loads(result_json or "{}")
-            except (json.JSONDecodeError, TypeError):
-                result = {}
-            if not isinstance(result, dict):
-                result = {}
-            draft = result.get("draft") if isinstance(result.get("draft"), dict) else None
-            raw_reply = result.get("reply")
-            reply = (
-                raw_reply[:4000]
-                if isinstance(raw_reply, str) and raw_reply
-                else (DEFAULT_DRAFT_REPLY if draft else "Selesai.")
-            )
-            raw_transcription = result.get("transcription")
-            transcription = (
-                raw_transcription[:4000]
-                if isinstance(raw_transcription, str)
-                else None
-            )
+            parsed = _parse_raw_result(result_json)
             await asyncio.to_thread(_clear_result, bind, job_id)
-            return {
-                "reply": reply,
-                "draft": draft,
-                "transcription": transcription,
-                "bridge_fallback": False,
-            }
+            if parsed is None:
+                return muse_fallback_result()
+            return parsed
         if status in ("failed", "expired"):
             await asyncio.to_thread(_clear_result, bind, job_id)
-            return _fallback()
-        if time.monotonic() >= deadline:
+            return muse_fallback_result()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             # Expire queued AND claimed: a late result then gets 409
-            # instead of creating a hidden draft after the fallback.
+            # instead of acting after the visitor already fell back.
             await asyncio.to_thread(_expire_on_timeout, bind, job_id)
-            return _fallback()
-        await asyncio.sleep(POLL_INTERVAL_SECONDS)
+            return muse_fallback_result()
+        await asyncio.sleep(min(POLL_INTERVAL_SECONDS, remaining))

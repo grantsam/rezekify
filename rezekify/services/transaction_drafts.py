@@ -8,6 +8,8 @@ explicit user confirmation converts a draft into exactly one transaction.
 """
 
 import json
+import math
+import re
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
@@ -113,10 +115,58 @@ def _resolve_category(
     )
 
 
+# Indonesian amount formats an LLM may emit as a string: "20.000" /
+# "1.500.000" (dot thousands), "20.000,50" / "20000,50" (comma
+# decimal), plain "20000" / "20000.50", optional "Rp" prefix.
+_AMOUNT_THOUSANDS_RE = re.compile(r"^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$")
+_AMOUNT_COMMA_THOUSANDS_RE = re.compile(r"^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$")
+_AMOUNT_COMMA_RE = re.compile(r"^\d+(?:,\d{1,2})?$")
+_AMOUNT_DOT_RE = re.compile(r"^\d+\.\d{1,2}$")
+MAX_DRAFT_AMOUNT = Decimal("9999999999999.99")
+
+
+def parse_idr_amount(raw: Any) -> Decimal:
+    """Parse an LLM-proposed amount; raise ValueError when unreadable.
+
+    Shared by the draft gate and the tool argument validators so every
+    model path (shared, BYOK, Muse) reads nominal strings the same way.
+    """
+    if isinstance(raw, bool) or raw is None:
+        raise ValueError("amount")
+    if isinstance(raw, Decimal):
+        amount = raw
+    elif isinstance(raw, (int, float)):
+        if isinstance(raw, float) and not math.isfinite(raw):
+            raise ValueError("amount")
+        amount = Decimal(str(raw))
+    elif isinstance(raw, str):
+        text = raw.strip()
+        if text.lower().startswith("rp"):
+            text = text[2:].strip()
+        text = text.replace(" ", "")
+        if _AMOUNT_THOUSANDS_RE.match(text):
+            text = text.replace(".", "").replace(",", ".")
+        elif _AMOUNT_COMMA_THOUSANDS_RE.match(text):
+            text = text.replace(",", "")
+        elif _AMOUNT_COMMA_RE.match(text):
+            text = text.replace(",", ".")
+        elif not _AMOUNT_DOT_RE.match(text):
+            raise ValueError("amount")
+        try:
+            amount = Decimal(text)
+        except InvalidOperation:
+            raise ValueError("amount")
+    else:
+        raise ValueError("amount")
+    if not amount.is_finite() or amount > MAX_DRAFT_AMOUNT:
+        raise ValueError("amount")
+    return amount
+
+
 def _parse_amount(raw: Any) -> Decimal:
     try:
-        amount = Decimal(str(raw))
-    except (InvalidOperation, ValueError, TypeError):
+        amount = parse_idr_amount(raw)
+    except ValueError:
         raise DraftValidationError(f"Nominal '{raw}' tidak dapat dibaca sebagai angka. Transaksi tidak dicatat.")
     if amount <= 0:
         raise DraftValidationError("Nominal harus lebih besar dari 0. Transaksi tidak dicatat.")

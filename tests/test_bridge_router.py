@@ -1,4 +1,4 @@
-"""Bridge router: long-poll /next, signed media, /result -> PENDING draft."""
+"""Bridge router: long-poll /next, signed media, /result raw protocol v2."""
 
 import base64
 import hashlib
@@ -93,13 +93,10 @@ def _enqueue_text(db_session, user, key="router-1"):
     return enqueue_job(
         db_session,
         user_id=user.id,
-        kind="text",
+        kind="chat",
         payload={
-            "text": "beli kopi 20rb pakai Tunai",
-            "context": {
-                "accounts": ["Tunai"],
-                "categories": [{"name": "Makanan & Minuman", "type": "EXPENSE"}],
-            },
+            "system_prompt": "Anda adalah Rezekify Autonomous Cognitive Financial Copilot.",
+            "text": "PENGGUNA: beli kopi 20rb pakai Tunai",
         },
         idempotency_key=key,
     )
@@ -124,9 +121,10 @@ def test_next_claims_job_without_user_identity(bridge_on, db_session, funded):
     assert res.status_code == 200
     payload = res.json()["job"]
     assert payload["job_id"] == str(job.id)
-    assert payload["kind"] == "text"
-    assert payload["text"] == "beli kopi 20rb pakai Tunai"
-    assert payload["context"]["accounts"] == ["Tunai"]
+    assert payload["kind"] == "chat"
+    assert payload["text"] == "PENGGUNA: beli kopi 20rb pakai Tunai"
+    assert "Copilot" in payload["system_prompt"]
+    assert "context" not in payload
     assert payload["lease_expires_at"]
     assert "user_id" not in res.text
     assert str(user.id) not in res.text
@@ -189,7 +187,6 @@ def test_media_signed_url_roundtrip_and_bad_sig(bridge_on, db_session, funded):
             "text": "catat struk ini",
             "media_b64": base64.b64encode(media).decode(),
             "media_mime": "image/jpeg",
-            "context": {"accounts": ["Tunai"], "categories": []},
         },
         idempotency_key="router-media",
     )
@@ -235,87 +232,85 @@ def _post_result(client, job_id, body_dict):
     )
 
 
-def test_result_done_creates_pending_draft_balance_unchanged(
+def test_result_done_stores_raw_no_draft_in_router(
     bridge_on, db_session, funded
 ):
+    """Router only stores the raw protocol; drafts are the orchestrator's."""
     user, account = funded
     job = _claimed_job(db_session, user, "result-done")
     client = TestClient(app)
-    res = _post_result(
-        client,
-        job.id,
+    raw = json.dumps(
         {
-            "status": "done",
-            "reply": "Draf dibuat.",
-            "extraction": {
-                "action": "expense",
-                "amount": "20000",
-                "account": "Tunai",
-                "category": "Makanan & Minuman",
-                "note": "kopi",
+            "thought": "catat",
+            "tool_call": {
+                "name": "record_transaction",
+                "arguments": {
+                    "action": "expense",
+                    "amount": 20000,
+                    "account_name": "Tunai",
+                    "category_name": "Makanan & Minuman",
+                    "description": "kopi",
+                },
             },
-        },
+        }
     )
+    res = _post_result(client, job.id, {"status": "done", "raw": raw})
     assert res.status_code == 200
-    assert res.json()["ok"] is True
-    draft = db_session.query(TransactionDraft).one()
-    assert str(draft.id) == res.json()["draft_id"]
-    assert draft.status == DraftStatus.PENDING
-    assert draft.source_channel == "MUSE_BRIDGE"
+    assert res.json() == {"ok": True, "status": "done"}
+    assert db_session.query(TransactionDraft).count() == 0
     db_session.expire_all()
     balance = db_session.query(Account).filter(Account.id == account.id).one()
     assert balance.current_balance == Decimal("1000000.00")
     stored = get_job(db_session, job.id)
     assert stored.status == "done"
     assert stored.payload_json is None
-    assert str(stored.draft_id) == str(draft.id)
+    assert json.loads(stored.result_json) == {"status": "done", "raw": raw}
 
-    duplicate = _post_result(client, job.id, {"status": "done", "reply": "lagi"})
+    duplicate = _post_result(
+        client, job.id, {"status": "done", "raw": '{"final_response": "lagi"}'}
+    )
     assert duplicate.status_code == 409
-    assert db_session.query(TransactionDraft).count() == 1
+    assert db_session.query(TransactionDraft).count() == 0
 
 
-def test_result_negative_amount_422_no_draft(bridge_on, db_session, funded):
-    user, _ = funded
-    job = _claimed_job(db_session, user, "result-negative")
-    client = TestClient(app)
-    res = _post_result(
-        client,
-        job.id,
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"status": "done", "raw": "bukan json"},
+        {"status": "done", "raw": "[1, 2, 3]"},
+        {"status": "done", "raw": ""},
+        {"status": "done", "raw": 123},
+        {"status": "done"},
+        # Old extraction protocol is no longer accepted.
         {
             "status": "done",
-            "extraction": {
-                "action": "expense",
-                "amount": "-5000",
-                "account": "Tunai",
-                "category": "Makanan & Minuman",
-            },
+            "reply": "Draf dibuat.",
+            "extraction": {"action": "expense", "amount": "20000"},
         },
-    )
+        # Reserved backend actions cannot be spoofed by the agent.
+        {"status": "done", "raw": '{"action": "shared_error"}'},
+    ],
+)
+def test_result_malformed_raw_422_job_failed(bridge_on, db_session, funded, body):
+    user, _ = funded
+    job = _claimed_job(db_session, user, f"result-malformed-{uuid.uuid4().hex}")
+    client = TestClient(app)
+    res = _post_result(client, job.id, body)
     assert res.status_code == 422
     assert db_session.query(TransactionDraft).count() == 0
+    stored = get_job(db_session, job.id)
+    assert stored.status == "failed"
+    assert stored.payload_json is None
+
+
+def test_result_oversized_raw_422(bridge_on, db_session, funded):
+    user, _ = funded
+    job = _claimed_job(db_session, user, "result-oversized-raw")
+    client = TestClient(app)
+    raw = json.dumps({"final_response": "x" * 21000})
+    res = _post_result(client, job.id, {"status": "done", "raw": raw})
+    assert res.status_code == 422
     assert get_job(db_session, job.id).status == "failed"
-
-
-def test_result_unknown_category_422_no_draft(bridge_on, db_session, funded):
-    user, _ = funded
-    job = _claimed_job(db_session, user, "result-unknown-cat")
-    client = TestClient(app)
-    res = _post_result(
-        client,
-        job.id,
-        {
-            "status": "done",
-            "extraction": {
-                "action": "expense",
-                "amount": "20000",
-                "account": "Tunai",
-                "category": "Kategori Asing",
-            },
-        },
-    )
-    assert res.status_code == 422
-    assert db_session.query(TransactionDraft).count() == 0
 
 
 def test_result_failed_and_unclaimed_conflict(bridge_on, db_session, funded):
@@ -332,12 +327,14 @@ def test_result_failed_and_unclaimed_conflict(bridge_on, db_session, funded):
     assert get_job(db_session, queued.id).status == "failed"
 
 
-def test_result_done_without_extraction(bridge_on, db_session, funded):
+def test_result_done_final_response_raw(bridge_on, db_session, funded):
     user, _ = funded
     job = _claimed_job(db_session, user, "result-chat")
     client = TestClient(app)
     res = _post_result(
-        client, job.id, {"status": "done", "reply": "Halo, catat apa?"}
+        client,
+        job.id,
+        {"status": "done", "raw": '{"final_response": "Halo, catat apa?"}'},
     )
     assert res.status_code == 200
     assert db_session.query(TransactionDraft).count() == 0

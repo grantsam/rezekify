@@ -56,9 +56,7 @@ from rezekify.services.media_security import (
     validate_and_sanitize_image,
     validate_audio_payload,
 )
-from rezekify.services.bridge_visitor import run_muse_bridge
 from rezekify.services.runway import RunwayService
-from rezekify.services.shared_ai import is_muse_model_active
 
 dashboard_router = APIRouter()
 analytics_router = APIRouter()
@@ -452,6 +450,8 @@ def _persist_assistant_chat_message(
         meta_to_store["traces"] = json.loads(json.dumps(safe_traces, default=str))
     if safe_thought:
         meta_to_store["thought"] = safe_thought
+    if isinstance(res, dict) and res.get("bridge_fallback"):
+        meta_to_store["bridge_fallback"] = True
 
     assistant_msg = ChatMessage(
         user_id=user_id,
@@ -508,19 +508,6 @@ def _reserve_quota_if_shared(
     return True
 
 
-def _refund_if_bridge_fallback(
-    db: Session, user_id: UUID, reserved_shared: bool, res: Any
-) -> None:
-    """Refunds the Muse reservation when the bridge fell back (no answer).
-
-    Queue-full, failed/expired job, and visitor timeout all return
-    bridge_fallback=True; a successful Muse answer keeps the deduction,
-    mirroring _refund_if_shared_failed for the shared-provider path.
-    """
-    if reserved_shared and isinstance(res, dict) and res.get("bridge_fallback"):
-        refund_shared_quota(db, user_id)
-
-
 def _refund_if_shared_failed(
     db: Session, user_id: UUID, reserved_shared: bool, res: Any
 ) -> None:
@@ -559,48 +546,6 @@ def _persist_guardrail_refusal(
     )
 
 
-def _bridge_response(
-    db: Session, user_id: UUID, res: Dict[str, Any]
-) -> EnrichedChatResponse:
-    """Persists a Muse bridge result/fallback as the assistant turn."""
-    reply = sanitize_agent_reply(
-        strip_markdown_for_plain_text(str(res.get("reply") or ""))
-    )[:4000]
-    assistant_msg, tx_summary, telemetry_snap, draft_summary = (
-        _persist_assistant_chat_message(db=db, user_id=user_id, res=res, reply=reply)
-    )
-    raw_transcription = res.get("transcription")
-    transcription = (
-        sanitize_agent_reply(
-            strip_markdown_for_plain_text(raw_transcription)
-        )[:4000]
-        if isinstance(raw_transcription, str) and raw_transcription
-        else None
-    )
-    meta = {}
-    if assistant_msg.metadata_json:
-        try:
-            meta = json.loads(assistant_msg.metadata_json)
-        except Exception:
-            meta = {}
-    if transcription:
-        meta["transcription"] = transcription
-    if res.get("bridge_fallback"):
-        meta["bridge_fallback"] = True
-    if meta:
-        assistant_msg.metadata_json = json.dumps(meta)
-        db.commit()
-    return EnrichedChatResponse(
-        reply=reply,
-        message_id=assistant_msg.id,
-        transaction=tx_summary,
-        draft=draft_summary,
-        telemetry=telemetry_snap,
-        transcription=transcription,
-        bridge_fallback=bool(res.get("bridge_fallback")),
-    )
-
-
 @dashboard_router.post("/ai-chat", response_model=EnrichedChatResponse)
 async def ai_chat_omni_input(
     req: ChatRequest,
@@ -610,34 +555,6 @@ async def ai_chat_omni_input(
 ) -> EnrichedChatResponse:
     """Processes natural language omni-input into ledger mutations and persists conversation history."""
     config = get_or_create_platform_config(db)
-    if is_muse_model_active(db, current_user.id):
-        _check_ai_burst_or_raise(
-            db, current_user.id, is_media=False, is_byok=False, config=config
-        )
-        refusal = _run_layer1_guardrail(
-            db, current_user.id, req.message, config.guardrail_mode
-        )
-        if refusal is not None:
-            return _persist_guardrail_refusal(db, current_user.id, req.message, refusal)
-        reserved_shared = _reserve_quota_if_shared(db, current_user, False, config)
-        user_msg = ChatMessage(
-            user_id=current_user.id,
-            role="user",
-            content=req.message,
-            created_at=_next_chat_timestamp(db, current_user.id),
-        )
-        db.add(user_msg)
-        db.commit()
-        try:
-            res = await run_muse_bridge(
-                db, current_user.id, kind="text", text=req.message
-            )
-        except Exception:
-            if reserved_shared:
-                refund_shared_quota(db, current_user.id)
-            raise
-        _refund_if_bridge_fallback(db, current_user.id, reserved_shared, res)
-        return _bridge_response(db, current_user.id, res)
     is_byok = is_user_using_byok(db, current_user.id)
     _check_ai_burst_or_raise(db, current_user.id, is_media=False, is_byok=is_byok, config=config)
 
@@ -684,6 +601,7 @@ async def ai_chat_omni_input(
         telemetry=telemetry_snap,
         traces=safe_traces,
         thought=safe_thought,
+        bridge_fallback=bool(res.get("bridge_fallback")) if isinstance(res, dict) else False,
     )
 
 
@@ -712,48 +630,6 @@ async def ai_receipt_upload(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     config = get_or_create_platform_config(db)
-    if is_muse_model_active(db, current_user.id):
-        _check_ai_burst_or_raise(
-            db, current_user.id, is_media=True, is_byok=False, config=config
-        )
-        safe_filename = sanitize_filename(file.filename, default="struk")
-        prompt_text = (message or "").strip() or "Foto struk kasir"
-        refusal = _run_layer1_guardrail(
-            db, current_user.id, message, config.guardrail_mode
-        )
-        if refusal is not None:
-            return _persist_guardrail_refusal(
-                db,
-                current_user.id,
-                prompt_text,
-                refusal,
-                user_meta={"type": "receipt", "filename": safe_filename},
-            )
-        reserved_shared = _reserve_quota_if_shared(db, current_user, False, config)
-        user_msg = ChatMessage(
-            user_id=current_user.id,
-            role="user",
-            content=prompt_text,
-            metadata_json=json.dumps({"type": "receipt", "filename": safe_filename}),
-            created_at=_next_chat_timestamp(db, current_user.id),
-        )
-        db.add(user_msg)
-        db.commit()
-        try:
-            res = await run_muse_bridge(
-                db,
-                current_user.id,
-                kind="receipt",
-                text=prompt_text,
-                media_bytes=clean_bytes,
-                media_mime=normalized_mime,
-            )
-        except Exception:
-            if reserved_shared:
-                refund_shared_quota(db, current_user.id)
-            raise
-        _refund_if_bridge_fallback(db, current_user.id, reserved_shared, res)
-        return _bridge_response(db, current_user.id, res)
     is_byok = is_user_using_byok(db, current_user.id)
     _check_ai_burst_or_raise(db, current_user.id, is_media=True, is_byok=is_byok, config=config)
 
@@ -810,6 +686,7 @@ async def ai_receipt_upload(
         telemetry=telemetry_snap,
         traces=safe_traces,
         thought=safe_thought,
+        bridge_fallback=bool(res.get("bridge_fallback")) if isinstance(res, dict) else False,
     )
 
 
@@ -838,47 +715,6 @@ async def ai_voice_endpoint(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     config = get_or_create_platform_config(db)
-    if is_muse_model_active(db, current_user.id):
-        _check_ai_burst_or_raise(
-            db, current_user.id, is_media=True, is_byok=False, config=config
-        )
-        refusal = _run_layer1_guardrail(
-            db, current_user.id, message, config.guardrail_mode
-        )
-        if refusal is not None:
-            return _persist_guardrail_refusal(
-                db,
-                current_user.id,
-                (message or "").strip() or "Pesan Suara",
-                refusal,
-                user_meta={"type": "voice", "transcription": ""},
-            )
-        caption = (message or "").strip()
-        reserved_shared = _reserve_quota_if_shared(db, current_user, False, config)
-        user_msg = ChatMessage(
-            user_id=current_user.id,
-            role="user",
-            content=caption or "Pesan Suara",
-            metadata_json=json.dumps({"type": "voice", "transcription": ""}),
-            created_at=_next_chat_timestamp(db, current_user.id),
-        )
-        db.add(user_msg)
-        db.commit()
-        try:
-            res = await run_muse_bridge(
-                db,
-                current_user.id,
-                kind="voice",
-                text=caption,
-                media_bytes=content,
-                media_mime=normalized_mime,
-            )
-        except Exception:
-            if reserved_shared:
-                refund_shared_quota(db, current_user.id)
-            raise
-        _refund_if_bridge_fallback(db, current_user.id, reserved_shared, res)
-        return _bridge_response(db, current_user.id, res)
     is_byok = is_user_using_byok(db, current_user.id)
     _check_ai_burst_or_raise(db, current_user.id, is_media=True, is_byok=is_byok, config=config)
 
@@ -938,6 +774,7 @@ async def ai_voice_endpoint(
         transcription=transcription,
         traces=safe_traces,
         thought=safe_thought,
+        bridge_fallback=bool(result.get("bridge_fallback")) if isinstance(result, dict) else False,
     )
 
 

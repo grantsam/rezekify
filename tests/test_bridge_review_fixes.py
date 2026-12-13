@@ -1,7 +1,7 @@
 """Regression tests for independent review of the Muse long-poll bridge.
 
-Multi-worker correctness (DB-level queue/nonce/supersede/transitions),
-concurrent duplicate results, late results, malformed extraction,
+Multi-worker correctness (DB-level queue/nonce/listener-cap/transitions),
+concurrent duplicate results, late results, malformed raw results,
 payload/media lifetime, Telegram Muse handling, burst limit, secret
 gating, and HMAC/config hardening.
 """
@@ -142,8 +142,9 @@ def _enqueue(db_session, user, key, payload=None):
     return enqueue_job(
         db_session,
         user_id=user.id,
-        kind="text",
-        payload=payload or {"text": "beli kopi 20rb pakai Tunai", "context": {}},
+        kind="chat",
+        payload=payload
+        or {"system_prompt": "kopilot", "text": "PENGGUNA: beli kopi 20rb pakai Tunai"},
         idempotency_key=key,
     )
 
@@ -165,15 +166,16 @@ def _post_result(client, job_id, body_dict=None, raw=None):
 
 
 def _extraction(**over):
+    """A v2 result body whose raw is extraction JSON."""
     base = {
         "action": "expense",
         "amount": "20000",
-        "account": "Tunai",
-        "category": "Makanan & Minuman",
+        "account_name": "Tunai",
+        "category_name": "Makanan & Minuman",
         "note": "kopi",
     }
     base.update(over)
-    return {"status": "done", "reply": "Draf dibuat.", "extraction": base}
+    return {"status": "done", "raw": json.dumps(base)}
 
 
 def _file_engine(tmp_path):
@@ -350,19 +352,37 @@ def test_nonce_replay_across_sessions_and_future_timestamp_expiry(
     assert client.get(path, headers=headers).status_code == 401
 
 
-def test_listener_generation_shared_across_sessions(db_session, db_engine):
+def test_listener_slots_shared_across_sessions(db_session, db_engine):
     from rezekify.services.bridge_jobs import (
-        current_listener_generation,
-        next_listener_generation,
+        ListenerCapReached,
+        listener_is_current,
+        register_listener,
+        release_listener,
     )
 
     other = sessionmaker(bind=db_engine)()
     try:
-        gen_a = next_listener_generation(db_session)
-        assert current_listener_generation(other) == gen_a
-        gen_b = next_listener_generation(other)
-        assert gen_b == gen_a + 1
-        assert current_listener_generation(db_session) == gen_b
+        gen_a = register_listener(db_session, "Pameran-AAAA", ttl_seconds=60)
+        assert listener_is_current(other, "Pameran-AAAA", gen_a)
+        # Same room reconnect supersedes its own slot, no second slot.
+        gen_b = register_listener(other, "Pameran-AAAA", ttl_seconds=60)
+        assert gen_b != gen_a
+        assert not listener_is_current(db_session, "Pameran-AAAA", gen_a)
+        assert listener_is_current(db_session, "Pameran-AAAA", gen_b)
+        # A superseded poll cannot release the replacement's slot.
+        assert release_listener(db_session, "Pameran-AAAA", gen_a) is False
+        assert listener_is_current(db_session, "Pameran-AAAA", gen_b)
+        # Fill the remaining slots; a sixth distinct room is rejected.
+        for i in range(4):
+            register_listener(other, f"Pameran-{i:04X}", ttl_seconds=60)
+        with pytest.raises(ListenerCapReached):
+            register_listener(db_session, "Pameran-FFFF", ttl_seconds=60)
+        # Anonymous is one slot of its own, also capped.
+        with pytest.raises(ListenerCapReached):
+            register_listener(db_session, None, ttl_seconds=60)
+        assert release_listener(db_session, "Pameran-AAAA", gen_b) is True
+        gen_anon = register_listener(db_session, None, ttl_seconds=60)
+        assert listener_is_current(other, None, gen_anon)
     finally:
         other.close()
 
@@ -404,10 +424,10 @@ def test_oversized_result_body_413_before_processing(bridge_on, db_session, fund
     assert get_job(db_session, job.id).status == "claimed"
 
 
-# --- 2: concurrent duplicate result -> exactly one draft -------------------
+# --- 2: concurrent duplicate result -> exactly one winner ------------------
 
 
-def test_concurrent_duplicate_result_one_draft(tmp_path, bridge_on, monkeypatch):
+def test_concurrent_duplicate_result_one_wins_no_router_draft(tmp_path, bridge_on, monkeypatch):
     engine = _file_engine(tmp_path)
     user_id = _seed_file_db(engine)
     maker = sessionmaker(bind=engine)
@@ -415,8 +435,8 @@ def test_concurrent_duplicate_result_one_draft(tmp_path, bridge_on, monkeypatch)
     job = enqueue_job(
         seed,
         user_id=user_id,
-        kind="text",
-        payload={"text": "beli kopi", "context": {}},
+        kind="chat",
+        payload={"system_prompt": "kopilot", "text": "PENGGUNA: beli kopi"},
         idempotency_key="conc-result",
     )
     claim_next_job(seed, lease_seconds=120)
@@ -447,11 +467,14 @@ def test_concurrent_duplicate_result_one_draft(tmp_path, bridge_on, monkeypatch)
         t.join(timeout=30)
     assert sorted(statuses) == [200, 409]
     check = maker()
-    assert check.query(TransactionDraft).count() == 1
+    # The router never creates drafts; the orchestrator does, once,
+    # from the single stored raw result.
+    assert check.query(TransactionDraft).count() == 0
     stored = check.query(AiJob).filter(AiJob.id == job_id).one()
     assert stored.status == "done"
-    assert stored.draft_id is not None
+    assert stored.draft_id is None
     assert stored.payload_json is None
+    assert json.loads(stored.result_json)["raw"]
     check.close()
     engine.dispose()
 
@@ -527,28 +550,30 @@ def test_claim_lease_capped_by_deadline_plus_10(db_session, sample_user, monkeyp
     assert claimed.id == job.id
 
 
-# --- 4/7: malformed extraction ---------------------------------------------
+# --- 4/7: malformed raw result ---------------------------------------------
 
 
 @pytest.mark.parametrize(
     "body",
     [
-        _extraction(amount="NaN"),
-        _extraction(amount="Infinity"),
-        _extraction(amount=float("nan")),
-        _extraction(amount="99999999999999"),
-        _extraction(amount=0),
-        _extraction(amount=True),
-        _extraction(account=["Tunai"]),
-        _extraction(category={"name": "x"}),
-        _extraction(note={"x": 1}),
-        _extraction(note="x" * 501),
-        {**_extraction(), "reply": {"x": 1}},
-        {**_extraction(), "reply": "x" * 4001},
-        {**_extraction(), "transcription": {"x": 1}},
-        {**_extraction(), "transcription": "x" * 4001},
-        {"status": "done", "reply": ["halo"]},
+        {"status": "done", "raw": "bukan json"},
+        {"status": "done", "raw": "[1, 2, 3]"},
+        {"status": "done", "raw": ""},
+        {"status": "done", "raw": "   "},
+        {"status": "done", "raw": 123},
+        {"status": "done", "raw": {"final_response": "halo"}},
+        {"status": "done"},
+        {"status": "done", "reply": "Halo."},
+        {
+            "status": "done",
+            "reply": "Draf dibuat.",
+            "extraction": {"action": "expense", "amount": "20000"},
+        },
+        {"status": "done", "raw": '{"action": "shared_error"}'},
+        {"status": "done", "raw": '{"action": "byok_error"}'},
         {"status": "failed", "reason": {"x": 1}},
+        {"status": "failed", "reason": "x" * 201},
+        {"status": "unknown", "raw": "{}"},
     ],
 )
 def test_malformed_result_422_job_failed_payload_cleared(
@@ -557,7 +582,6 @@ def test_malformed_result_422_job_failed_payload_cleared(
     user, _ = funded
     job = _claimed(db_session, user, f"malformed-{uuid.uuid4().hex}")
     client = TestClient(app, raise_server_exceptions=False)
-    # json.dumps emits NaN/Infinity constants for float nan/inf.
     res = _post_result(client, job.id, body)
     assert res.status_code == 422, res.text
     stored = get_job(db_session, job.id)
@@ -573,21 +597,54 @@ def test_malformed_result_422_job_failed_payload_cleared(
         ("1.500.000", Decimal("1500000")),
         ("20.000,50", Decimal("20000.50")),
         ("20000,50", Decimal("20000.50")),
+        ("Rp 20.000", Decimal("20000")),
         (20000, Decimal("20000")),
         (20000.5, Decimal("20000.5")),
     ],
 )
-def test_indonesian_amount_formats(bridge_on, db_session, funded, amount, expected):
+def test_indonesian_amount_formats_at_draft_gate(db_session, funded, amount, expected):
+    """Extraction amounts are parsed by the draft gate, for every model."""
+    from rezekify.services.transaction_drafts import create_draft
+
     user, _ = funded
-    job = _claimed(db_session, user, f"amount-{uuid.uuid4().hex}")
-    client = TestClient(app)
-    res = _post_result(client, job.id, _extraction(amount=amount))
-    assert res.status_code == 200, res.text
-    draft = db_session.query(TransactionDraft).one()
+    draft = create_draft(
+        db_session,
+        user_id=user.id,
+        action="expense",
+        amount=amount,
+        account_name="Tunai",
+        category_name="Makanan & Minuman",
+        description="kopi",
+    )
     assert Decimal(str(draft.amount)) == expected
 
 
-def test_transcription_sanitized_and_reply_capped_in_response(
+@pytest.mark.parametrize(
+    "amount",
+    ["NaN", "Infinity", float("nan"), float("inf"), "99999999999999", 0, -5000, True, None, "abc"],
+)
+def test_malformed_amounts_rejected_at_draft_gate(db_session, funded, amount):
+    from rezekify.services.transaction_drafts import (
+        DraftValidationError,
+        create_draft,
+    )
+
+    user, _ = funded
+    with pytest.raises(DraftValidationError):
+        create_draft(
+            db_session,
+            user_id=user.id,
+            action="expense",
+            amount=amount,
+            account_name="Tunai",
+            category_name="Makanan & Minuman",
+            description="kopi",
+        )
+    db_session.rollback()
+    assert db_session.query(TransactionDraft).count() == 0
+
+
+def test_final_response_sanitized_in_response(
     bridge_on, db_session, db_engine, funded, monkeypatch
 ):
     monkeypatch.setattr(settings, "BRIDGE_WAIT_SECONDS", 10)
@@ -622,8 +679,12 @@ def test_transcription_sanitized_and_reply_capped_in_response(
                 job.id,
                 {
                     "status": "done",
-                    "reply": "Selesai.",
-                    "transcription": "api_key=sk-abcdefghij beli kopi",
+                    "raw": json.dumps(
+                        {
+                            "thought": "selesai",
+                            "final_response": "Selesai. api_key=sk-abcdefghij123456",
+                        }
+                    ),
                 },
             )
         finally:
@@ -642,7 +703,7 @@ def test_transcription_sanitized_and_reply_capped_in_response(
         stop.set()
         thread.join(timeout=10)
     assert res.status_code == 200, res.text
-    assert "sk-abcdefghij" not in (res.json()["transcription"] or "")
+    assert "sk-abcdefghij" not in res.json()["reply"]
 
 
 # --- 5: media + payload/result lifetime ------------------------------------
@@ -658,7 +719,6 @@ def _media_job(db_session, user, key):
             "text": "catat struk ini",
             "media_b64": base64.b64encode(media).decode(),
             "media_mime": "image/jpeg",
-            "context": {},
         },
         idempotency_key=key,
     )
@@ -760,7 +820,11 @@ def test_visitor_clears_result_json_after_read(
                 stop.wait(0.05)
             if job is not None:
                 client = TestClient(app)
-                _post_result(client, job.id, {"status": "done", "reply": "Halo."})
+                _post_result(
+                    client,
+                    job.id,
+                    {"status": "done", "raw": '{"final_response": "Halo."}'},
+                )
         finally:
             session.close()
 
@@ -881,8 +945,8 @@ def test_muse_path_burst_limit_429_when_queue_full_spam(
         enqueue_job(
             db_session,
             user_id=other.id,
-            kind="text",
-            payload={"text": "x"},
+            kind="chat",
+            payload={"system_prompt": "s", "text": "x"},
             idempotency_key=f"burst-filler-{i}",
         )
     db_session.commit()

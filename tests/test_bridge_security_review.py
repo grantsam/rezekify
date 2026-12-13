@@ -195,8 +195,8 @@ def test_muse_fallback_refunds_quota(bridge_on, db_session, muse_user):
         enqueue_job(
             db_session,
             user_id=other.id,
-            kind="text",
-            payload={"text": "x"},
+            kind="chat",
+            payload={"system_prompt": "s", "text": "x"},
             idempotency_key=f"quota-filler-{i}",
         )
     res = _post_modality(TestClient(app), user, "text")
@@ -219,7 +219,11 @@ def test_muse_success_consumes_quota(bridge_on, db_session, db_engine, muse_user
                     break
                 time.sleep(0.1)
             assert job is not None
-            complete_job(session, job.id, {"status": "done", "reply": "ok"})
+            complete_job(
+                session,
+                job.id,
+                {"status": "done", "raw": '{"final_response": "ok"}'},
+            )
         finally:
             session.close()
 
@@ -336,21 +340,27 @@ def test_poll_intervals_and_fresh_session_helpers(db_session, db_engine, muse_us
     job = enqueue_job(
         db_session,
         user_id=user.id,
-        kind="text",
-        payload={"text": "halo"},
+        kind="chat",
+        payload={"system_prompt": "kopilot", "text": "PENGGUNA: halo"},
         idempotency_key="poll-helper",
     )
     status, result_json = bridge_visitor._poll_job_snapshot(db_engine, job.id)
     assert status == "queued"
     assert result_json is None
 
-    generation = bridge_router._next_generation(db_engine)
-    outcome, payload = bridge_router._poll_next_once(db_engine, generation)
+    generation = bridge_router._register_listener(db_engine, "Pameran-AAAA", 60)
+    outcome, payload = bridge_router._poll_next_once(
+        db_engine, "Pameran-AAAA", generation
+    )
     assert outcome == "job"
     assert payload["job_id"] == str(job.id)
+    assert payload["kind"] == "chat"
+    assert payload["system_prompt"] == "kopilot"
 
-    # A newer generation supersedes the older poll.
-    bridge_router._next_generation(db_engine)
-    outcome, payload = bridge_router._poll_next_once(db_engine, generation)
+    # Same room reconnecting supersedes the older poll.
+    bridge_router._register_listener(db_engine, "Pameran-AAAA", 60)
+    outcome, payload = bridge_router._poll_next_once(
+        db_engine, "Pameran-AAAA", generation
+    )
     assert outcome == "superseded"
     assert payload is None
