@@ -3,6 +3,7 @@
 import asyncio
 import json
 import re
+import time
 from decimal import Decimal
 from typing import Any, Dict, Literal, Optional
 from uuid import UUID
@@ -11,8 +12,11 @@ from sqlalchemy.orm import Session
 
 from rezekify.agent.providers import BYOKConfig
 from rezekify.agent.runtime import (
+    AUDIO_SYSTEM_PROMPT,
+    SYSTEM_PROMPT,
     AgentTurnResult,
     ReActAgent,
+    build_cognitive_system_prompt,
     parse_agent_turn,
 )
 from rezekify.agent.tools import AgentToolDispatcher
@@ -36,10 +40,17 @@ from rezekify.services.chat_memory import (
     trim_history_context,
     truncate_tool_observation,
 )
+from rezekify.core.config import settings
+from rezekify.services.bridge_visitor import (
+    MUSE_TELEMETRY_SOFTENER,
+    muse_fallback_result,
+    run_muse_job,
+)
 from rezekify.services.ledger import LedgerService
 from rezekify.services.runway import RunwayService
 from rezekify.services.shared_ai import (
     has_configured_shared_providers,
+    is_muse_model_active,
     resolve_shared_execution_plan,
 )
 
@@ -270,6 +281,16 @@ class AgentOrchestrator:
         """Uses DB-backed shared multi-provider runtime for SYSTEM users when providers exist."""
         return (not is_custom) and has_configured_shared_providers(self.db)
 
+    def _is_muse_active(self, user_id: Optional[UUID]) -> bool:
+        """True when the user selected Muse and the bridge is enabled.
+
+        This is how the orchestrator knows Muse was chosen: the same
+        stored selection the settings/model picker uses (ai_model=
+        "muse", not BYOK, no shared_model_id), gated by exhibition
+        mode + a usable bridge secret inside is_muse_model_active.
+        """
+        return bool(user_id) and is_muse_model_active(self.db, user_id)  # type: ignore[arg-type]
+
     def _shared_runner(self) -> ReActAgent:
         """Returns a ReActAgent instance capable of executing shared provider plans."""
         if isinstance(self.agent, ReActAgent):
@@ -284,6 +305,11 @@ class AgentOrchestrator:
         mime_type: str = "image/jpeg",
         user_context: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
+        if self._is_muse_active(user_id):
+            # Muse is async-only (long-poll wait); never silently route
+            # a Muse selection to the provider pool from a sync caller
+            # (Telegram rejects Muse earlier with its own message).
+            return muse_fallback_result()
         modality: Literal["text", "vision"] = "vision" if image_bytes else "text"
         shared_model_id = self._get_user_shared_model_id(user_id)
         candidates = resolve_shared_execution_plan(
@@ -308,7 +334,38 @@ class AgentOrchestrator:
         image_bytes: Optional[bytes] = None,
         mime_type: str = "image/jpeg",
         user_context: Optional[Dict[str, Any]] = None,
+        deadline_monotonic: Optional[float] = None,
     ) -> Dict[str, Any]:
+        if self._is_muse_active(user_id):
+            # Muse runner at the same seam as the provider pool: same
+            # system prompt a shared model would get (copilot +
+            # telemetry + guardrail for chat, extraction prompt for a
+            # receipt), same text (history + message / observation).
+            # The only Muse-only addition is the telemetry softener
+            # on the chat prompt (latency improvement 1).
+            if image_bytes:
+                kind = "receipt"
+                system_prompt = SYSTEM_PROMPT
+            else:
+                kind = "chat"
+                system_prompt = (
+                    build_cognitive_system_prompt(
+                        user_context=user_context,
+                        guardrail_mode=self._get_guardrail_mode(),
+                    )
+                    + "\n\n"
+                    + MUSE_TELEMETRY_SOFTENER
+                )
+            return await run_muse_job(
+                self.db,
+                user_id,  # type: ignore[arg-type]
+                kind=kind,
+                system_prompt=system_prompt,
+                text=text,
+                media_bytes=image_bytes,
+                media_mime=mime_type if image_bytes else None,
+                deadline_monotonic=deadline_monotonic,
+            )
         modality: Literal["text", "vision"] = "vision" if image_bytes else "text"
         shared_model_id = self._get_user_shared_model_id(user_id)
         candidates = resolve_shared_execution_plan(
@@ -333,6 +390,8 @@ class AgentOrchestrator:
         mime_type: str,
         caption: Optional[str],
     ) -> Dict[str, Any]:
+        if self._is_muse_active(user_id):
+            return muse_fallback_result()
         shared_model_id = self._get_user_shared_model_id(user_id)
         candidates = resolve_shared_execution_plan(
             self.db, modality="audio", shared_model_id=shared_model_id
@@ -357,7 +416,25 @@ class AgentOrchestrator:
         audio_bytes: bytes,
         mime_type: str,
         caption: Optional[str],
+        deadline_monotonic: Optional[float] = None,
     ) -> Dict[str, Any]:
+        if self._is_muse_active(user_id):
+            # Same audio prompt + instruction text a shared audio model
+            # receives; extraction JSON (incl. transcription) comes
+            # back as the raw protocol result.
+            text = "Ekstrak transaksi dari rekaman suara ini."
+            if caption:
+                text += f" Catatan teks tambahan: {caption}"
+            return await run_muse_job(
+                self.db,
+                user_id,
+                kind="voice",
+                system_prompt=AUDIO_SYSTEM_PROMPT,
+                text=text,
+                media_bytes=audio_bytes,
+                media_mime=mime_type,
+                deadline_monotonic=deadline_monotonic,
+            )
         shared_model_id = self._get_user_shared_model_id(user_id)
         candidates = resolve_shared_execution_plan(
             self.db, modality="audio", shared_model_id=shared_model_id
@@ -396,7 +473,7 @@ class AgentOrchestrator:
                 "detail": "Konfigurasi profil atau kunci API BYOK aktif tidak valid.",
             }
 
-        if self._should_use_shared_db_runtime(is_custom):
+        if self._is_muse_active(user_id) or self._should_use_shared_db_runtime(is_custom):
             return self._run_shared_input(
                 user_id=user_id,
                 text=text,
@@ -485,7 +562,13 @@ class AgentOrchestrator:
 
         if action == "shared_error":
             reason = entities.get("reason")
-            if reason == "no_candidate_configuration":
+            if reason == "muse_bridge_fallback":
+                reply = entities.get("reply") or (
+                    "Muse sedang sibuk atau tidak menjawab saat ini. "
+                    "Silakan pilih model lain (provider biasa) di pemilih model, "
+                    "atau catat transaksi secara manual."
+                )
+            elif reason == "no_candidate_configuration":
                 reply = _SHARED_NO_CANDIDATE_CONFIGURATION_REPLY
             elif reason == "no_candidate_cooldown":
                 reply = _SHARED_NO_CANDIDATE_COOLDOWN_REPLY
@@ -499,9 +582,11 @@ class AgentOrchestrator:
                 "reply": sanitize_agent_reply(reply),
                 "transaction_id": None,
                 "transaction": None,
+                "draft": entities.get("draft"),
                 "telemetry": self._safe_get_telemetry(user_id),
                 "is_infrastructure_failure": True,
                 "error_type": "shared_error",
+                "bridge_fallback": bool(entities.get("bridge_fallback")),
             }
 
         if action == "byok_error":
@@ -548,11 +633,12 @@ class AgentOrchestrator:
             from rezekify.services.transaction_drafts import (
                 DraftValidationError,
                 create_draft,
+                parse_idr_amount,
                 serialize_draft,
             )
 
             try:
-                amount = Decimal(str(entities.get("amount", 0)))
+                amount = parse_idr_amount(entities.get("amount", 0))
             except Exception:
                 amount = Decimal("0")
             account_name = (
@@ -794,6 +880,49 @@ class AgentOrchestrator:
             "thought": safe_thought,
         }
 
+    def _loop_error_response(
+        self,
+        user_id: UUID,
+        llm_res: Dict[str, Any],
+        prompt: str,
+        hops: int,
+        traces: list[Dict[str, Any]],
+        draft_meta: Optional[Dict[str, Any]],
+        executed_tx_meta: Optional[Dict[str, Any]],
+        executed_tx_id: Any,
+    ) -> Dict[str, Any]:
+        """Builds the loop's error reply, naming anything already created.
+
+        A Muse timeout/fallback mid-loop must not hide a PENDING draft
+        (or a vault change) an earlier hop already made: the draft is
+        returned for confirmation and named in the reply.
+        """
+        err_res = self._execute_action(user_id, llm_res, prompt)
+        err_res["hops"] = hops
+        err_res["traces"] = traces
+        err_res["thought"] = None
+        if draft_meta is not None:
+            err_res["draft"] = draft_meta
+            amount = draft_meta.get("amount")
+            description = draft_meta.get("description") or "transaksi"
+            amount_text = f" Rp {float(amount):,.0f}" if amount is not None else ""
+            err_res["reply"] = (
+                f"{err_res.get('reply', '')}\n\n"
+                f"Catatan: draf transaksi PENDING{amount_text} ({description}) "
+                "sudah terbentuk dari langkah sebelumnya dan menunggu "
+                "konfirmasi Anda; saldo dan buku besar belum berubah. "
+                "Periksa drafnya lalu konfirmasi untuk mencatat, atau "
+                "batalkan bila tidak sesuai."
+            )
+        if executed_tx_meta is not None:
+            err_res["transaction"] = executed_tx_meta
+            err_res["transaction_id"] = executed_tx_id
+            err_res["reply"] = (
+                f"{err_res.get('reply', '')}\n\n"
+                "Catatan: perubahan vault dari langkah sebelumnya sudah tersimpan."
+            )
+        return err_res
+
     def run_autonomous_loop(
         self,
         user_id: UUID,
@@ -807,7 +936,7 @@ class AgentOrchestrator:
         """
         traces: list[Dict[str, Any]] = []
         agent_to_use, is_custom = self._resolve_effective_agent(user_id)
-        use_shared = self._should_use_shared_db_runtime(is_custom)
+        use_shared = self._is_muse_active(user_id) or self._should_use_shared_db_runtime(is_custom)
         if not use_shared and not agent_to_use:
             return self._no_agent_loop_response(user_id, is_custom)
 
@@ -846,11 +975,10 @@ class AgentOrchestrator:
                 )
 
             if isinstance(llm_res, dict) and llm_res.get("action") in ("byok_error", "context_overflow", "shared_error"):
-                err_res = self._execute_action(user_id, llm_res, prompt)
-                err_res["hops"] = hops
-                err_res["traces"] = traces
-                err_res["thought"] = None
-                return err_res
+                return self._loop_error_response(
+                    user_id, llm_res, prompt, hops, traces,
+                    draft_meta, executed_tx_meta, executed_tx_id,
+                )
 
             raw_text = (
                 llm_res.get("raw")
@@ -888,9 +1016,17 @@ class AgentOrchestrator:
         """Closed-loop ReAct execution asynchronously: Prompt -> LLM -> Tool -> Observation -> LLM -> Final Answer."""
         traces: list[Dict[str, Any]] = []
         agent_to_use, is_custom = self._resolve_effective_agent(user_id)
-        use_shared = self._should_use_shared_db_runtime(is_custom)
+        use_shared = self._is_muse_active(user_id) or self._should_use_shared_db_runtime(is_custom)
         if not use_shared and not agent_to_use:
             return self._no_agent_loop_response(user_id, is_custom)
+        # One total wait budget per visitor request on the Muse path,
+        # shared across hops (each hop is a bridge job); normal models
+        # keep their per-call provider timeouts and get no deadline.
+        muse_deadline = (
+            time.monotonic() + settings.BRIDGE_WAIT_SECONDS
+            if self._is_muse_active(user_id)
+            else None
+        )
 
         runway_report, history_context = self._prepare_autonomous_context(
             user_id, prompt, exclude_message_id=exclude_message_id
@@ -910,6 +1046,7 @@ class AgentOrchestrator:
                     user_id=user_id,
                     text=trimmed_context,
                     user_context=runway_report,
+                    deadline_monotonic=muse_deadline,
                 )
             elif agent_to_use is None:
                 return self._no_agent_loop_response(user_id, is_custom)
@@ -927,11 +1064,10 @@ class AgentOrchestrator:
                 )
 
             if isinstance(llm_res, dict) and llm_res.get("action") in ("byok_error", "context_overflow", "shared_error"):
-                err_res = self._execute_action(user_id, llm_res, prompt)
-                err_res["hops"] = hops
-                err_res["traces"] = traces
-                err_res["thought"] = None
-                return err_res
+                return self._loop_error_response(
+                    user_id, llm_res, prompt, hops, traces,
+                    draft_meta, executed_tx_meta, executed_tx_id,
+                )
 
             raw_text = (
                 llm_res.get("raw")
@@ -1022,6 +1158,8 @@ class AgentOrchestrator:
         }
         if res.get("is_infrastructure_failure"):
             meta["is_infrastructure_failure"] = True
+        if res.get("bridge_fallback"):
+            meta["bridge_fallback"] = True
         return meta
 
     def handle_message_with_meta(
@@ -1099,7 +1237,7 @@ class AgentOrchestrator:
             }
 
         active_agent, is_custom = self._resolve_effective_agent(user_id)
-        use_shared = self._should_use_shared_db_runtime(is_custom)
+        use_shared = self._is_muse_active(user_id) or self._should_use_shared_db_runtime(is_custom)
 
         if not use_shared and not active_agent:
             reply = (
@@ -1184,6 +1322,8 @@ class AgentOrchestrator:
         }
         if action == "shared_error":
             out["is_infrastructure_failure"] = True
+        if parsed_result.get("bridge_fallback"):
+            out["bridge_fallback"] = True
         return out
 
     async def extract_entities_async(
@@ -1206,7 +1346,7 @@ class AgentOrchestrator:
                 "detail": "Konfigurasi profil atau kunci API BYOK aktif tidak valid.",
             }
 
-        if self._should_use_shared_db_runtime(is_custom):
+        if self._is_muse_active(user_id) or self._should_use_shared_db_runtime(is_custom):
             return await self._arun_shared_input(
                 user_id=user_id,
                 text=text,
@@ -1257,6 +1397,12 @@ class AgentOrchestrator:
             )
             return self._execute_action(user_id, entities, text)
 
+        if self._is_muse_active(user_id):
+            # Muse waits on long polling, so its loop must run on the
+            # event loop (arun), not in the sync thread pool.
+            return await self.arun_autonomous_loop(
+                user_id=user_id, prompt=text, exclude_message_id=exclude_message_id
+            )
         if exclude_message_id is not None:
             return await asyncio.to_thread(
                 self.run_autonomous_loop,
@@ -1295,7 +1441,7 @@ class AgentOrchestrator:
             }
 
         active_agent, is_custom = self._resolve_effective_agent(user_id)
-        use_shared = self._should_use_shared_db_runtime(is_custom)
+        use_shared = self._is_muse_active(user_id) or self._should_use_shared_db_runtime(is_custom)
 
         if not use_shared and not active_agent:
             reply = (
@@ -1380,6 +1526,8 @@ class AgentOrchestrator:
         }
         if action == "shared_error":
             out["is_infrastructure_failure"] = True
+        if parsed_result.get("bridge_fallback"):
+            out["bridge_fallback"] = True
         return out
 
 

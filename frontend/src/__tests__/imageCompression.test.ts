@@ -1,210 +1,180 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { compressImage } from '../utils/imageCompression';
 
-describe('imageCompression utility', () => {
-  let originalCreateObjectURL: any;
-  let originalRevokeObjectURL: any;
+function stubImage(width: number, height: number, mode: 'load' | 'error' | 'hang' = 'load') {
+  class MockImage {
+    width = width;
+    height = height;
+    naturalWidth = width;
+    naturalHeight = height;
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    private _src = '';
+    set src(val: string) {
+      this._src = val;
+      if (mode === 'hang') return;
+      setTimeout(() => {
+        if (mode === 'error') this.onerror?.();
+        else this.onload?.();
+      }, 0);
+    }
+    get src() {
+      return this._src;
+    }
+  }
+  vi.stubGlobal('Image', MockImage);
+}
 
+function stubCanvas(blobSize = 20000) {
+  const ctx = {
+    fillStyle: '',
+    fillRect: vi.fn(),
+    drawImage: vi.fn(),
+  };
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as any);
+  const toBlob = vi
+    .spyOn(HTMLCanvasElement.prototype, 'toBlob')
+    .mockImplementation((callback, type) => {
+      callback(new Blob([new ArrayBuffer(blobSize)], { type: type || 'image/jpeg' }));
+    });
+  return { ctx, toBlob };
+}
+
+describe('imageCompression utility', () => {
   beforeEach(() => {
-    originalCreateObjectURL = window.URL.createObjectURL;
-    originalRevokeObjectURL = window.URL.revokeObjectURL;
     window.URL.createObjectURL = vi.fn(() => 'blob:mock-preview-url');
     window.URL.revokeObjectURL = vi.fn();
   });
 
   afterEach(() => {
-    window.URL.createObjectURL = originalCreateObjectURL;
-    window.URL.revokeObjectURL = originalRevokeObjectURL;
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
-  it('returns original file unmodified for non-image MIME types', async () => {
-    const pdfFile = new File(['%PDF-1.4 dummy'], 'document.pdf', { type: 'application/pdf' });
-    const result = await compressImage(pdfFile);
-    expect(result).toBe(pdfFile);
-  });
-
-  it('returns original file unmodified for 0-byte image files', async () => {
-    const emptyFile = new File([], 'empty.jpg', { type: 'image/jpeg' });
-    const result = await compressImage(emptyFile);
-    expect(result).toBe(emptyFile);
-  });
-
-  it('returns original file if canvas 2D context is unsupported or unavailable', async () => {
-    const file = new File(['dummy_image_data'], 'test.png', { type: 'image/png' });
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-
-    class MockImage {
-      width = 800;
-      height = 600;
-      onload: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      private _src = '';
-      set src(val: string) {
-        this._src = val;
-        setTimeout(() => {
-          if (this.onload) this.onload();
-        }, 0);
-      }
-      get src() {
-        return this._src;
-      }
-    }
-    vi.stubGlobal('Image', MockImage);
-
-    const result = await compressImage(file);
-    expect(result).toBe(file);
-  });
-
-  it('downscales landscape images larger than 1600px maintaining aspect ratio', async () => {
-    const originalFile = new File([new ArrayBuffer(100000)], 'huge_landscape.jpg', { type: 'image/jpeg' });
-
-    let drawnWidth = 0;
-    let drawnHeight = 0;
-
-    const mockCtx = {
-      drawImage: vi.fn((_img, _dx, _dy, dWidth, dHeight) => {
-        drawnWidth = dWidth;
-        drawnHeight = dHeight;
-      }),
-    };
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(mockCtx as any);
-
-    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback, type) => {
-      const smallerBlob = new Blob([new ArrayBuffer(20000)], { type: type || 'image/webp' });
-      callback(smallerBlob);
+  it('downscales a large landscape image to 1600px longest side as JPEG quality 0.8 by default', async () => {
+    const originalFile = new File([new ArrayBuffer(100000)], 'huge_landscape.png', {
+      type: 'image/png',
     });
+    stubImage(3200, 1800);
+    const { ctx, toBlob } = stubCanvas();
 
-    class MockImage {
-      width = 3200;
-      height = 1800;
-      onload: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      private _src = '';
-      set src(val: string) {
-        this._src = val;
-        setTimeout(() => {
-          if (this.onload) this.onload();
-        }, 0);
-      }
-      get src() {
-        return this._src;
-      }
-    }
-    vi.stubGlobal('Image', MockImage);
+    const compressed = await compressImage(originalFile);
 
-    const compressed = await compressImage(originalFile, 1600, 0.85);
-
-    expect(drawnWidth).toBe(1600);
-    expect(drawnHeight).toBe(900);
-    expect(compressed.name).toBe('huge_landscape.webp');
-    expect(compressed.type).toBe('image/webp');
+    expect(ctx.drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 1600, 900);
+    expect(toBlob).toHaveBeenCalledWith(expect.any(Function), 'image/jpeg', 0.8);
+    expect(compressed).not.toBe(originalFile);
+    expect(compressed.name).toBe('huge_landscape.jpg');
+    expect(compressed.type).toBe('image/jpeg');
     expect(compressed.size).toBe(20000);
     expect(window.URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-preview-url');
   });
 
-  it('downscales portrait images larger than 1600px maintaining aspect ratio', async () => {
-    const originalFile = new File([new ArrayBuffer(120000)], 'tall_receipt.png', { type: 'image/png' });
-
-    let drawnWidth = 0;
-    let drawnHeight = 0;
-
-    const mockCtx = {
-      drawImage: vi.fn((_img, _dx, _dy, dWidth, dHeight) => {
-        drawnWidth = dWidth;
-        drawnHeight = dHeight;
-      }),
-    };
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(mockCtx as any);
-
-    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback, type) => {
-      const smallerBlob = new Blob([new ArrayBuffer(30000)], { type: type || 'image/webp' });
-      callback(smallerBlob);
+  it('downscales a large portrait image to 1600px longest side keeping aspect ratio', async () => {
+    const originalFile = new File([new ArrayBuffer(120000)], 'tall_receipt.webp', {
+      type: 'image/webp',
     });
+    stubImage(1800, 3600);
+    const { ctx, toBlob } = stubCanvas(30000);
 
-    class MockImage {
-      width = 1800;
-      height = 3600;
-      onload: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      private _src = '';
-      set src(val: string) {
-        this._src = val;
-        setTimeout(() => {
-          if (this.onload) this.onload();
-        }, 0);
-      }
-      get src() {
-        return this._src;
-      }
-    }
-    vi.stubGlobal('Image', MockImage);
+    const compressed = await compressImage(originalFile);
 
-    const compressed = await compressImage(originalFile, 1600, 0.85);
-
-    expect(drawnWidth).toBe(800);
-    expect(drawnHeight).toBe(1600);
-    expect(compressed.name).toBe('tall_receipt.webp');
-    expect(compressed.type).toBe('image/webp');
+    expect(ctx.drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 800, 1600);
+    expect(toBlob).toHaveBeenCalledWith(expect.any(Function), 'image/jpeg', 0.8);
+    expect(compressed.name).toBe('tall_receipt.jpg');
+    expect(compressed.type).toBe('image/jpeg');
   });
 
-  it('returns original file if compression does not produce size savings', async () => {
-    const smallFile = new File([new ArrayBuffer(1000)], 'already_compressed.jpg', { type: 'image/jpeg' });
-
-    const mockCtx = {
-      drawImage: vi.fn(),
-    };
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(mockCtx as any);
-
-    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback, type) => {
-      // Blobs larger than original
-      const largerBlob = new Blob([new ArrayBuffer(2500)], { type: type || 'image/webp' });
-      callback(largerBlob);
-    });
-
-    class MockImage {
-      width = 400;
-      height = 300;
-      onload: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      private _src = '';
-      set src(val: string) {
-        this._src = val;
-        setTimeout(() => {
-          if (this.onload) this.onload();
-        }, 0);
-      }
-      get src() {
-        return this._src;
-      }
-    }
-    vi.stubGlobal('Image', MockImage);
+  it('returns a small image as the original file reference without re-encoding', async () => {
+    const smallFile = new File([new ArrayBuffer(50000)], 'small.jpg', { type: 'image/jpeg' });
+    stubImage(800, 600);
+    const { ctx, toBlob } = stubCanvas();
 
     const result = await compressImage(smallFile);
+
     expect(result).toBe(smallFile);
+    expect(ctx.drawImage).not.toHaveBeenCalled();
+    expect(toBlob).not.toHaveBeenCalled();
   });
 
-  it('falls back to original file gracefully when Image fails to load', async () => {
-    const brokenFile = new File(['not an image content'], 'corrupted.jpg', { type: 'image/jpeg' });
+  it('returns an image exactly at the 1600px limit as the original file reference', async () => {
+    const file = new File([new ArrayBuffer(50000)], 'exact.png', { type: 'image/png' });
+    stubImage(1600, 1200);
+    const { toBlob } = stubCanvas();
 
-    class MockBrokenImage {
-      onload: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      private _src = '';
-      set src(val: string) {
-        this._src = val;
-        setTimeout(() => {
-          if (this.onerror) this.onerror();
-        }, 0);
-      }
-      get src() {
-        return this._src;
-      }
-    }
-    vi.stubGlobal('Image', MockBrokenImage);
+    const result = await compressImage(file);
+
+    expect(result).toBe(file);
+    expect(toBlob).not.toHaveBeenCalled();
+  });
+
+  it('returns audio files as the original file reference', async () => {
+    const audioFile = new File(['voice-bytes'], 'voice-note.webm', { type: 'audio/webm' });
+    const result = await compressImage(audioFile);
+    expect(result).toBe(audioFile);
+    expect(window.URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it('returns non-image and 0-byte files as the original file reference', async () => {
+    const pdfFile = new File(['%PDF-1.4 dummy'], 'document.pdf', { type: 'application/pdf' });
+    expect(await compressImage(pdfFile)).toBe(pdfFile);
+
+    const emptyFile = new File([], 'empty.jpg', { type: 'image/jpeg' });
+    expect(await compressImage(emptyFile)).toBe(emptyFile);
+  });
+
+  it('falls back to the original file when the image fails to decode', async () => {
+    const brokenFile = new File(['not an image content'], 'corrupted.jpg', { type: 'image/jpeg' });
+    stubImage(3200, 2400, 'error');
 
     const result = await compressImage(brokenFile);
+
     expect(result).toBe(brokenFile);
     expect(window.URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-preview-url');
+  });
+
+  it('falls back to the original file when canvas 2D context is unavailable', async () => {
+    const file = new File([new ArrayBuffer(100000)], 'large.png', { type: 'image/png' });
+    stubImage(3200, 2400);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+
+    const result = await compressImage(file);
+
+    expect(result).toBe(file);
+  });
+
+  it('falls back to the original file when canvas encoding yields no blob', async () => {
+    const file = new File([new ArrayBuffer(100000)], 'large.png', { type: 'image/png' });
+    stubImage(3200, 2400);
+    stubCanvas();
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) => {
+      callback(null);
+    });
+
+    const result = await compressImage(file);
+
+    expect(result).toBe(file);
+  });
+
+  it('falls back to the original file when createObjectURL throws', async () => {
+    const file = new File([new ArrayBuffer(100000)], 'large.jpg', { type: 'image/jpeg' });
+    window.URL.createObjectURL = vi.fn(() => {
+      throw new Error('no object URLs');
+    });
+
+    const result = await compressImage(file);
+
+    expect(result).toBe(file);
+  });
+
+  it('falls back to the original file when decoding never completes', async () => {
+    vi.useFakeTimers();
+    const file = new File([new ArrayBuffer(100000)], 'hang.jpg', { type: 'image/jpeg' });
+    stubImage(3200, 2400, 'hang');
+
+    const pending = compressImage(file);
+    await vi.advanceTimersByTimeAsync(3000);
+
+    await expect(pending).resolves.toBe(file);
   });
 });

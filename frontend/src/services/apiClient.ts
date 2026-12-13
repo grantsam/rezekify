@@ -38,6 +38,7 @@ import {
   CashflowSummaryResponse,
 } from '../types/api';
 import { mapHttpStatusMessage, normalizeApiError } from '../utils/errorMessages';
+import { compressImage } from '../utils/imageCompression';
 
 const TOKEN_KEY = 'rezekify_auth_token';
 // A login/logout boundary differs from silent rotation, even if token bytes repeat.
@@ -539,8 +540,12 @@ export async function submitChatMessage(message: string): Promise<EnrichedChatRe
 }
 
 export async function submitChatReceipt(file: File, message?: string): Promise<EnrichedChatResponse> {
+  // Final gate for every receipt upload path (all models): shrink large
+  // images before upload. Already-compressed/small images and any
+  // compression failure pass through as the original file.
+  const uploadFile = await compressImage(file);
   const formData = new FormData();
-  formData.append('file', file);
+  formData.append('file', uploadFile);
   if (message) {
     formData.append('message', message);
   }

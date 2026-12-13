@@ -1,22 +1,29 @@
 """Muse long-poll bridge job queue.
 
-One job runs at a time (single listener); the queue holds at most
-BRIDGE_QUEUE_MAX queued+claimed jobs and one active job per user.
-All invariants are enforced at the DB level so they hold across
-uvicorn workers (WEB_CONCURRENCY=2), on SQLite and PostgreSQL alike:
+Up to MAX_ACTIVE_LISTENERS Muse rooms long-poll in parallel; the queue
+holds at most BRIDGE_QUEUE_MAX queued+claimed jobs and one active job
+per user. All invariants are enforced at the DB level so they hold
+across uvicorn workers (WEB_CONCURRENCY=2), on SQLite and PostgreSQL
+alike:
 
 - one active job per user: partial unique index on ai_jobs(user_id)
   WHERE status IN ('queued', 'claimed');
 - queue cap: enqueue UPDATEs the singleton bridge_state.lock_counter
   first (row lock on PostgreSQL, writer lock on SQLite), then checks
   the active count and inserts in the same transaction;
-- listener supersede: bridge_state.listener_generation, bumped by
-  every GET /next and polled by the older long-poll;
+- listener cap: register_listener takes the same lock, then admits at
+  most MAX_ACTIVE_LISTENERS distinct rooms. A room is identified by the
+  ``room`` query code on GET /next (HMAC-signed with the query string);
+  reconnecting with the same room supersedes that room's older poll
+  (generation check) instead of taking a second slot. No room code
+  means one shared anonymous slot. Slots are released when the poll
+  returns and expire shortly after the wait window if it never does;
 - claim/complete/fail/expire: conditional UPDATE ... WHERE status=...
-  (plus live lease where relevant), rowcount decides the winner.
+  (plus live lease where relevant), rowcount decides the winner, so
+  one job is claimed by exactly one room.
 
 Payloads are cleared on done/failed/expired; result_json is cleared by
-the visitor after reading and by the sweep once it is over an hour old.
+the runner after reading and by the sweep once it is over an hour old.
 """
 
 import json
@@ -29,11 +36,17 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from rezekify.core.config import settings
-from rezekify.db.models import AiJob, BridgeNonce, BridgeState, utc_now
+from rezekify.db.models import AiJob, BridgeListener, BridgeNonce, BridgeState, utc_now
 
 ACTIVE_STATUSES = ("queued", "claimed")
 TERMINAL_STATUSES = ("done", "failed", "expired")
 RESULT_RETENTION = timedelta(hours=1)
+# Parallel Muse rooms allowed to long-poll at once; matches the queue
+# cap so every queued job can have a room waiting for it.
+MAX_ACTIVE_LISTENERS = 5
+# Slot key for a listener that sends no room code: exactly one such
+# slot exists, and reconnects supersede the previous anonymous poll.
+ANONYMOUS_ROOM = ""
 # A claimed job may finish up to this long after the visitor deadline;
 # the visitor timeout itself expires the job, so in practice a result
 # after the visitor gave up is rejected with 409.
@@ -50,6 +63,10 @@ class UserJobActive(Exception):
 
 class JobConflict(Exception):
     """Job is not claimed with a live lease (duplicate/late result)."""
+
+
+class ListenerCapReached(Exception):
+    """MAX_ACTIVE_LISTENERS distinct rooms already hold listener slots."""
 
 
 def _as_utc(dt: Optional[datetime]) -> Optional[datetime]:
@@ -102,41 +119,106 @@ def _lock_bridge_state(db: Session) -> None:
         )
 
 
-def next_listener_generation(db: Session) -> int:
-    """Atomically bump and return the listener generation (supersede)."""
+def register_listener(
+    db: Session, room: Optional[str], ttl_seconds: float
+) -> int:
+    """Take (or retake) a listener slot for ``room``; return its generation.
+
+    At most MAX_ACTIVE_LISTENERS distinct rooms hold slots at once; a
+    further distinct room raises ListenerCapReached and the existing
+    listeners are untouched. Reconnecting with a room that already
+    holds a slot supersedes that room's older poll: the generation
+    changes, so the older poll sees it is no longer current and
+    returns superseded, without consuming a second slot. ``room=None``
+    is the single anonymous slot. Expired slots are reaped first, so a
+    room that died mid-poll frees its slot after its ttl.
+    """
+    room_key = (room or ANONYMOUS_ROOM).strip()[:64]
+    now = utc_now()
+    expires_at = now + timedelta(seconds=max(1.0, ttl_seconds))
+    db.rollback()
+    _lock_bridge_state(db)  # serialize cap check + insert across workers
+    db.execute(delete(BridgeListener).where(BridgeListener.expires_at <= now))
+    existing = (
+        db.query(BridgeListener.room)
+        .filter(BridgeListener.room == room_key)
+        .first()
+    )
+    if existing is None:
+        active = db.query(BridgeListener.room).count()
+        if active >= MAX_ACTIVE_LISTENERS:
+            db.rollback()
+            raise ListenerCapReached(
+                f"{MAX_ACTIVE_LISTENERS} listener Muse sudah aktif."
+            )
+    db.execute(
+        update(BridgeState)
+        .where(BridgeState.id == 1)
+        .values(listener_generation=BridgeState.listener_generation + 1)
+    )
+    generation = int(
+        db.query(BridgeState.listener_generation)
+        .filter(BridgeState.id == 1)
+        .scalar()
+        or 0
+    )
+    if existing is None:
+        db.execute(
+            insert(BridgeListener).values(
+                room=room_key,
+                generation=generation,
+                expires_at=expires_at,
+                updated_at=now,
+            )
+        )
+    else:
+        db.execute(
+            update(BridgeListener)
+            .where(BridgeListener.room == room_key)
+            .values(
+                generation=generation,
+                expires_at=expires_at,
+                updated_at=now,
+            )
+        )
+    db.commit()
+    return generation
+
+
+def listener_is_current(db: Session, room: Optional[str], generation: int) -> bool:
+    """True while ``generation`` is still the room's live listener slot."""
+    room_key = (room or ANONYMOUS_ROOM).strip()[:64]
+    row = (
+        db.query(BridgeListener.generation, BridgeListener.expires_at)
+        .filter(BridgeListener.room == room_key)
+        .first()
+    )
+    db.rollback()  # end read snapshot so the next poll sees fresh state
+    if row is None or int(row[0]) != generation:
+        return False
+    expires_at = _as_utc(row[1])
+    return expires_at is not None and expires_at > utc_now()
+
+
+def release_listener(db: Session, room: Optional[str], generation: int) -> bool:
+    """Free the room's slot when its poll returns; False if superseded.
+
+    The generation condition means a superseded poll returning late
+    cannot delete the slot its replacement now holds.
+    """
+    room_key = (room or ANONYMOUS_ROOM).strip()[:64]
     db.rollback()
     result = cast(
         CursorResult,
         db.execute(
-            update(BridgeState)
-            .where(BridgeState.id == 1)
-            .values(listener_generation=BridgeState.listener_generation + 1)
+            delete(BridgeListener).where(
+                BridgeListener.room == room_key,
+                BridgeListener.generation == generation,
+            )
         ),
     )
-    if result.rowcount == 0:
-        _ensure_bridge_state(db)
-        db.execute(
-            update(BridgeState)
-            .where(BridgeState.id == 1)
-            .values(listener_generation=BridgeState.listener_generation + 1)
-        )
-    generation = (
-        db.query(BridgeState.listener_generation)
-        .filter(BridgeState.id == 1)
-        .scalar()
-    )
     db.commit()
-    return int(generation or 0)
-
-
-def current_listener_generation(db: Session) -> int:
-    generation = (
-        db.query(BridgeState.listener_generation)
-        .filter(BridgeState.id == 1)
-        .scalar()
-    )
-    db.rollback()  # end read snapshot so the next poll sees fresh state
-    return int(generation or 0)
+    return (result.rowcount or 0) == 1
 
 
 def expire_stale_jobs(db: Session) -> int:
@@ -179,7 +261,18 @@ def expire_stale_jobs(db: Session) -> int:
     stale_nonce = (
         db.query(BridgeNonce.nonce).filter(BridgeNonce.expires_at <= now).first()
     )
-    if not (stale_claimed or stale_queued or stale_result or stale_nonce):
+    stale_listener = (
+        db.query(BridgeListener.room)
+        .filter(BridgeListener.expires_at <= now)
+        .first()
+    )
+    if not (
+        stale_claimed
+        or stale_queued
+        or stale_result
+        or stale_nonce
+        or stale_listener
+    ):
         db.rollback()
         return 0
 
@@ -212,6 +305,7 @@ def expire_stale_jobs(db: Session) -> int:
         .values(result_json=None, updated_at=now)
     )
     db.execute(delete(BridgeNonce).where(BridgeNonce.expires_at <= now))
+    db.execute(delete(BridgeListener).where(BridgeListener.expires_at <= now))
     db.commit()
     return expired
 
@@ -223,7 +317,11 @@ def enqueue_job(
     kind: str,
     payload: Dict[str, Any],
     idempotency_key: str,
+    deadline_at: Optional[datetime] = None,
 ) -> AiJob:
+    """Enqueue one job; ``deadline_at`` carries the visitor request's
+    total wait deadline across ReAct hops (default: now + wait budget),
+    so hop 2/3 do not each get a fresh BRIDGE_WAIT_SECONDS."""
     expire_stale_jobs(db)
     now = utc_now()
     db.rollback()
@@ -250,7 +348,8 @@ def enqueue_job(
         payload_json=json.dumps(payload),
         idempotency_key=idempotency_key,
         status="queued",
-        deadline_at=now + timedelta(seconds=settings.BRIDGE_WAIT_SECONDS),
+        deadline_at=deadline_at
+        or now + timedelta(seconds=settings.BRIDGE_WAIT_SECONDS),
         created_at=now,
         updated_at=now,
     )
@@ -416,74 +515,6 @@ def fail_job(db: Session, job_id: UUID, reason: str) -> AiJob:
     job = get_job(db, job_id)
     assert job is not None
     return job
-
-
-def claim_result_win(db: Session, job_id: UUID) -> bool:
-    """Atomically move claimed -> done before creating any draft.
-
-    Only the winner of concurrent duplicate results proceeds to
-    create_draft; the loser gets False (-> 409) and creates nothing.
-    result_json stays NULL until finish_won_result, which the visitor
-    treats as still-in-progress.
-    """
-    return _transition_claimed_live(
-        db, job_id, {"status": "done", "payload_json": None, "result_json": None}
-    )
-
-
-def finish_won_result(
-    db: Session, job_id: UUID, draft_id: UUID, result: Dict[str, Any]
-) -> bool:
-    """Attach draft_id + result_json to a job won via claim_result_win."""
-    db.rollback()
-    result_row = cast(
-        CursorResult,
-        db.execute(
-            update(AiJob)
-            .where(
-                AiJob.id == job_id,
-                AiJob.status == "done",
-                AiJob.result_json.is_(None),
-            )
-            .values(
-                draft_id=draft_id,
-                result_json=json.dumps(result, default=str),
-                updated_at=utc_now(),
-            )
-        ),
-    )
-    if result_row.rowcount == 1:
-        db.commit()
-        return True
-    db.rollback()
-    return False
-
-
-def fail_won_result(db: Session, job_id: UUID, reason: str) -> bool:
-    """Move a won-but-invalid result (done, no result_json) to failed."""
-    db.rollback()
-    result = cast(
-        CursorResult,
-        db.execute(
-            update(AiJob)
-            .where(
-                AiJob.id == job_id,
-                AiJob.status == "done",
-                AiJob.result_json.is_(None),
-            )
-            .values(
-                status="failed",
-                payload_json=None,
-                result_json=json.dumps({"status": "failed", "reason": reason}),
-                updated_at=utc_now(),
-            )
-        ),
-    )
-    if result.rowcount == 1:
-        db.commit()
-        return True
-    db.rollback()
-    return False
 
 
 def clear_result_json(db: Session, job_id: UUID) -> None:

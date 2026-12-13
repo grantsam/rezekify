@@ -1,15 +1,25 @@
 """Muse long-poll bridge endpoints (exhibition mode only).
 
-The listener in the Muse VM holds GET /next; a visitor prompt claims
-that hanging connection. Results come back via POST /jobs/{id}/result
-and only ever create a PENDING confirmation draft. Media (receipt /
-voice) is fetched through a short-lived signed URL and only while the
-job is claimed with a live lease. No visitor identity is included in
-any bridge response.
+Muse rooms hold GET /next; a visitor request's job claims one of those
+hanging connections. The job payload is protocol v2: exactly what a
+normal shared model would receive (backend-built system_prompt,
+history/message/observation text, signed media URL), with no visitor
+identity. Results come back via POST /jobs/{id}/result as the raw
+model protocol ({"status": "done", "raw": "<JSON tool_call/
+final_response or extraction>"}); the orchestrator parses it and
+executes tools/drafts server-side, so this router never creates
+drafts or touches the ledger. ``failed`` is only for genuine
+transport failure. Media (receipt/voice) is fetched through a
+short-lived signed URL and only while the job is claimed with a live
+lease.
 
-Duplicate/concurrent results: the claimed->done transition is atomic
-and happens BEFORE create_draft, so exactly one result wins and
-exactly one draft can be created; the loser gets 409.
+Listener cap: at most MAX_ACTIVE_LISTENERS distinct rooms long-poll
+at once. A room identifies itself with the optional ``room`` query
+code (e.g. /next?wait=55&room=Pameran-7F3A), which is covered by the
+HMAC signature over the query string. Reconnecting with the same room
+supersedes that room's older poll instead of taking a second slot; no
+room code is one shared anonymous slot. A further distinct room is
+rejected with 429 and the active listeners are untouched.
 """
 
 import asyncio
@@ -17,11 +27,9 @@ import base64
 import hashlib
 import hmac
 import json
-import math
 import re
 import time
 from datetime import timezone
-from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Optional
 from uuid import UUID
 
@@ -34,24 +42,19 @@ from rezekify.core.bridge_auth import bridge_enabled, bridge_secret, require_bri
 from rezekify.core.config import settings
 from rezekify.core.rate_limit import RateLimiter
 from rezekify.services.bridge_jobs import (
+    ListenerCapReached,
     JobConflict,
     claim_next_job,
-    claim_result_win,
     complete_job,
-    current_listener_generation,
     expire_stale_jobs,
     fail_job,
-    fail_won_result,
-    finish_won_result,
     get_job,
     job_is_claimed_live,
-    next_listener_generation,
+    listener_is_current,
+    register_listener,
+    release_listener,
 )
-from rezekify.services.transaction_drafts import (
-    DraftValidationError,
-    create_draft,
-    serialize_draft,
-)
+from rezekify.services.bridge_visitor import raw_protocol_is_valid
 
 bridge_router = APIRouter()
 
@@ -59,12 +62,12 @@ bridge_router = APIRouter()
 # effective ceiling, still far below flood levels):
 # - Failed-auth traffic counts against a per-IP bucket (60/min). Only
 #   failures count, so an anonymous flood from the same egress IP/NAT as
-#   the legitimate listener cannot lock the listener out; the listener
-#   IP is not fixed, so no allowlist is possible.
+#   the legitimate listeners cannot lock them out; listener IPs are not
+#   fixed, so no allowlist is possible.
 # - Validly signed traffic (next/result/media) counts against one global
-#   bucket (120/min): the single listener reconnects every ~55s and adds
-#   at most a media fetch + result post per job (queue max 5), so legit
-#   use stays an order of magnitude below the cap, while a runaway or
+#   bucket (120/min): at most 5 rooms long-poll (reconnect every ~55s
+#   when idle, per hop when busy) and add at most a media fetch + result
+#   post per job, so legit use stays below the cap, while a runaway or
 #   compromised-secret client is throttled.
 bridge_anon_limiter = RateLimiter(max_requests=60, window_seconds=60)
 bridge_auth_limiter = RateLimiter(max_requests=120, window_seconds=60)
@@ -99,16 +102,17 @@ async def require_bridge_hmac_rate_limited(
         raise
     _check_auth_rate_limit()
 
+
 MEDIA_URL_TTL_SECONDS = 180
 MAX_WAIT_SECONDS = 55.0
 POLL_INTERVAL_SECONDS = 0.5
+# Slot outlives the wait window by this grace so a poll that is still
+# returning cannot lose its slot mid-flight; release on return is the
+# normal path, expiry only reaps listeners that died silently.
+LISTENER_SLOT_GRACE_SECONDS = 10.0
 
-MAX_REPLY_CHARS = 4000
-MAX_TRANSCRIPTION_CHARS = 4000
-MAX_NOTE_CHARS = 500
-MAX_NAME_CHARS = 100
 MAX_REASON_CHARS = 200
-MAX_AMOUNT = Decimal("9999999999999.99")
+_ROOM_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 def _media_signature(job_id: UUID, exp: int) -> str:
@@ -119,9 +123,12 @@ def _media_signature(job_id: UUID, exp: int) -> str:
 
 
 def _job_payload(job) -> Dict[str, Any]:
+    """Protocol v2 job payload; media bytes stay behind the signed URL."""
     try:
         payload = json.loads(job.payload_json) if job.payload_json else {}
     except (json.JSONDecodeError, TypeError):
+        payload = {}
+    if not isinstance(payload, dict):
         payload = {}
     lease = job.lease_expires_at
     if lease is not None and lease.tzinfo is None:
@@ -129,11 +136,10 @@ def _job_payload(job) -> Dict[str, Any]:
     result: Dict[str, Any] = {
         "job_id": str(job.id),
         "kind": job.kind,
-        "context": payload.get("context") or {},
+        "system_prompt": payload.get("system_prompt") or "",
+        "text": payload.get("text") or "",
         "lease_expires_at": lease.isoformat() if lease else None,
     }
-    if payload.get("text") is not None:
-        result["text"] = payload["text"]
     if payload.get("media_b64"):
         exp = int(time.time()) + MEDIA_URL_TTL_SECONDS
         result["media_url"] = (
@@ -144,25 +150,34 @@ def _job_payload(job) -> Dict[str, Any]:
     return result
 
 
-def _next_generation(bind) -> int:
-    """Bump listener generation on a fresh session; safe in a thread."""
+def _register_listener(bind, room: Optional[str], ttl_seconds: float) -> int:
+    """Register a listener slot on a fresh session; safe in a thread."""
     session = sessionmaker(bind=bind)()
     try:
-        return next_listener_generation(session)
+        return register_listener(session, room, ttl_seconds)
     finally:
         session.close()
 
 
-def _poll_next_once(bind, generation: int):
+def _release_listener(bind, room: Optional[str], generation: int) -> None:
+    session = sessionmaker(bind=bind)()
+    try:
+        release_listener(session, room, generation)
+    finally:
+        session.close()
+
+
+def _poll_next_once(bind, room: Optional[str], generation: int):
     """One supersede-check + atomic claim on a fresh session (thread-safe).
 
     Returns ("superseded", None), ("job", payload), or ("empty", None).
     The session is closed before returning, so no pool connection is
-    held across the poll sleep; claim semantics are unchanged.
+    held across the poll sleep; claim semantics are unchanged (one job
+    is claimed by exactly one room).
     """
     session = sessionmaker(bind=bind)()
     try:
-        if generation != current_listener_generation(session):
+        if not listener_is_current(session, room, generation):
             return "superseded", None
         job = claim_next_job(session, lease_seconds=settings.BRIDGE_LEASE_SECONDS)
         if job is not None:
@@ -177,29 +192,59 @@ def _poll_next_once(bind, generation: int):
 )
 async def bridge_next(
     wait: float = Query(55.0),
+    room: Optional[str] = Query(None),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Long-poll for the next job; claims it atomically when one arrives.
 
-    Each call bumps the DB listener generation; an older long-poll on
-    any worker that sees a newer generation returns superseded. DB work
-    runs via asyncio.to_thread with a fresh session per poll so the
-    event loop is never blocked by sync queries.
+    ``room`` identifies the Muse room holding this poll (see module
+    docstring for the cap/supersede rules). DB work runs via
+    asyncio.to_thread with a fresh session per poll so the event loop
+    is never blocked by sync queries. The slot is released when the
+    poll returns (job claimed, empty, or superseded), so a room that
+    finished a request frees its slot for the next room immediately;
+    a room reconnecting for the next ReAct hop re-registers and may
+    briefly see 429 if other rooms took the slots meanwhile, in which
+    case it should retry with backoff (another room claiming the hop
+    is also correct: the payload is self-contained).
     """
+    if room is not None and not _ROOM_RE.match(room):
+        raise HTTPException(status_code=422, detail="Kode room tidak valid.")
+    wait_seconds = max(0.0, min(wait, MAX_WAIT_SECONDS))
     bind = db.get_bind()
-    generation = await asyncio.to_thread(_next_generation, bind)
-    deadline = time.monotonic() + max(0.0, min(wait, MAX_WAIT_SECONDS))
-    while True:
-        outcome, payload = await asyncio.to_thread(
-            _poll_next_once, bind, generation
+    try:
+        generation = await asyncio.to_thread(
+            _register_listener,
+            bind,
+            room,
+            wait_seconds + LISTENER_SLOT_GRACE_SECONDS,
         )
-        if outcome == "superseded":
-            return {"job": None, "superseded": True}
-        if outcome == "job":
-            return {"job": payload}
-        if time.monotonic() >= deadline:
-            return {"job": None}
-        await asyncio.sleep(POLL_INTERVAL_SECONDS)
+    except ListenerCapReached:
+        raise HTTPException(
+            status_code=429,
+            detail="Listener Muse sudah mencapai batas maksimum.",
+            headers={"Retry-After": "5"},
+        )
+    try:
+        deadline = time.monotonic() + wait_seconds
+        while True:
+            outcome, payload = await asyncio.to_thread(
+                _poll_next_once, bind, room, generation
+            )
+            if outcome == "superseded":
+                return {"job": None, "superseded": True}
+            if outcome == "job":
+                return {"job": payload}
+            if time.monotonic() >= deadline:
+                return {"job": None}
+            await asyncio.sleep(POLL_INTERVAL_SECONDS)
+    finally:
+        # Generation-checked: a superseded poll cannot free the slot
+        # its replacement holds. Best-effort; expiry reaps leftovers.
+        try:
+            await asyncio.to_thread(_release_listener, bind, room, generation)
+        except Exception:
+            pass
 
 
 @bridge_router.get("/jobs/{job_id}/media")
@@ -255,82 +300,26 @@ class _ResultInvalid(Exception):
     """Malformed result payload; job is failed and 422 returned."""
 
 
-def _optional_str(body: Dict[str, Any], field: str, max_chars: int) -> Optional[str]:
-    value = body.get(field)
-    if value is None:
-        return None
-    if not isinstance(value, str) or len(value) > max_chars:
-        raise _ResultInvalid(field)
-    return value
-
-
-# Indonesian amount formats: "20.000" / "1.500.000" (dot thousands),
-# "20.000,50" / "20000,50" (comma decimal), plain "20000" / "20000.50".
-_AMOUNT_THOUSANDS_RE = re.compile(r"^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$")
-_AMOUNT_COMMA_RE = re.compile(r"^\d+(?:,\d{1,2})?$")
-_AMOUNT_DOT_RE = re.compile(r"^\d+\.\d{1,2}$")
-
-
-def _parse_result_amount(raw: Any) -> Decimal:
-    if isinstance(raw, bool) or raw is None:
-        raise _ResultInvalid("amount")
-    if isinstance(raw, (int, float)):
-        if isinstance(raw, float) and not math.isfinite(raw):
-            raise _ResultInvalid("amount")
-        try:
-            amount = Decimal(str(raw))
-        except InvalidOperation:
-            raise _ResultInvalid("amount")
-    elif isinstance(raw, str):
-        text = raw.strip()
-        if text.lower().startswith("rp"):
-            text = text[2:].strip()
-        if _AMOUNT_THOUSANDS_RE.match(text):
-            text = text.replace(".", "").replace(",", ".")
-        elif _AMOUNT_COMMA_RE.match(text):
-            text = text.replace(",", ".")
-        elif not _AMOUNT_DOT_RE.match(text):
-            raise _ResultInvalid("amount")
-        try:
-            amount = Decimal(text)
-        except InvalidOperation:
-            raise _ResultInvalid("amount")
-    else:
-        raise _ResultInvalid("amount")
-    if not amount.is_finite() or amount <= 0 or amount > MAX_AMOUNT:
-        raise _ResultInvalid("amount")
-    return amount
-
-
 def _validate_result_body(body: Any) -> Dict[str, Any]:
-    """Strict schema check; raises _ResultInvalid on anything malformed."""
+    """Strict v2 schema check; raises _ResultInvalid on anything malformed.
+
+    done requires ``raw``: a size-bounded string holding one JSON
+    object (ReAct tool_call/final_response or extraction). failed is
+    only genuine transport failure and carries a short reason.
+    """
     if not isinstance(body, dict) or body.get("status") not in ("done", "failed"):
         raise _ResultInvalid("status")
-    validated: Dict[str, Any] = {
-        "status": body["status"],
-        "reply": _optional_str(body, "reply", MAX_REPLY_CHARS),
-        "transcription": _optional_str(
-            body, "transcription", MAX_TRANSCRIPTION_CHARS
-        ),
-        "reason": _optional_str(body, "reason", MAX_REASON_CHARS),
-        "extraction": None,
-    }
-    extraction = body.get("extraction")
-    if extraction is not None:
-        if not isinstance(extraction, dict):
-            raise _ResultInvalid("extraction")
-        action = extraction.get("action")
-        if not isinstance(action, str) or len(action) > MAX_NAME_CHARS:
-            raise _ResultInvalid("action")
-        validated["extraction"] = {
-            "action": action,
-            "amount": _parse_result_amount(extraction.get("amount")),
-            "account": _optional_str(extraction, "account", MAX_NAME_CHARS),
-            "category": _optional_str(extraction, "category", MAX_NAME_CHARS),
-            "to_account": _optional_str(extraction, "to_account", MAX_NAME_CHARS),
-            "note": _optional_str(extraction, "note", MAX_NOTE_CHARS),
-        }
-    return validated
+    if body["status"] == "failed":
+        reason = body.get("reason")
+        if reason is not None and (
+            not isinstance(reason, str) or len(reason) > MAX_REASON_CHARS
+        ):
+            raise _ResultInvalid("reason")
+        return {"status": "failed", "reason": reason}
+    raw = body.get("raw")
+    if not raw_protocol_is_valid(raw):
+        raise _ResultInvalid("raw")
+    return {"status": "done", "raw": raw}
 
 
 def _fail_invalid(db: Session, job_id: UUID) -> None:
@@ -350,7 +339,13 @@ async def bridge_result(
     request: Request,
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
-    """Accept a Muse result; extraction becomes a PENDING draft only."""
+    """Accept a Muse raw-protocol result for the orchestrator to parse.
+
+    No draft or ledger write happens here: the atomic claimed->done
+    transition stores the raw result, and the waiting orchestrator
+    executes tools with the job owner's user_id. A duplicate/late
+    result loses the transition and gets 409.
+    """
     try:
         parsed_id = UUID(job_id)
     except (ValueError, TypeError):
@@ -361,7 +356,6 @@ async def bridge_result(
         raise HTTPException(status_code=404, detail="Not Found")
     if not job_is_claimed_live(job):
         raise HTTPException(status_code=409, detail="Job tidak sedang diklaim.")
-    user_id = job.user_id
     db.rollback()
 
     try:
@@ -382,56 +376,8 @@ async def bridge_result(
             raise HTTPException(status_code=409, detail="Job tidak sedang diklaim.")
         return {"ok": True, "status": "failed"}
 
-    extraction = body["extraction"]
-    if extraction is None:
-        try:
-            complete_job(
-                db,
-                parsed_id,
-                {
-                    "status": "done",
-                    "reply": body["reply"],
-                    "transcription": body["transcription"],
-                },
-            )
-        except JobConflict:
-            raise HTTPException(status_code=409, detail="Job tidak sedang diklaim.")
-        return {"ok": True, "status": "done"}
-
-    # Atomic claimed->done first: only the winner creates a draft.
-    if not claim_result_win(db, parsed_id):
-        raise HTTPException(status_code=409, detail="Job tidak sedang diklaim.")
     try:
-        draft = create_draft(
-            db,
-            user_id=user_id,
-            action=extraction["action"],
-            amount=extraction["amount"],
-            account_name=extraction["account"],
-            category_name=extraction["category"],
-            to_account_name=extraction["to_account"],
-            description=extraction["note"],
-            source_channel="MUSE_BRIDGE",
-            raw_input_text=None,
-        )
-        draft_dict = serialize_draft(db, draft)
-    except DraftValidationError as exc:
-        db.rollback()
-        fail_won_result(db, parsed_id, "validation")
-        raise HTTPException(status_code=422, detail=str(exc))
-    except Exception:
-        db.rollback()
-        fail_won_result(db, parsed_id, "error")
-        raise HTTPException(status_code=500, detail="Gagal membuat draf.")
-    finish_won_result(
-        db,
-        parsed_id,
-        draft.id,
-        {
-            "status": "done",
-            "reply": body["reply"],
-            "transcription": body["transcription"],
-            "draft": draft_dict,
-        },
-    )
-    return {"ok": True, "status": "done", "draft_id": str(draft.id)}
+        complete_job(db, parsed_id, {"status": "done", "raw": body["raw"]})
+    except JobConflict:
+        raise HTTPException(status_code=409, detail="Job tidak sedang diklaim.")
+    return {"ok": True, "status": "done"}

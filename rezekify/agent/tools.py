@@ -12,6 +12,7 @@ from rezekify.db.models import Account, Category, CategoryType, Vault
 from rezekify.services.faceted_query import FacetedQueryEngine, FacetedQueryParams
 from rezekify.services.ledger import LedgerService
 from rezekify.services.runway import RunwayService
+from rezekify.services.transaction_drafts import parse_idr_amount
 from rezekify.services.vault_distribution import (
     calculate_priority_bills_distribution,
     calculate_proportional_distribution,
@@ -245,9 +246,8 @@ class SimulatePurchaseArgs(BaseModel):
             d = dict(data)
             amt = d.get("planned_amount")
             if isinstance(amt, str):
-                cleaned = amt.strip().replace("Rp", "").replace("rp", "").replace(" ", "").replace(",", "")
                 try:
-                    d["planned_amount"] = Decimal(cleaned)
+                    d["planned_amount"] = parse_idr_amount(amt)
                 except Exception:
                     pass
             elif isinstance(amt, (int, float)) and not isinstance(amt, bool):
@@ -274,9 +274,8 @@ class RecordTransactionArgs(BaseModel):
             d = dict(data)
             amt = d.get("amount")
             if isinstance(amt, str):
-                cleaned = amt.strip().replace("Rp", "").replace("rp", "").replace(" ", "").replace(",", "")
                 try:
-                    d["amount"] = Decimal(cleaned)
+                    d["amount"] = parse_idr_amount(amt)
                 except Exception:
                     pass
             elif isinstance(amt, (int, float)) and not isinstance(amt, bool):
@@ -319,24 +318,8 @@ class ManageVaultArgs(BaseModel):
                 d["strategy"] = d["strategy"].strip().lower()
             amt = d.get("amount")
             if isinstance(amt, str):
-                cleaned = amt.strip().replace("Rp", "").replace("rp", "").replace(" ", "")
-                if "." in cleaned and "," in cleaned:
-                    if cleaned.rfind(",") > cleaned.rfind("."):
-                        cleaned = cleaned.replace(".", "").replace(",", ".")
-                    else:
-                        cleaned = cleaned.replace(",", "")
-                elif "." in cleaned:
-                    parts = cleaned.split(".")
-                    if len(parts) > 2 or (len(parts) == 2 and len(parts[1]) == 3):
-                        cleaned = cleaned.replace(".", "")
-                elif "," in cleaned:
-                    parts = cleaned.split(",")
-                    if len(parts) > 2 or (len(parts) == 2 and len(parts[1]) == 3):
-                        cleaned = cleaned.replace(",", "")
-                    else:
-                        cleaned = cleaned.replace(",", ".")
                 try:
-                    d["amount"] = Decimal(cleaned)
+                    d["amount"] = parse_idr_amount(amt)
                 except Exception:
                     d["amount"] = None
             elif isinstance(amt, (int, float)) and not isinstance(amt, bool):
