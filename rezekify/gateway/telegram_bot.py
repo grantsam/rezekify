@@ -6,6 +6,7 @@ from decimal import Decimal
 import html
 import logging
 import re
+import threading
 import time
 from typing import Any, Callable, Dict, Optional, Union
 from fastapi import HTTPException
@@ -49,15 +50,31 @@ from rezekify.services.shared_ai import (
     muse_bridge_enabled,
 )
 
-# Ruling: Muse is web-only during the exhibition. Telegram never lists
-# or selects it, never marks Auto active in its place, and AI messages
-# from a Muse-selected user are rejected with an honest pointer to
-# /model or the web instead of silently spending shared quota as Auto.
-MUSE_TELEGRAM_REJECTION = (
-    "Model Muse hanya tersedia lewat web selama pameran, jadi pesan "
-    "Telegram ini tidak diproses dengan model itu dan kuota tidak "
-    "dipakai. Kirim /model untuk memilih model lain di Telegram, "
-    "atau ganti model di web."
+# Muse on Telegram (exhibition mode): listed/selectable in /model
+# only while the bridge is enabled, and AI messages run through the
+# same orchestrator + Muse bridge queue as web (shared queue cap,
+# room pool, quota, guardrail, burst limit, draft confirmation).
+# With exhibition mode off Muse is absent from /model and a stored
+# Muse selection routes as Auto, exactly like web.
+TELEGRAM_PROCESSING_PLACEHOLDER = "⏳ Sedang memproses pesan Anda, mohon tunggu…"
+# Deterministic commands answered synchronously in the webhook; every
+# AI path (free text, photo, voice) is processed in the background so
+# the webhook can ack immediately.
+DETERMINISTIC_COMMANDS = frozenset(
+    {
+        "/start",
+        "/link",
+        "/runway",
+        "/saldo",
+        "/status",
+        "/tagihan",
+        "/bills",
+        "/vaults",
+        "/help",
+        "/model",
+        "/konfirmasi",
+        "/batal",
+    }
 )
 
 
@@ -81,6 +98,51 @@ PAIRING_FAIL_WINDOW_SECONDS: float = 900.0
 def clear_dedup_cache() -> None:
     """Clear processed update ID deduplication cache (useful for testing)."""
     _processed_update_ids.clear()
+
+
+def claim_update_id(update_id: Any) -> bool:
+    """Atomically claim a Telegram update_id; False when duplicate.
+
+    The webhook claims the id before acking an AI update for
+    background processing, so a Telegram retry of the same update
+    can never enqueue a second bridge job.
+    """
+    if update_id is None:
+        return True
+    now = time.time()
+    cutoff = now - 300
+    if update_id in _processed_update_ids and _processed_update_ids[update_id] > cutoff:
+        return False
+    _processed_update_ids[update_id] = now
+    expired = [uid for uid, ts in _processed_update_ids.items() if ts <= cutoff]
+    for uid in expired:
+        del _processed_update_ids[uid]
+    if len(_processed_update_ids) > 10_000:
+        oldest_keys = sorted(
+            _processed_update_ids.keys(), key=lambda k: _processed_update_ids[k]
+        )[:5_000]
+        for uid in oldest_keys:
+            _processed_update_ids.pop(uid, None)
+    return True
+
+
+def update_is_deterministic(update_dict: Dict[str, Any]) -> bool:
+    """True when the webhook may answer synchronously (no AI call).
+
+    Deterministic commands and malformed/unsupported updates are
+    fast; free text, photos, and voice notes go to the background.
+    """
+    message = update_dict.get("message") or update_dict.get("edited_message") or {}
+    if not isinstance(message, dict):
+        return True
+    if message.get("photo") or message.get("voice") or message.get("audio"):
+        return False
+    text = message.get("text")
+    if not text:
+        return True
+    parts = str(text).strip().split()
+    cmd = parts[0].split("@")[0].lower() if parts else ""
+    return cmd in DETERMINISTIC_COMMANDS
 
 
 def escape_markdown(text: str) -> str:
@@ -238,9 +300,10 @@ def _is_model_option_active(
         if opt_shared_id is not None or active_shared_id is not None:
             return opt_shared_id == active_shared_id
         # Sentinel options (shared_model_id None): Auto vs Muse are
-        # distinct; Muse is filtered out of Telegram, and Auto is only
-        # active when the effective model really is Auto. A stored Muse
-        # selection with the bridge disabled routes as Auto.
+        # distinct, and Auto is only active when the effective model
+        # really is Auto. A stored Muse selection with the bridge
+        # disabled routes as Auto; with it enabled Muse is its own
+        # active option (handled by the model equality below).
         if opt.model == "auto":
             if settings_rec.ai_model == MUSE_MODEL_NAME:
                 return not muse_bridge_enabled()
@@ -262,6 +325,8 @@ def _format_model_option_line(idx: int, opt: Any, is_active: bool) -> str:
     if opt.source == AIProvider.SYSTEM:
         if getattr(opt, "shared_model_id", None) is None and opt.model == "auto":
             return f"[{idx}] Model Bawaan Platform — Auto (Rotasi Otomatis){badge}"
+        if _is_muse_option(opt):
+            return f"[{idx}] Muse (Agen Pameran){badge}"
         pname = html.escape(opt.profile_name, quote=False)
         model_name = html.escape(opt.model, quote=False)
         return f"[{idx}] {pname} — <code>{model_name}</code>{badge}"
@@ -387,7 +452,28 @@ class TelegramGateway:
         )
         return not msg_overridden
 
-    def _dispatch_orchestrator(
+    def _format_orchestrator_meta(self, meta: Dict[str, Any]) -> str:
+        """Formats an orchestrator result as Telegram HTML + draft/tx card."""
+        reply_html = format_telegram_html(
+            sanitize_agent_reply(str(meta.get("reply") or ""))
+        )
+        draft = meta.get("draft")
+        if isinstance(draft, dict):
+            card = format_draft_confirmation_html(draft)
+            return f"{reply_html}\n\n{card}" if reply_html else card
+        tx = meta.get("transaction")
+        if isinstance(tx, dict):
+            card = format_transaction_confirmation_html(tx, meta.get("telemetry"))
+            return f"{reply_html}\n\n{card}" if reply_html else card
+        return reply_html
+
+    @staticmethod
+    def _meta_is_infrastructure_failure(meta: Any) -> bool:
+        return isinstance(meta, dict) and bool(
+            meta.get("is_infrastructure_failure") or meta.get("bridge_fallback")
+        )
+
+    async def _dispatch_orchestrator_async(
         self,
         user_id: Any,
         text: str,
@@ -395,35 +481,46 @@ class TelegramGateway:
         mime_type: Optional[str] = None,
         reserved_shared: bool = False,
     ) -> str:
-        """Invokes orchestrator and formats response as Telegram HTML with optional tx card."""
-        if is_muse_model_active(self.db, user_id):
-            return format_telegram_html(MUSE_TELEGRAM_REJECTION)
+        """Invokes the orchestrator seam and formats the Telegram reply.
+
+        Muse is async-only (long-poll bridge), so Telegram uses the
+        same async orchestrator paths as web: chat loop, receipt
+        extraction, shared queue/rooms/quota. Legacy sync mocks of
+        handle_message/extract_entities keep working via a thread.
+        """
         call_kwargs: dict[str, Any] = {}
         if image_bytes is not None:
             call_kwargs["image_bytes"] = image_bytes
             if mime_type and mime_type != "image/jpeg":
                 call_kwargs["mime_type"] = mime_type
         try:
-            if not self._should_use_meta_handler():
-                raw = self.orchestrator.handle_message(user_id, text, **call_kwargs)
+            if is_muse_model_active(self.db, user_id):
+                meta = await self.orchestrator.handle_message_async(
+                    user_id, text, **call_kwargs
+                )
+            elif not self._should_use_meta_handler():
+                raw = await asyncio.to_thread(
+                    self.orchestrator.handle_message, user_id, text, **call_kwargs
+                )
                 return format_telegram_html(sanitize_agent_reply(str(raw or "")))
-            meta = self.orchestrator.handle_message_with_meta(user_id, text, **call_kwargs)
+            elif self.orchestrator._is_extract_entities_mocked():
+                meta = await asyncio.to_thread(
+                    self.orchestrator.handle_message_with_meta,
+                    user_id,
+                    text,
+                    **call_kwargs,
+                )
+            else:
+                meta = await self.orchestrator.handle_message_async(
+                    user_id, text, **call_kwargs
+                )
         except Exception:
             if reserved_shared:
                 refund_shared_quota(self.db, user_id)
             raise
-        if reserved_shared and isinstance(meta, dict) and meta.get("is_infrastructure_failure"):
+        if reserved_shared and self._meta_is_infrastructure_failure(meta):
             refund_shared_quota(self.db, user_id)
-        reply_html = format_telegram_html(sanitize_agent_reply(str(meta.get("reply") or "")))
-        draft = meta.get("draft")
-        if isinstance(draft, dict):
-            card = format_draft_confirmation_html(draft)
-            return f"{reply_html}\n\n{card}" if reply_html else card
-        tx = meta.get("transaction")
-        if meta.get("is_autonomous") and isinstance(tx, dict):
-            card = format_transaction_confirmation_html(tx, meta.get("telemetry"))
-            return f"{reply_html}\n\n{card}" if reply_html else card
-        return reply_html
+        return self._format_orchestrator_meta(meta)
 
     def _guard_ai_request(
         self,
@@ -432,9 +529,12 @@ class TelegramGateway:
         is_media: bool,
         text: Optional[str],
     ) -> tuple[Optional[str], bool]:
-        """Enforces cross-channel burst limit, Layer 1 guardrail, and Shared daily quota."""
-        if is_muse_model_active(self.db, user.id):
-            return format_telegram_html(MUSE_TELEGRAM_REJECTION), False
+        """Enforces cross-channel burst limit, Layer 1 guardrail, and Shared daily quota.
+
+        Muse requests pass the same guard as every shared model:
+        burst limit, guardrail, and one reserved shared-quota unit
+        per request (refunded on bridge fallback).
+        """
         config = get_or_create_platform_config(self.db)
         is_byok = is_user_using_byok(self.db, user.id)
         retry_after = check_burst_rate_limit(
@@ -512,10 +612,12 @@ class TelegramGateway:
         """Lists saved AI models or switches the user's active model via /model."""
         settings_rec = _get_or_create_settings(self.db, user.id)
         profiles = _load_byok_profiles(settings_rec)
+        # Muse is listed/selectable only while exhibition mode (the
+        # bridge) is on; off means the old listing without it.
         options = [
             opt
             for opt in _build_available_models(profiles, db=self.db)
-            if not _is_muse_option(opt)
+            if muse_bridge_enabled() or not _is_muse_option(opt)
         ]
         if not args:
             return self._render_model_list(settings_rec, profiles, options)
@@ -582,7 +684,41 @@ class TelegramGateway:
             self.db.rollback()
             return f"❌ {html.escape(str(exc), quote=False)}"
 
+    @staticmethod
+    def _run_sync(coro_factory: Callable[[], Any]) -> Any:
+        """Runs an async gateway core from a sync caller.
+
+        Muse processing is async (long-poll wait); sync entry points
+        (direct callers, deterministic webhook commands) block on it
+        here, while the webhook AI path runs the async core in a
+        background task instead.
+        """
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(coro_factory())
+        result: dict[str, Any] = {}
+
+        def _target() -> None:
+            try:
+                result["value"] = asyncio.run(coro_factory())
+            except BaseException as exc:  # noqa: BLE001 - re-raised below
+                result["error"] = exc
+
+        thread = threading.Thread(target=_target, daemon=True)
+        thread.start()
+        thread.join()
+        if "error" in result:
+            raise result["error"]
+        return result.get("value")
+
     def process_text_message(self, chat_id: int, text: str) -> str:
+        """Sync wrapper over process_text_message_async."""
+        return self._run_sync(
+            lambda: self.process_text_message_async(chat_id=chat_id, text=text)
+        )
+
+    async def process_text_message_async(self, chat_id: int, text: str) -> str:
         """Handles incoming text messages, pairing commands, model switches, and runway inquiries."""
         cleaned_text = text.strip()
         parts = cleaned_text.split()
@@ -598,7 +734,7 @@ class TelegramGateway:
             )
 
         if cmd in ("/runway", "/saldo", "/status"):
-            return self._dispatch_orchestrator(user.id, "cek runway")
+            return await self._dispatch_orchestrator_async(user.id, "cek runway")
         if cmd in ("/tagihan", "/bills"):
             return self.handle_upcoming_bills_inquiry(user.id)
         if cmd == "/vaults":
@@ -615,7 +751,7 @@ class TelegramGateway:
         )
         if blocked_reply is not None:
             return blocked_reply
-        return self._dispatch_orchestrator(
+        return await self._dispatch_orchestrator_async(
             user.id, cleaned_text, reserved_shared=reserved_shared
         )
 
@@ -628,7 +764,21 @@ class TelegramGateway:
     def process_photo_message(
         self, chat_id: int, image_bytes: bytes, caption: Optional[str] = None
     ) -> str:
-        """Handles incoming receipt photo messages for OCR extraction."""
+        """Sync wrapper over process_photo_message_async."""
+        return self._run_sync(
+            lambda: self.process_photo_message_async(
+                chat_id=chat_id, image_bytes=image_bytes, caption=caption
+            )
+        )
+
+    async def process_photo_message_async(
+        self, chat_id: int, image_bytes: bytes, caption: Optional[str] = None
+    ) -> str:
+        """Handles incoming receipt photo messages for OCR extraction.
+
+        Muse receipt jobs carry the photo behind the bridge's signed
+        media URL, exactly like web receipt upload.
+        """
         user = self.db.query(User).filter_by(telegram_chat_id=chat_id).first()
         if not user:
             return "Akun belum terhubung. Ambil kode di Dashboard Web lalu kirim <code>/link KODE</code>."
@@ -649,7 +799,7 @@ class TelegramGateway:
         if blocked_reply is not None:
             return blocked_reply
 
-        return self._dispatch_orchestrator(
+        return await self._dispatch_orchestrator_async(
             user.id,
             caption or "struk belanja",
             image_bytes=clean_bytes,
@@ -660,7 +810,21 @@ class TelegramGateway:
     def process_voice_message(
         self, chat_id: int, audio_bytes: bytes, caption: Optional[str] = None
     ) -> str:
-        """Handles incoming voice note messages for audio transcription and expense logging."""
+        """Sync wrapper over process_voice_message_async."""
+        return self._run_sync(
+            lambda: self.process_voice_message_async(
+                chat_id=chat_id, audio_bytes=audio_bytes, caption=caption
+            )
+        )
+
+    async def process_voice_message_async(
+        self, chat_id: int, audio_bytes: bytes, caption: Optional[str] = None
+    ) -> str:
+        """Handles incoming voice note messages for audio transcription and expense logging.
+
+        Muse voice jobs carry the audio behind the bridge's signed
+        media URL, exactly like web voice upload.
+        """
         user = self.db.query(User).filter_by(telegram_chat_id=chat_id).first()
         if not user:
             return (
@@ -688,17 +852,43 @@ class TelegramGateway:
             return blocked_reply
 
         try:
-            result = self.orchestrator.handle_voice(
-                user_id=user.id,
-                audio_bytes=audio_bytes,
-                caption=caption,
-                mime_type=normalized_mime,
+            voice_async = getattr(self.orchestrator, "handle_voice_async", None)
+            voice_async_overridden = (
+                "handle_voice_async" in getattr(self.orchestrator, "__dict__", {})
+                or getattr(voice_async, "__func__", voice_async)
+                is not AgentOrchestrator.handle_voice_async
             )
+            voice_sync = getattr(self.orchestrator, "handle_voice", None)
+            voice_sync_overridden = (
+                "handle_voice" in getattr(self.orchestrator, "__dict__", {})
+                or getattr(voice_sync, "__func__", voice_sync)
+                is not AgentOrchestrator.handle_voice
+                or hasattr(voice_sync, "mock_calls")
+            )
+            if (
+                not is_muse_model_active(self.db, user.id)
+                and voice_sync_overridden
+                and not voice_async_overridden
+            ):
+                result = await asyncio.to_thread(
+                    self.orchestrator.handle_voice,
+                    user_id=user.id,
+                    audio_bytes=audio_bytes,
+                    caption=caption,
+                    mime_type=normalized_mime,
+                )
+            else:
+                result = await self.orchestrator.handle_voice_async(
+                    user_id=user.id,
+                    audio_bytes=audio_bytes,
+                    caption=caption,
+                    mime_type=normalized_mime,
+                )
         except Exception:
             if reserved_shared:
                 refund_shared_quota(self.db, user.id)
             raise
-        if reserved_shared and isinstance(result, dict) and result.get("is_infrastructure_failure"):
+        if reserved_shared and self._meta_is_infrastructure_failure(result):
             refund_shared_quota(self.db, user.id)
         if not result.get("success") or not result.get("transcription"):
             return format_telegram_html(
@@ -718,81 +908,121 @@ class TelegramGateway:
         """Clear processed update ID deduplication cache."""
         clear_dedup_cache()
 
-    def handle_update(self, update_dict: Dict[str, Any]) -> str:
-        """Parses a generic Telegram webhook update JSON dictionary (text, photo, or voice)."""
-        update_id = update_dict.get("update_id")
-        if update_id is not None:
-            now = time.time()
-            cutoff = now - 300
-            if update_id in _processed_update_ids and _processed_update_ids[update_id] > cutoff:
-                return "Update sudah diproses sebelumnya (duplikat)."
-            _processed_update_ids[update_id] = now
-            expired = [uid for uid, ts in _processed_update_ids.items() if ts <= cutoff]
-            for uid in expired:
-                del _processed_update_ids[uid]
-
-            MAX_DEDUP_CACHE = 10_000
-            if len(_processed_update_ids) > MAX_DEDUP_CACHE:
-                # Evict oldest half
-                oldest_keys = sorted(_processed_update_ids.keys(), key=lambda k: _processed_update_ids[k])[:MAX_DEDUP_CACHE // 2]
-                for uid in oldest_keys:
-                    _processed_update_ids.pop(uid, None)
-
-        message = update_dict.get("message") or update_dict.get("edited_message", {})
+    @staticmethod
+    def _parse_update(
+        update_dict: Dict[str, Any],
+    ) -> tuple[Optional[str], Optional[int], Dict[str, Any]]:
+        """(kind, chat_id, payload) for text/photo/voice updates."""
+        message = update_dict.get("message") or update_dict.get("edited_message") or {}
+        if not isinstance(message, dict):
+            return None, None, {}
         chat = message.get("chat", {})
-        chat_id = chat.get("id")
+        chat_id = chat.get("id") if isinstance(chat, dict) else None
         if not chat_id:
-            return "Data pesan Telegram tidak lengkap."
-
+            return None, None, {}
         text = message.get("text")
         if text:
-            return self.process_text_message(chat_id=chat_id, text=text)
-
+            return "text", chat_id, {"text": text}
         photos = message.get("photo")
         if photos and isinstance(photos, list):
-            # Select highest-resolution photo (by file_size or width*height)
             highest_photo = max(
                 photos,
-                key=lambda p: p.get("file_size", 0) or (p.get("width", 0) * p.get("height", 0)),
+                key=lambda p: p.get("file_size", 0)
+                or (p.get("width", 0) * p.get("height", 0)),
             )
-            image_bytes = (
-                highest_photo.get("image_bytes")
+            return "photo", chat_id, {
+                "image_bytes": highest_photo.get("image_bytes")
                 or highest_photo.get("bytes")
-                or message.get("image_bytes")
-            )
-            if not image_bytes and self.photo_downloader:
-                file_id = highest_photo.get("file_id")
-                if file_id:
-                    image_bytes = self.photo_downloader(file_id)
-
-            if not image_bytes:
-                return "Gagal memproses foto: data gambar tidak ditemukan."
-
-            caption = message.get("caption")
-            return self.process_photo_message(
-                chat_id=chat_id, image_bytes=image_bytes, caption=caption
-            )
-
+                or message.get("image_bytes"),
+                "file_id": highest_photo.get("file_id"),
+                "caption": message.get("caption"),
+            }
         voice = message.get("voice") or message.get("audio")
         if voice and isinstance(voice, dict):
-            audio_bytes = (
-                voice.get("audio_bytes")
+            return "voice", chat_id, {
+                "audio_bytes": voice.get("audio_bytes")
                 or voice.get("bytes")
-                or message.get("audio_bytes")
-            )
-            if not audio_bytes and self.voice_downloader:
-                file_id = voice.get("file_id")
-                if file_id:
-                    audio_bytes = self.voice_downloader(file_id)
+                or message.get("audio_bytes"),
+                "file_id": voice.get("file_id"),
+                "caption": message.get("caption"),
+            }
+        return "unsupported", chat_id, {}
 
+    def handle_update(
+        self, update_dict: Dict[str, Any], *, already_claimed: bool = False
+    ) -> str:
+        """Parses a Telegram webhook update (text, photo, or voice), sync.
+
+        ``already_claimed`` skips the dedup claim when the webhook
+        already claimed this update_id before acking.
+        """
+        if not already_claimed and not claim_update_id(update_dict.get("update_id")):
+            return "Update sudah diproses sebelumnya (duplikat)."
+        kind, chat_id, data = self._parse_update(update_dict)
+        if kind is None or chat_id is None:
+            return "Data pesan Telegram tidak lengkap."
+        if kind == "text":
+            return self.process_text_message(chat_id=chat_id, text=data["text"])
+        if kind == "photo":
+            image_bytes = data["image_bytes"]
+            if not image_bytes and self.photo_downloader and data["file_id"]:
+                image_bytes = self.photo_downloader(data["file_id"])
+            if not image_bytes:
+                return "Gagal memproses foto: data gambar tidak ditemukan."
+            return self.process_photo_message(
+                chat_id=chat_id, image_bytes=image_bytes, caption=data["caption"]
+            )
+        if kind == "voice":
+            audio_bytes = data["audio_bytes"]
+            if not audio_bytes and self.voice_downloader and data["file_id"]:
+                audio_bytes = self.voice_downloader(data["file_id"])
             if not audio_bytes:
                 return "Gagal memproses pesan suara: data audio tidak ditemukan."
-
-            caption = message.get("caption")
             return self.process_voice_message(
-                chat_id=chat_id, audio_bytes=audio_bytes, caption=caption
+                chat_id=chat_id, audio_bytes=audio_bytes, caption=data["caption"]
             )
+        return "Jenis pesan ini belum didukung. Kirim teks transaksi, foto struk, atau pesan suara."
 
+    async def handle_update_async(
+        self, update_dict: Dict[str, Any], *, already_claimed: bool = False
+    ) -> str:
+        """Async update handling for the webhook background task.
+
+        Media downloads run in a thread; AI processing (including the
+        Muse bridge wait) never blocks the webhook ack, which has
+        already been sent by the time this runs.
+        """
+        if not already_claimed and not claim_update_id(update_dict.get("update_id")):
+            return "Update sudah diproses sebelumnya (duplikat)."
+        kind, chat_id, data = self._parse_update(update_dict)
+        if kind is None or chat_id is None:
+            return "Data pesan Telegram tidak lengkap."
+        if kind == "text":
+            return await self.process_text_message_async(
+                chat_id=chat_id, text=data["text"]
+            )
+        if kind == "photo":
+            image_bytes = data["image_bytes"]
+            if not image_bytes and self.photo_downloader and data["file_id"]:
+                image_bytes = await asyncio.to_thread(
+                    self.photo_downloader, data["file_id"]
+                )
+            if not image_bytes:
+                return "Gagal memproses foto: data gambar tidak ditemukan."
+            return await self.process_photo_message_async(
+                chat_id=chat_id, image_bytes=image_bytes, caption=data["caption"]
+            )
+        if kind == "voice":
+            audio_bytes = data["audio_bytes"]
+            if not audio_bytes and self.voice_downloader and data["file_id"]:
+                audio_bytes = await asyncio.to_thread(
+                    self.voice_downloader, data["file_id"]
+                )
+            if not audio_bytes:
+                return "Gagal memproses pesan suara: data audio tidak ditemukan."
+            return await self.process_voice_message_async(
+                chat_id=chat_id, audio_bytes=audio_bytes, caption=data["caption"]
+            )
         return "Jenis pesan ini belum didukung. Kirim teks transaksi, foto struk, atau pesan suara."
 
 

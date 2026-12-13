@@ -42,6 +42,7 @@ from rezekify.services.bridge_jobs import (
     expire_job_on_timeout,
     expire_stale_jobs,
     get_job,
+    release_room_binding,
 )
 
 FALLBACK_REPLY = (
@@ -93,18 +94,28 @@ def muse_fallback_result() -> Dict[str, Any]:
 
 
 def _poll_job_snapshot(bind, job_id: UUID):
-    """(status, result_json) read on a fresh session; safe in a thread.
+    """(status, result_json, claimed_by_room) on a fresh session.
 
     Sessions are not thread-safe, so each poll opens its own session on
     the same bind/engine (same pool) and closes it before returning;
-    no connection is held across the poll sleep.
+    no connection is held across the poll sleep. claimed_by_room is
+    how the runner learns which room took hop 1, so the next hop can
+    be reserved for that same room (room affinity).
     """
     session = sessionmaker(bind=bind)()
     try:
         job = get_job(session, job_id)
         if job is None:
-            return None, None
-        return job.status, job.result_json
+            return None, None, None
+        return job.status, job.result_json, job.claimed_by_room
+    finally:
+        session.close()
+
+
+def _release_binding(bind, room, chain_id) -> None:
+    session = sessionmaker(bind=bind)()
+    try:
+        release_room_binding(session, room, chain_id)
     finally:
         session.close()
 
@@ -180,6 +191,7 @@ async def run_muse_job(
     media_bytes: Optional[bytes] = None,
     media_mime: Optional[str] = None,
     deadline_monotonic: Optional[float] = None,
+    chain: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Enqueue one Muse job and wait for its raw protocol result.
 
@@ -187,7 +199,20 @@ async def run_muse_job(
     visitor request's total wait deadline (time.monotonic clock),
     shared across ReAct hops; a fresh BRIDGE_WAIT_SECONDS budget is
     used when the caller does not supply one (single-job modalities).
+
+    ``chain`` is the orchestrator's per-request affinity holder,
+    shared across hops: the runner stamps chain_id on every hop,
+    learns the room that claimed hop 1, and reserves each next hop
+    for that room. The orchestrator releases the binding when the
+    loop ends (final/ceiling/error). Without a chain holder this is
+    a single-job request (receipt/voice) and the runner releases the
+    binding itself. A failed/expired/timed-out hop ends the chain,
+    so its binding is released here either way.
     """
+    own_chain = chain is None
+    if chain is None:
+        chain = {}
+    chain.setdefault("chain_id", uuid.uuid4().hex)
     deadline = (
         deadline_monotonic
         if deadline_monotonic is not None
@@ -213,6 +238,10 @@ async def run_muse_job(
             payload=payload,
             idempotency_key=uuid.uuid4().hex,
             deadline_at=utc_now() + timedelta(seconds=remaining),
+            chain_id=chain["chain_id"],
+            # "room" present (even "" for anonymous) reserves this hop
+            # for the room that claimed hop 1; absent = unbound.
+            affinity_room=chain["room"] if "room" in chain else None,
         )
     except (QueueFull, UserJobActive):
         return muse_fallback_result()
@@ -222,22 +251,42 @@ async def run_muse_job(
     while True:
         # Sync DB poll runs in a worker thread with its own session so
         # the event loop is never blocked by the query.
-        status, result_json = await asyncio.to_thread(
+        status, result_json, claimed_by_room = await asyncio.to_thread(
             _poll_job_snapshot, bind, job_id
         )
+        if claimed_by_room is not None:
+            chain["room"] = claimed_by_room
         if status == "done" and result_json is not None:
             parsed = _parse_raw_result(result_json)
             await asyncio.to_thread(_clear_result, bind, job_id)
             if parsed is None:
+                # Malformed protocol ends the chain; free the room.
+                if "room" in chain:
+                    await asyncio.to_thread(
+                        _release_binding, bind, chain["room"], chain["chain_id"]
+                    )
                 return muse_fallback_result()
+            if own_chain and "room" in chain:
+                await asyncio.to_thread(
+                    _release_binding, bind, chain["room"], chain["chain_id"]
+                )
             return parsed
         if status in ("failed", "expired"):
             await asyncio.to_thread(_clear_result, bind, job_id)
+            if "room" in chain:
+                await asyncio.to_thread(
+                    _release_binding, bind, chain["room"], chain["chain_id"]
+                )
             return muse_fallback_result()
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             # Expire queued AND claimed: a late result then gets 409
             # instead of acting after the visitor already fell back.
+            # Expiring also releases the room binding.
             await asyncio.to_thread(_expire_on_timeout, bind, job_id)
+            if "room" in chain:
+                await asyncio.to_thread(
+                    _release_binding, bind, chain["room"], chain["chain_id"]
+                )
             return muse_fallback_result()
         await asyncio.sleep(min(POLL_INTERVAL_SECONDS, remaining))
