@@ -234,6 +234,7 @@ jobs:
           docker compose -f docker-compose.backend.yml build backend
           docker builder prune -af >/dev/null
           docker compose -f docker-compose.backend.yml up -d --remove-orphans
+          docker compose -f docker-compose.backend.yml exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile </dev/null
           docker compose -f docker-compose.backend.yml ps
 
           for attempt in $(seq 1 12); do
@@ -263,18 +264,19 @@ jobs:
             done
           fi
 
-          # Verify Caddy 1-door enforcement & TLS readiness
+          # Verify Caddy 1-door enforcement, bridge route, & TLS readiness
           for attempt in $(seq 1 12); do
             unauth_code=$(curl -sS -o /dev/null -w '%{http_code}' "https://${APP_DOMAIN}/healthz" || echo "000")
             auth_code=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-Gateway-Secret: ${GATEWAY_SECRET}" "https://${APP_DOMAIN}/healthz" || echo "000")
-            if [ "$unauth_code" = "403" ] && [ "$auth_code" = "200" ]; then
-              echo "Verified 1-door enforcement: direct access=$unauth_code, gateway access=$auth_code"
+            bridge_code=$(curl -sS -o /dev/null -w '%{http_code}' "https://${APP_DOMAIN}/api/v1/bridge/next?wait=0" || echo "000")
+            if [ "$unauth_code" = "403" ] && [ "$auth_code" = "200" ] && { [ "$bridge_code" = "401" ] || [ "$bridge_code" = "404" ]; }; then
+              echo "Verified 1-door + bridge routing: direct=$unauth_code, gateway=$auth_code, bridge=$bridge_code"
               exit 0
             fi
             sleep 5
           done
 
-          echo "ERROR: 1-door HTTPS verification failed (unauth=$unauth_code, auth=$auth_code)."
+          echo "ERROR: 1-door/bridge HTTPS verification failed (unauth=$unauth_code, auth=$auth_code, bridge=$bridge_code)."
           docker compose -f docker-compose.backend.yml logs --tail=50 caddy backend
           exit 1
           EOF
