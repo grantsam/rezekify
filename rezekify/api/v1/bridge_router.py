@@ -20,6 +20,11 @@ HMAC signature over the query string. Reconnecting with the same room
 supersedes that room's older poll instead of taking a second slot; no
 room code is one shared anonymous slot. A further distinct room is
 rejected with 429 and the active listeners are untouched.
+
+Room affinity: claiming hop 1 of a visitor request binds the room to
+that chain; its next poll may only claim the chain's next hop, never
+another user's job, until the chain ends (final/timeout/failed/lease
+expiry). A free room may not steal a hop reserved for a bound room.
 """
 
 import asyncio
@@ -179,7 +184,9 @@ def _poll_next_once(bind, room: Optional[str], generation: int):
     try:
         if not listener_is_current(session, room, generation):
             return "superseded", None
-        job = claim_next_job(session, lease_seconds=settings.BRIDGE_LEASE_SECONDS)
+        job = claim_next_job(
+            session, lease_seconds=settings.BRIDGE_LEASE_SECONDS, room=room
+        )
         if job is not None:
             return "job", _job_payload(job)
         return "empty", None
@@ -198,15 +205,17 @@ async def bridge_next(
     """Long-poll for the next job; claims it atomically when one arrives.
 
     ``room`` identifies the Muse room holding this poll (see module
-    docstring for the cap/supersede rules). DB work runs via
-    asyncio.to_thread with a fresh session per poll so the event loop
-    is never blocked by sync queries. The slot is released when the
-    poll returns (job claimed, empty, or superseded), so a room that
-    finished a request frees its slot for the next room immediately;
-    a room reconnecting for the next ReAct hop re-registers and may
-    briefly see 429 if other rooms took the slots meanwhile, in which
-    case it should retry with backoff (another room claiming the hop
-    is also correct: the payload is self-contained).
+    docstring for the cap/supersede/affinity rules): a room bound to
+    a request chain only receives that chain's next hop, a free room
+    receives a new job. DB work runs via asyncio.to_thread with a
+    fresh session per poll so the event loop is never blocked by
+    sync queries. The slot is released when the poll returns (job
+    claimed, empty, or superseded), so a room that finished a
+    request frees its slot for the next room immediately; a room
+    reconnecting for the next ReAct hop re-registers and may briefly
+    see 429 if other rooms took the slots meanwhile, in which case
+    it should retry with backoff (its hop stays reserved for it
+    during the affinity window).
     """
     if room is not None and not _ROOM_RE.match(room):
         raise HTTPException(status_code=422, detail="Kode room tidak valid.")
@@ -337,6 +346,7 @@ def _fail_invalid(db: Session, job_id: UUID) -> None:
 async def bridge_result(
     job_id: str,
     request: Request,
+    room: Optional[str] = Query(None),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     """Accept a Muse raw-protocol result for the orchestrator to parse.
@@ -344,8 +354,14 @@ async def bridge_result(
     No draft or ledger write happens here: the atomic claimed->done
     transition stores the raw result, and the waiting orchestrator
     executes tools with the job owner's user_id. A duplicate/late
-    result loses the transition and gets 409.
+    result loses the transition and gets 409. ``room`` is optional
+    for legacy listeners; when sent (HMAC-signed in the query), it
+    must match the room that claimed the job, so a room whose lease
+    lapsed and whose hop was reclaimed by another room cannot
+    complete that hop late.
     """
+    if room is not None and not _ROOM_RE.match(room):
+        raise HTTPException(status_code=422, detail="Kode room tidak valid.")
     try:
         parsed_id = UUID(job_id)
     except (ValueError, TypeError):
@@ -356,6 +372,8 @@ async def bridge_result(
         raise HTTPException(status_code=404, detail="Not Found")
     if not job_is_claimed_live(job):
         raise HTTPException(status_code=409, detail="Job tidak sedang diklaim.")
+    if room is not None and job.claimed_by_room not in (None, "", room):
+        raise HTTPException(status_code=409, detail="Job diklaim room lain.")
     db.rollback()
 
     try:

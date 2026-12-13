@@ -157,6 +157,25 @@ AGENT_TOOL_DEFINITIONS: List[Dict[str, Any]] = [
         },
     },
     {
+        "name": "create_category",
+        "description": "Creates a transaction category for the user (idempotent: an existing category with the same name and type is returned unchanged). Call this before record_transaction when the category the user named does not exist yet; never tell the user to create it manually. Accounts cannot be created with this tool.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "Category name as named by the user (e.g. Pulsa, Makanan & Minuman). Max 50 characters.",
+                },
+                "category_type": {
+                    "type": "string",
+                    "enum": ["EXPENSE", "INCOME"],
+                    "description": "EXPENSE for spending categories, INCOME for earning categories. Default: EXPENSE.",
+                },
+            },
+            "required": ["name"],
+        },
+    },
+    {
         "name": "manage_vault",
         "description": "Kelola pos alokasi dana dan sinking fund (vault): nabung/deposit dana, bayar tagihan (dengan pembukuan otomatis), kunci/buka vault, periksa status vault, atau distribusi dana lump-sum ke banyak vault sekaligus.",
         "parameters": {
@@ -299,6 +318,23 @@ class RecordTransactionArgs(BaseModel):
         return self
 
 
+class CreateCategoryArgs(BaseModel):
+    name: Any = None
+    category_type: Any = "EXPENSE"
+
+    @model_validator(mode="before")
+    @classmethod
+    def sanitize_arguments(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            d = dict(data)
+            if not d.get("name"):
+                d["name"] = d.get("category_name") or d.get("category")
+            if not d.get("category_type"):
+                d["category_type"] = d.get("type") or "EXPENSE"
+            return d
+        return data
+
+
 class ManageVaultArgs(BaseModel):
     action: str
     vault_name: Optional[str] = None
@@ -348,6 +384,7 @@ class AgentToolDispatcher:
                 "get_runway_telemetry",
                 "simulate_purchase",
                 "record_transaction",
+                "create_category",
                 "manage_vault",
             }:
                 user_id, tool_name = tool_name, user_id
@@ -366,6 +403,8 @@ class AgentToolDispatcher:
                 return self._dispatch_simulate_purchase(user_id, arguments)
             elif tool_name == "record_transaction":
                 return self._dispatch_record_transaction(user_id, arguments)
+            elif tool_name == "create_category":
+                return self._dispatch_create_category(user_id, arguments)
             elif tool_name == "manage_vault":
                 return self._dispatch_manage_vault(user_id, arguments)
             else:
@@ -510,6 +549,49 @@ class AgentToolDispatcher:
             "message": msg,
             "draft": draft_dict,
             "transaction": None,
+        }
+
+    def _dispatch_create_category(self, user_id: UUID, arguments: Dict[str, Any]) -> Dict[str, Any]:
+        """Create a category deterministically for this user only.
+
+        Idempotent on (user, name case-insensitive, type): calling it
+        before record_transaction is always safe and never duplicates
+        or touches another user's categories.
+        """
+        from rezekify.services.categories import (
+            CategoryValidationError,
+            create_category_idempotent,
+        )
+
+        validated = CreateCategoryArgs(**arguments)
+        try:
+            category, created = create_category_idempotent(
+                self.db, user_id, validated.name, validated.category_type
+            )
+        except CategoryValidationError as exc:
+            self.db.rollback()
+            return {"status": "error", "message": str(exc), "error": str(exc)}
+        cat_type = (
+            category.category_type.value
+            if isinstance(category.category_type, CategoryType)
+            else str(category.category_type)
+        )
+        message = (
+            f"Kategori '{category.name}' ({cat_type}) dibuat. "
+            "Lanjutkan dengan record_transaction memakai kategori ini."
+            if created
+            else f"Kategori '{category.name}' ({cat_type}) sudah ada. "
+            "Lanjutkan dengan record_transaction memakai kategori ini."
+        )
+        return {
+            "status": "success",
+            "created": created,
+            "message": message,
+            "category": {
+                "id": str(category.id),
+                "name": category.name,
+                "category_type": cat_type,
+            },
         }
 
     def _dispatch_manage_vault(self, user_id: UUID, arguments: Dict[str, Any]) -> Dict[str, Any]:

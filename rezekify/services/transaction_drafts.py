@@ -73,7 +73,11 @@ def _resolve_account(db: Session, user_id: UUID, name: Optional[str], label: str
 
 
 def _resolve_category(
-    db: Session, user_id: UUID, name: Optional[str], cat_type: CategoryType
+    db: Session,
+    user_id: UUID,
+    name: Optional[str],
+    cat_type: CategoryType,
+    create_missing: bool = False,
 ) -> Category:
     cleaned = _clean_name(name)
     if not cleaned:
@@ -109,9 +113,28 @@ def _resolve_category(
         raise DraftValidationError(
             f"Kategori '{cleaned}' ambigu, cocok dengan beberapa kategori: {names}. Sebutkan kategori yang persis."
         )
+    if create_missing:
+        # Extraction paths (receipt/voice) have no tool loop, so the
+        # deterministic backend creates the named category here --
+        # after the account gate already passed -- instead of
+        # failing the draft. Validated and user-scoped; accounts are
+        # never auto-created. Ambiguous names above still reject.
+        from rezekify.services.categories import (
+            CategoryValidationError,
+            create_category_idempotent,
+        )
+
+        try:
+            category, _created = create_category_idempotent(
+                db, user_id, cleaned, cat_type
+            )
+        except CategoryValidationError as exc:
+            raise DraftValidationError(str(exc))
+        return category
     raise DraftValidationError(
         f"Kategori '{cleaned}' tidak ditemukan di daftar kategori Anda. "
-        "Transaksi tidak dicatat; buat kategorinya dulu atau sebutkan kategori yang sudah ada."
+        "Transaksi tidak dicatat; panggil tool create_category untuk membuat "
+        "kategorinya, lalu ulangi record_transaction."
     )
 
 
@@ -184,11 +207,16 @@ def create_draft(
     to_account_name: Optional[str] = None,
     source_channel: str = "WEB_AI",
     raw_input_text: Optional[str] = None,
+    create_missing_category: bool = False,
 ) -> TransactionDraft:
     """Validate an AI proposal semantically and store it as a PENDING draft.
 
-    Raises DraftValidationError with a clear reason; nothing is written to
-    the ledger and no account or category is invented or auto-created.
+    Raises DraftValidationError with a clear reason; nothing is written
+    to the ledger and no account is invented or auto-created. With
+    ``create_missing_category`` (receipt/voice extraction, which has
+    no tool loop) a named-but-missing category is created
+    deterministically after the account gate passes; the chat tool
+    path leaves it off and uses the explicit create_category tool.
     """
     normalized = (action or "").strip().lower()
     if normalized not in VALID_ACTIONS:
@@ -199,9 +227,15 @@ def create_draft(
     category: Optional[Category] = None
     to_account: Optional[Account] = None
     if normalized == "expense":
-        category = _resolve_category(db, user_id, category_name, CategoryType.EXPENSE)
+        category = _resolve_category(
+            db, user_id, category_name, CategoryType.EXPENSE,
+            create_missing=create_missing_category,
+        )
     elif normalized == "income":
-        category = _resolve_category(db, user_id, category_name, CategoryType.INCOME)
+        category = _resolve_category(
+            db, user_id, category_name, CategoryType.INCOME,
+            create_missing=create_missing_category,
+        )
     else:
         to_account = _resolve_account(db, user_id, to_account_name, "Akun tujuan transfer")
         if to_account.id == account.id:

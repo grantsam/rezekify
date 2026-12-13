@@ -81,7 +81,29 @@ def test_telegram_webhook_empty_payload(client):
     assert "Data pesan Telegram tidak lengkap" in data["result"]
 
 
-def test_telegram_webhook_unlinked_user(client):
+def test_telegram_webhook_unlinked_user(client, db_session, monkeypatch):
+    # AI text is acked immediately and processed in the background;
+    # the unlinked reply arrives as a Telegram message, not in the
+    # webhook response body.
+    from sqlalchemy.orm import sessionmaker
+
+    from rezekify.api.v1 import gateway_router
+    from rezekify.core.config import settings
+    from rezekify.gateway.telegram_bot import clear_dedup_cache
+
+    clear_dedup_cache()
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "live-bot-token")
+    sent = []
+    monkeypatch.setattr(
+        gateway_router,
+        "send_telegram_message",
+        lambda chat_id, text: sent.append((chat_id, text)) or True,
+    )
+    monkeypatch.setattr(
+        gateway_router,
+        "_session_factory",
+        sessionmaker(bind=db_session.get_bind()),
+    )
     payload = {
         "update_id": 10002,
         "message": {
@@ -94,7 +116,9 @@ def test_telegram_webhook_unlinked_user(client):
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "ok"
-    assert "belum terhubung" in data["result"]
+    assert data["result"] == "accepted"
+    assert "memproses" in sent[0][1].lower()
+    assert "belum terhubung" in sent[1][1]
 
 
 def test_telegram_webhook_secret_constant_time_comparison(client, monkeypatch):

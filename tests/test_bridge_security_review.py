@@ -344,9 +344,12 @@ def test_poll_intervals_and_fresh_session_helpers(db_session, db_engine, muse_us
         payload={"system_prompt": "kopilot", "text": "PENGGUNA: halo"},
         idempotency_key="poll-helper",
     )
-    status, result_json = bridge_visitor._poll_job_snapshot(db_engine, job.id)
+    status, result_json, claimed_by_room = bridge_visitor._poll_job_snapshot(
+        db_engine, job.id
+    )
     assert status == "queued"
     assert result_json is None
+    assert claimed_by_room is None
 
     generation = bridge_router._register_listener(db_engine, "Pameran-AAAA", 60)
     outcome, payload = bridge_router._poll_next_once(

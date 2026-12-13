@@ -462,6 +462,8 @@ class AiJob(Base):
     __table_args__ = (
         Index("idx_ai_jobs_status_created", "status", "created_at"),
         Index("idx_ai_jobs_user_status", "user_id", "status"),
+        Index("idx_ai_jobs_chain", "chain_id"),
+        Index("idx_ai_jobs_affinity_room", "affinity_room", "status"),
         # One active job per user, enforced by the DB across workers.
         Index(
             "uq_ai_jobs_one_active_per_user",
@@ -485,6 +487,17 @@ class AiJob(Base):
     # Visitor wait deadline (created_at + BRIDGE_WAIT_SECONDS); a result
     # arriving after the visitor timed out is rejected as expired.
     deadline_at = Column(DateTime(timezone=True), nullable=True)
+    # Room affinity: all hops of one visitor request share chain_id.
+    # affinity_room is the room that claimed hop 1 (empty string =
+    # anonymous legacy room, NULL = unbound new job); only that room
+    # may claim the hop until affinity_expires_at lapses (room died
+    # between hops), after which any free room may take it and the
+    # chain rebinds. claimed_by_room records the claiming room so the
+    # runner can mark the next hop and results can be room-checked.
+    chain_id = Column(String(64), nullable=True)
+    affinity_room = Column(String(64), nullable=True)
+    affinity_expires_at = Column(DateTime(timezone=True), nullable=True)
+    claimed_by_room = Column(String(64), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
 
@@ -523,6 +536,28 @@ class BridgeListener(Base):
 
     room = Column(String(64), primary_key=True)
     generation = Column(Integer, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+
+class BridgeRoomBinding(Base):
+    """A Muse room bound to one visitor request chain (room affinity).
+
+    Created when a room claims hop 1 and refreshed while the chain is
+    alive, including the gap between hops where no job is queued yet:
+    a bound room polling again may only claim its own chain's next
+    hop, never another user's job, so one room cannot serve two
+    requests and leak context between them. Released on
+    final/timeout/failed/lease expiry; expires_at is the backstop if
+    a release is missed or the room dies. The anonymous legacy room
+    uses the empty-string key, like BridgeListener.
+    """
+
+    __tablename__ = "bridge_room_bindings"
+    __table_args__ = (Index("idx_bridge_room_bindings_expires", "expires_at"),)
+
+    room = Column(String(64), primary_key=True)
+    chain_id = Column(String(64), nullable=True)
     expires_at = Column(DateTime(timezone=True), nullable=False)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
 

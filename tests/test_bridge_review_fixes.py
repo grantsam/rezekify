@@ -748,7 +748,10 @@ def test_media_requires_claimed_live_lease_and_no_store(
     assert ok.content == media
     assert "no-store" in ok.headers.get("cache-control", "")
 
-    # Lease expired -> sweep expires job, media gone.
+    # Lease expired -> media gone. Room affinity: the job is requeued
+    # affinity-free while its deadline lives (another room may take
+    # the hop and fetch the media under its own claim), so the
+    # payload survives but the signed URL alone still gets 404.
     past = datetime.now(timezone.utc) - timedelta(seconds=10)
     db_session.query(AiJob).filter(AiJob.id == job.id).update(
         {"lease_expires_at": past}, synchronize_session=False
@@ -756,8 +759,9 @@ def test_media_requires_claimed_live_lease_and_no_store(
     db_session.commit()
     db_session.expire_all()
     assert client.get(_media_url(job.id, exp)).status_code == 404
-    assert get_job(db_session, job.id).status == "expired"
-    assert get_job(db_session, job.id).payload_json is None
+    assert get_job(db_session, job.id).status == "queued"
+    assert get_job(db_session, job.id).claimed_by_room is None
+    assert get_job(db_session, job.id).payload_json is not None
 
 
 def test_media_url_ttl_180(bridge_on, db_session, funded):
@@ -867,41 +871,42 @@ def _telegram_muse_user(db_session, sample_user, monkeypatch, exhibition=True):
     return sample_user
 
 
-def test_telegram_model_list_hides_muse_and_auto_not_active(
+def test_telegram_model_list_shows_muse_active_when_exhibition_on(
     db_session, sample_user, monkeypatch
 ):
+    # New ruling (13 Dec): Muse is listed/selectable on Telegram
+    # during exhibition mode, marked active when selected; Auto must
+    # not be marked active in its place.
     user = _telegram_muse_user(db_session, sample_user, monkeypatch)
     gateway = TelegramGateway(db_session)
     reply = gateway.process_text_message(chat_id=user.telegram_chat_id, text="/model")
-    assert "Muse" not in reply
-    assert "muse" not in reply
-    # Auto must not be marked active while ai_model="muse".
+    assert "Muse (Agen Pameran) ✅" in reply
     assert "Auto (Rotasi Otomatis) ✅" not in reply
-    assert "✅" not in reply
 
 
-def test_telegram_message_rejected_when_muse_active_no_quota(
+def test_telegram_message_processed_when_muse_active_reserves_quota(
     db_session, sample_user, monkeypatch
 ):
-    from unittest.mock import MagicMock
+    # New ruling (13 Dec): Telegram AI messages from a Muse-selected
+    # user run through the same async orchestrator seam as web and
+    # reserve one shared-quota unit like any shared model.
+    from unittest.mock import AsyncMock
 
     from rezekify.db.models import UserDailyAIUsage
 
     user = _telegram_muse_user(db_session, sample_user, monkeypatch)
     gateway = TelegramGateway(db_session)
-    gateway.orchestrator.handle_message = MagicMock(return_value="should not run")
-    gateway.orchestrator.handle_message_with_meta = MagicMock(
-        return_value={"reply": "should not run"}
+    gateway.orchestrator.handle_message_async = AsyncMock(
+        return_value={"reply": "Halo dari Muse.", "draft": None, "transaction": None}
     )
     reply = gateway.process_text_message(
         chat_id=user.telegram_chat_id, text="beli kopi 20rb"
     )
-    assert "Muse" in reply
-    assert "/model" in reply
-    gateway.orchestrator.handle_message.assert_not_called()
-    gateway.orchestrator.handle_message_with_meta.assert_not_called()
+    assert "Halo dari Muse" in reply
+    gateway.orchestrator.handle_message_async.assert_awaited_once()
+    db_session.expire_all()
     usage = db_session.query(UserDailyAIUsage).all()
-    assert all((u.shared_used or 0) == 0 for u in usage)
+    assert sum(int(u.request_count or 0) for u in usage) == 1
 
 
 def test_telegram_switch_to_auto_from_muse(db_session, sample_user, monkeypatch):

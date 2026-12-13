@@ -147,11 +147,19 @@ def test_expire_claimed_lease_and_old_queued(db_session, monkeypatch):
     db_session.commit()
     db_session.expire_all()
 
-    assert expire_stale_jobs(db_session) == 2
-    for job_id in (claimed.id, queued.id):
-        job = get_job(db_session, job_id)
-        assert job.status == "expired"
-        assert job.payload_json is None
+    # Room affinity: a claimed job whose lease lapsed while its
+    # visitor deadline still lives is requeued affinity-free (another
+    # room may take the hop), not expired. Only the stale queued job
+    # expires.
+    assert expire_stale_jobs(db_session) == 1
+    requeued = get_job(db_session, claimed.id)
+    assert requeued.status == "queued"
+    assert requeued.payload_json is not None
+    assert requeued.claimed_by_room is None
+    assert requeued.affinity_room is None
+    expired = get_job(db_session, queued.id)
+    assert expired.status == "expired"
+    assert expired.payload_json is None
     # Idempotent: nothing left to expire.
     assert expire_stale_jobs(db_session) == 0
 

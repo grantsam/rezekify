@@ -308,7 +308,7 @@ class AgentOrchestrator:
         if self._is_muse_active(user_id):
             # Muse is async-only (long-poll wait); never silently route
             # a Muse selection to the provider pool from a sync caller
-            # (Telegram rejects Muse earlier with its own message).
+            # (web and Telegram both use the async seams).
             return muse_fallback_result()
         modality: Literal["text", "vision"] = "vision" if image_bytes else "text"
         shared_model_id = self._get_user_shared_model_id(user_id)
@@ -335,6 +335,7 @@ class AgentOrchestrator:
         mime_type: str = "image/jpeg",
         user_context: Optional[Dict[str, Any]] = None,
         deadline_monotonic: Optional[float] = None,
+        muse_chain: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         if self._is_muse_active(user_id):
             # Muse runner at the same seam as the provider pool: same
@@ -365,6 +366,7 @@ class AgentOrchestrator:
                 media_bytes=image_bytes,
                 media_mime=mime_type if image_bytes else None,
                 deadline_monotonic=deadline_monotonic,
+                chain=muse_chain,
             )
         modality: Literal["text", "vision"] = "vision" if image_bytes else "text"
         shared_model_id = self._get_user_shared_model_id(user_id)
@@ -660,6 +662,11 @@ class AgentOrchestrator:
                     to_account_name=to_account_name,
                     source_channel="AI_AGENT",
                     raw_input_text=text,
+                    # Extraction (receipt/voice/legacy text) has no tool
+                    # loop: a named-but-missing category is created
+                    # deterministically before the draft, consistently
+                    # across modalities. Accounts are never created.
+                    create_missing_category=True,
                 )
             except DraftValidationError as exc:
                 self.db.rollback()
@@ -761,10 +768,38 @@ class AgentOrchestrator:
         prompt: str,
         exclude_message_id: Optional[UUID] = None,
     ) -> tuple[Any, str]:
-        """Builds runway telemetry and sliding-window conversation context without duplicating system prompt."""
+        """Builds runway telemetry and sliding-window conversation context without duplicating system prompt.
+
+        The context is a plain dict (telemetry + the user's own
+        category names) so every runtime -- shared, BYOK, and the
+        Muse bridge -- builds the same copilot prompt, including
+        whether a category the user named already exists.
+        """
         runway_report = None
         try:
-            runway_report = self.runway.calculate_runway(user_id)
+            report = self.runway.calculate_runway(user_id)
+            categories: Dict[str, list] = {"EXPENSE": [], "INCOME": []}
+            for category in (
+                self.db.query(Category)
+                .filter(Category.user_id == user_id)
+                .order_by(Category.name.asc())
+                .all()
+            ):
+                cat_type = (
+                    category.category_type.value
+                    if isinstance(category.category_type, CategoryType)
+                    else str(category.category_type)
+                )
+                if cat_type in categories and len(categories[cat_type]) < 50:
+                    categories[cat_type].append(category.name)
+            runway_report = {
+                "operational_free_cash": report.operational_free_cash,
+                "daily_safe_runway": report.daily_safe_runway,
+                "days_remaining": report.days_remaining,
+                "health_status": report.health_status,
+                "upcoming_bills": report.upcoming_bills,
+                "categories": categories,
+            }
         except Exception:
             pass
 
@@ -1013,7 +1048,46 @@ class AgentOrchestrator:
         max_turns: int = 3,
         exclude_message_id: Optional[UUID] = None,
     ) -> Dict[str, Any]:
-        """Closed-loop ReAct execution asynchronously: Prompt -> LLM -> Tool -> Observation -> LLM -> Final Answer."""
+        """Closed-loop ReAct execution asynchronously: Prompt -> LLM -> Tool -> Observation -> LLM -> Final Answer.
+
+        On the Muse path one affinity chain holder spans all hops:
+        hop 1 binds its claiming room to this request, later hops are
+        reserved for that room, and the binding is released here when
+        the loop ends -- final, ceiling, or error -- so the room can
+        never carry this request's context into another user's job.
+        """
+        muse_chain: Optional[Dict[str, Any]] = (
+            {} if self._is_muse_active(user_id) else None
+        )
+        try:
+            return await self._arun_autonomous_loop_inner(
+                user_id,
+                prompt,
+                max_turns=max_turns,
+                exclude_message_id=exclude_message_id,
+                muse_chain=muse_chain,
+            )
+        finally:
+            if muse_chain and "room" in muse_chain:
+                try:
+                    from rezekify.services.bridge_jobs import release_room_binding
+
+                    release_room_binding(
+                        self.db, muse_chain["room"], muse_chain.get("chain_id")
+                    )
+                except Exception:
+                    # Binding expiry is the backstop; never mask the
+                    # loop's own result with a release failure.
+                    self.db.rollback()
+
+    async def _arun_autonomous_loop_inner(
+        self,
+        user_id: UUID,
+        prompt: str,
+        max_turns: int = 3,
+        exclude_message_id: Optional[UUID] = None,
+        muse_chain: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         traces: list[Dict[str, Any]] = []
         agent_to_use, is_custom = self._resolve_effective_agent(user_id)
         use_shared = self._is_muse_active(user_id) or self._should_use_shared_db_runtime(is_custom)
@@ -1047,6 +1121,7 @@ class AgentOrchestrator:
                     text=trimmed_context,
                     user_context=runway_report,
                     deadline_monotonic=muse_deadline,
+                    muse_chain=muse_chain,
                 )
             elif agent_to_use is None:
                 return self._no_agent_loop_response(user_id, is_custom)
@@ -1466,8 +1541,19 @@ class AgentOrchestrator:
                     mime_type=mime_type or "audio/webm",
                     caption=caption,
                 )
-            else:
+            elif asyncio.iscoroutinefunction(
+                getattr(active_agent, "aprocess_audio", None)
+            ):
                 parsed_result = await active_agent.aprocess_audio(
+                    audio_bytes=audio_bytes,
+                    mime_type=mime_type or "audio/webm",
+                    text_context=caption,
+                )
+            else:
+                # Sync-only agent (e.g. a test double with process_audio
+                # but no real async method): run it in a thread.
+                parsed_result = await asyncio.to_thread(
+                    active_agent.process_audio,
                     audio_bytes=audio_bytes,
                     mime_type=mime_type or "audio/webm",
                     text_context=caption,
