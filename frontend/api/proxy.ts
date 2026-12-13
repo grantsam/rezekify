@@ -8,20 +8,31 @@ export const config = {
 
 export const MAX_PROXY_BODY_BYTES = 4_500_000;
 export const DEFAULT_PROXY_TIMEOUT_MS = 30_000;
-// Muse bridge visitor requests are held up to BRIDGE_WAIT_SECONDS (85s)
-// server-side, so AI endpoints need a longer upstream timeout than the
-// default; the Vercel function maxDuration must exceed this (see
-// vercel.json "functions").
+// Muse bridge visitor requests are held server-side up to
+// BRIDGE_WAIT_SECONDS (85s) for chat/receipt and
+// BRIDGE_VOICE_WAIT_SECONDS (150s) for voice, so AI endpoints need a
+// longer upstream timeout than the default; the Vercel function
+// maxDuration must exceed the voice timeout (see vercel.json
+// "functions"). Caveat: the Vercel plan may clamp maxDuration below
+// the configured value, which would cut long voice requests at the
+// platform layer even though the backend deadline is 150s.
 export const AI_PROXY_TIMEOUT_MS = 95_000;
+export const AI_VOICE_PROXY_TIMEOUT_MS = 160_000;
 const AI_ENDPOINT_PATHS = new Set([
   '/api/v1/dashboard/ai-chat',
   '/api/v1/dashboard/ai-receipt',
-  '/api/v1/dashboard/ai-voice',
 ]);
+const AI_VOICE_ENDPOINT_PATH = '/api/v1/dashboard/ai-voice';
 
 export function proxyTimeoutMsForPath(method: string, targetPath: string): number {
   const pathname = targetPath.split('?')[0];
-  if (method.toUpperCase() === 'POST' && AI_ENDPOINT_PATHS.has(pathname)) {
+  if (method.toUpperCase() !== 'POST') {
+    return DEFAULT_PROXY_TIMEOUT_MS;
+  }
+  if (pathname === AI_VOICE_ENDPOINT_PATH) {
+    return AI_VOICE_PROXY_TIMEOUT_MS;
+  }
+  if (AI_ENDPOINT_PATHS.has(pathname)) {
     return AI_PROXY_TIMEOUT_MS;
   }
   return DEFAULT_PROXY_TIMEOUT_MS;

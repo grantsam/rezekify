@@ -71,6 +71,13 @@ ANONYMOUS_ROOM = ""
 # the visitor timeout itself expires the job, so in practice a result
 # after the visitor gave up is rejected with 409.
 LEASE_DEADLINE_GRACE_SECONDS = 10
+
+
+def wait_seconds_for_kind(kind: str) -> int:
+    """Visitor wait budget per job kind: voice runs longer."""
+    if kind == "voice":
+        return settings.BRIDGE_VOICE_WAIT_SECONDS
+    return settings.BRIDGE_WAIT_SECONDS
 # How long a queued hop stays reserved for its bound room while the
 # room re-installs its listener after posting the previous hop's
 # result. Past this window the room is presumed dead and any free
@@ -334,7 +341,11 @@ def expire_stale_jobs(db: Session) -> int:
     an hour, and expired HMAC nonces are pruned in the same sweep.
     """
     now = utc_now()
-    queued_created_deadline = now - timedelta(seconds=settings.BRIDGE_WAIT_SECONDS + 30)
+    # Legacy rows without deadline_at: use the longest kind budget so
+    # a queued voice job is never swept before its own deadline.
+    queued_created_deadline = now - timedelta(
+        seconds=max(settings.BRIDGE_WAIT_SECONDS, settings.BRIDGE_VOICE_WAIT_SECONDS) + 30
+    )
     result_cutoff = now - RESULT_RETENTION
 
     stale_claimed = (
@@ -511,7 +522,7 @@ def enqueue_job(
         db.rollback()
         raise QueueFull("Antrean Muse penuh.")
     effective_deadline = deadline_at or now + timedelta(
-        seconds=settings.BRIDGE_WAIT_SECONDS
+        seconds=wait_seconds_for_kind(kind)
     )
     effective_chain = chain_id or uuid.uuid4().hex
     affinity_key = None if affinity_room is None else _room_key(affinity_room)
@@ -610,7 +621,7 @@ def claim_next_job(
                 AiJob.affinity_expires_at <= now,
             )
         candidate = (
-            db.query(AiJob.id, AiJob.deadline_at, AiJob.chain_id)
+            db.query(AiJob.id, AiJob.deadline_at, AiJob.chain_id, AiJob.kind)
             .filter(
                 AiJob.status == "queued",
                 eligibility,
@@ -631,8 +642,17 @@ def claim_next_job(
         if candidate is None:
             db.rollback()
             return None
-        candidate_id, deadline_at, chain_id = candidate
-        lease_expires = now + timedelta(seconds=lease)
+        candidate_id, deadline_at, chain_id, candidate_kind = candidate
+        # A voice job claimed at t=0 must hold its lease past the
+        # voice deadline; the plain lease (120s) would lapse first
+        # and the room's result would land after lease expiry (409).
+        effective_lease = lease
+        if candidate_kind == "voice":
+            effective_lease = max(
+                lease,
+                settings.BRIDGE_VOICE_WAIT_SECONDS + LEASE_DEADLINE_GRACE_SECONDS,
+            )
+        lease_expires = now + timedelta(seconds=effective_lease)
         deadline_utc = _as_utc(deadline_at)
         if deadline_utc is not None:
             lease_expires = min(

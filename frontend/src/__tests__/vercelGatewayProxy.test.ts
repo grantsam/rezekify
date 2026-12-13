@@ -220,22 +220,22 @@ describe('Vercel 1-door Gateway Proxy (/api/proxy)', () => {
     });
   });
 
-  it('uses a 95s upstream timeout for AI chat/receipt/voice endpoints and 30s for standard endpoints', async () => {
+  it('uses 95s for AI chat/receipt, 160s for AI voice (150s bridge deadline), 30s standard', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
     const timeoutSpy = vi.spyOn(globalThis, 'setTimeout');
 
-    for (const aiUrl of [
-      '/api/v1/dashboard/ai-chat',
-      '/api/v1/dashboard/ai-receipt?source=web',
-      '/api/v1/dashboard/ai-voice',
-    ]) {
+    for (const [aiUrl, expectedMs] of [
+      ['/api/v1/dashboard/ai-chat', 95_000],
+      ['/api/v1/dashboard/ai-receipt?source=web', 95_000],
+      ['/api/v1/dashboard/ai-voice', 160_000],
+    ] as const) {
       timeoutSpy.mockClear();
       const req = createMockReq({ method: 'POST', url: aiUrl, chunks: [Buffer.from('{}')] });
       const resCapture = createMockRes();
       await proxyRequest(req, resCapture.res);
       expect(resCapture.getStatus()).toBe(200);
-      expect(timeoutSpy).toHaveBeenCalledWith(expect.any(Function), 95_000);
+      expect(timeoutSpy).toHaveBeenCalledWith(expect.any(Function), expectedMs);
     }
 
     timeoutSpy.mockClear();
@@ -306,15 +306,13 @@ describe('Vercel 1-door Gateway Proxy (/api/proxy)', () => {
 });
 
 describe('proxy upstream timeout selection', () => {
-  it('gives AI endpoints 95s (bridge wait is 85s) and others 30s', () => {
-    for (const path of [
-      '/api/v1/dashboard/ai-chat',
-      '/api/v1/dashboard/ai-receipt',
-      '/api/v1/dashboard/ai-voice',
-    ]) {
+  it('gives chat/receipt 95s, voice 160s (voice bridge wait 150s), others 30s', () => {
+    for (const path of ['/api/v1/dashboard/ai-chat', '/api/v1/dashboard/ai-receipt']) {
       expect(proxyTimeoutMsForPath('POST', path)).toBe(95_000);
       expect(proxyTimeoutMsForPath('POST', `${path}?x=1`)).toBe(AI_PROXY_TIMEOUT_MS);
     }
+    expect(proxyTimeoutMsForPath('POST', '/api/v1/dashboard/ai-voice')).toBe(160_000);
+    expect(proxyTimeoutMsForPath('POST', '/api/v1/dashboard/ai-voice?x=1')).toBe(160_000);
     expect(proxyTimeoutMsForPath('GET', '/api/v1/dashboard/ai-chat/messages')).toBe(
       DEFAULT_PROXY_TIMEOUT_MS,
     );
