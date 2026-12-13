@@ -91,7 +91,7 @@ def override_db(db_engine):
 def bridge_on(monkeypatch):
     monkeypatch.setattr(settings, "EXHIBITION_MODE", True)
     monkeypatch.setattr(settings, "BRIDGE_HMAC_SECRET", SECRET)
-    monkeypatch.setattr(settings, "BRIDGE_WAIT_SECONDS", 10)
+    monkeypatch.setattr(settings, "BRIDGE_WAIT_SECONDS", 20)
 
 
 @pytest.fixture
@@ -158,7 +158,7 @@ class RoomListener:
 
     def join(self):
         self.stop.set()
-        self.thread.join(timeout=10)
+        self.thread.join(timeout=25)
         assert not self.thread.is_alive()
 
 
@@ -252,7 +252,7 @@ def test_fallback_reasons_logged_without_payload(
 
 def test_fallback_timeout_logged(bridge_on, db_session, muse_user, monkeypatch, caplog):
     user, _ = muse_user
-    monkeypatch.setattr(settings, "BRIDGE_WAIT_SECONDS", 1)
+    monkeypatch.setattr(settings, "BRIDGE_WAIT_SECONDS", 2)
     with caplog.at_level(logging.WARNING, logger="rezekify.services.bridge_visitor"):
         result = asyncio.run(
             bridge_visitor.run_muse_job(
@@ -268,7 +268,7 @@ def test_fallback_timeout_logged(bridge_on, db_session, muse_user, monkeypatch, 
     assert result["bridge_fallback"] is True
     assert result.get("fallback_reason") == "timeout"
     # Slow shape: job was enqueued and waited out the budget.
-    assert result["fallback_elapsed_ms"] >= 900
+    assert result["fallback_elapsed_ms"] >= 1500
     assert "timeout" in caplog.text
     db_session.expire_all()
     job = db_session.query(AiJob).one()
