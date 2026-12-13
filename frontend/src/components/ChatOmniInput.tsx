@@ -48,6 +48,9 @@ function formatModelDescription(option: AvailableAIModel): string {
   const caps = (option.capabilities || [])
     .map((cap) => CAPABILITY_LABELS[cap] || cap)
     .filter(Boolean);
+  if (option.model === 'muse') {
+    return `Agen Muse khusus pameran · ${caps.length > 0 ? caps.join('/') : 'Teks/Visi/Suara'}`;
+  }
   if (!option.shared_model_id) {
     return 'Rotasi key & model otomatis';
   }

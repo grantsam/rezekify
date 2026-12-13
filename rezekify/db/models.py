@@ -8,7 +8,7 @@ import uuid
 from sqlalchemy import (
     BigInteger, Boolean, Column, Date, DateTime,
     Enum as SQLEnum, ForeignKey, Index, Integer, Numeric, String, Text,
-    UniqueConstraint,
+    UniqueConstraint, text,
 )
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import declarative_base, relationship
@@ -450,3 +450,71 @@ class AdminAuditLog(Base):
 
 
 
+
+class AiJob(Base):
+    """Muse long-poll bridge job queue (exhibition mode only).
+
+    Payload holds the visitor prompt/media and is cleared on
+    done/failed/expired; user_id never leaves the backend.
+    """
+
+    __tablename__ = "ai_jobs"
+    __table_args__ = (
+        Index("idx_ai_jobs_status_created", "status", "created_at"),
+        Index("idx_ai_jobs_user_status", "user_id", "status"),
+        # One active job per user, enforced by the DB across workers.
+        Index(
+            "uq_ai_jobs_one_active_per_user",
+            "user_id",
+            unique=True,
+            sqlite_where=text("status IN ('queued', 'claimed')"),
+            postgresql_where=text("status IN ('queued', 'claimed')"),
+        ),
+    )
+    id = Column(GUID, primary_key=True, default=uuid.uuid4)
+    user_id = Column(GUID, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    status = Column(String(20), nullable=False, default="queued")  # queued|claimed|done|failed|expired
+    kind = Column(String(20), nullable=False)  # text|receipt|voice
+    payload_json = Column(Text, nullable=True)
+    result_json = Column(Text, nullable=True)
+    draft_id = Column(
+        GUID, ForeignKey("transaction_drafts.id", ondelete="SET NULL"), nullable=True
+    )
+    idempotency_key = Column(String(64), unique=True, nullable=False)
+    lease_expires_at = Column(DateTime(timezone=True), nullable=True)
+    # Visitor wait deadline (created_at + BRIDGE_WAIT_SECONDS); a result
+    # arriving after the visitor timed out is rejected as expired.
+    deadline_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now)
+
+
+class BridgeState(Base):
+    """Singleton row (id=1) serializing bridge queue ops across workers.
+
+    lock_counter is UPDATEd at the start of the enqueue transaction: the
+    row lock (PostgreSQL) / writer lock (SQLite) serializes enqueue so the
+    queue-cap check and insert are atomic. listener_generation is bumped
+    by every GET /next; an older long-poll seeing a newer generation
+    returns superseded, whichever worker it landed on.
+    """
+
+    __tablename__ = "bridge_state"
+
+    id = Column(Integer, primary_key=True)
+    listener_generation = Column(Integer, nullable=False, default=0)
+    lock_counter = Column(Integer, nullable=False, default=0)
+
+
+class BridgeNonce(Base):
+    """Seen HMAC nonces for the bridge listener (replay protection).
+
+    expires_at is request-timestamp + skew window, so a future-dated
+    request cannot be replayed after a receive-time-based expiry.
+    """
+
+    __tablename__ = "bridge_nonces"
+    __table_args__ = (Index("idx_bridge_nonces_expires", "expires_at"),)
+
+    nonce = Column(String(128), primary_key=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)

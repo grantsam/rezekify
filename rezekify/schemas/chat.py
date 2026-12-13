@@ -71,6 +71,7 @@ class EnrichedChatResponse(BaseModel):
     transcription: Optional[str] = None
     traces: Optional[List[Dict[str, Any]]] = None
     thought: Optional[str] = None
+    bridge_fallback: bool = False
 
     model_config = ConfigDict(from_attributes=True)
 

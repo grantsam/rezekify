@@ -364,6 +364,16 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
                 {msg.content}
               </div>
 
+              {(msg.bridge_fallback || msg.metadata?.bridge_fallback) && (
+                <p
+                  data-testid="bridge-fallback-hint"
+                  className="text-[11px] sm:text-xs text-amber-800 dark:text-amber-300 font-medium px-1 leading-relaxed"
+                >
+                  Muse belum bisa menjawab saat ini. Pilih model provider biasa dari pemilih model
+                  di bawah lalu kirim ulang, atau catat transaksi secara manual.
+                </p>
+              )}
+
               {msg.draft && onConfirmDraft && onCancelDraft && (
                 <ChatDraftCard draft={msg.draft} onConfirm={onConfirmDraft} onCancel={onCancelDraft} />
               )}

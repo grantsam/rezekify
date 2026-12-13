@@ -481,6 +481,8 @@ export interface EnrichedChatResponse {
   telemetry?: TelemetrySnapshot | null;
   transcription?: string | null;
   traces?: Array<{ hop?: number; thought?: string; tool_name?: string; tool_args?: any; observation?: any }>;
+  /** True when the Muse exhibition bridge could not answer and this reply is an honest fallback. */
+  bridge_fallback?: boolean;
 }
 
 export interface ChatMessageItem {
@@ -491,6 +493,7 @@ export interface ChatMessageItem {
   transaction?: TransactionSummary | null;
   draft?: DraftSummary | null;
   metadata?: Record<string, any> | null;
+  bridge_fallback?: boolean;
   created_at: string;
 }
 

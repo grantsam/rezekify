@@ -43,6 +43,30 @@ from rezekify.services.media_security import (
     validate_audio_payload,
 )
 from rezekify.services.runway import RunwayService
+from rezekify.services.shared_ai import (
+    MUSE_MODEL_NAME,
+    is_muse_model_active,
+    muse_bridge_enabled,
+)
+
+# Ruling: Muse is web-only during the exhibition. Telegram never lists
+# or selects it, never marks Auto active in its place, and AI messages
+# from a Muse-selected user are rejected with an honest pointer to
+# /model or the web instead of silently spending shared quota as Auto.
+MUSE_TELEGRAM_REJECTION = (
+    "Model Muse hanya tersedia lewat web selama pameran, jadi pesan "
+    "Telegram ini tidak diproses dengan model itu dan kuota tidak "
+    "dipakai. Kirim /model untuk memilih model lain di Telegram, "
+    "atau ganti model di web."
+)
+
+
+def _is_muse_option(opt: Any) -> bool:
+    return (
+        opt.source == AIProvider.SYSTEM
+        and getattr(opt, "shared_model_id", None) is None
+        and opt.model == MUSE_MODEL_NAME
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -210,7 +234,18 @@ def _is_model_option_active(
         if opt.source != AIProvider.SYSTEM:
             return False
         active_shared_id = str(settings_rec.shared_model_id) if settings_rec.shared_model_id else None
-        return getattr(opt, "shared_model_id", None) == active_shared_id
+        opt_shared_id = getattr(opt, "shared_model_id", None)
+        if opt_shared_id is not None or active_shared_id is not None:
+            return opt_shared_id == active_shared_id
+        # Sentinel options (shared_model_id None): Auto vs Muse are
+        # distinct; Muse is filtered out of Telegram, and Auto is only
+        # active when the effective model really is Auto. A stored Muse
+        # selection with the bridge disabled routes as Auto.
+        if opt.model == "auto":
+            if settings_rec.ai_model == MUSE_MODEL_NAME:
+                return not muse_bridge_enabled()
+            return settings_rec.ai_model in (None, "", "auto", "gemini-2.5-flash")
+        return opt.model == settings_rec.ai_model
     active_pid = settings_rec.active_profile_id or (
         profiles[0]["id"] if len(profiles) == 1 else None
     )
@@ -225,7 +260,7 @@ def _format_model_option_line(idx: int, opt: Any, is_active: bool) -> str:
     """Formats a single numbered AI model entry for Telegram /model listing."""
     badge = " ✅" if is_active else ""
     if opt.source == AIProvider.SYSTEM:
-        if getattr(opt, "shared_model_id", None) is None:
+        if getattr(opt, "shared_model_id", None) is None and opt.model == "auto":
             return f"[{idx}] Model Bawaan Platform — Auto (Rotasi Otomatis){badge}"
         pname = html.escape(opt.profile_name, quote=False)
         model_name = html.escape(opt.model, quote=False)
@@ -361,6 +396,8 @@ class TelegramGateway:
         reserved_shared: bool = False,
     ) -> str:
         """Invokes orchestrator and formats response as Telegram HTML with optional tx card."""
+        if is_muse_model_active(self.db, user_id):
+            return format_telegram_html(MUSE_TELEGRAM_REJECTION)
         call_kwargs: dict[str, Any] = {}
         if image_bytes is not None:
             call_kwargs["image_bytes"] = image_bytes
@@ -396,6 +433,8 @@ class TelegramGateway:
         text: Optional[str],
     ) -> tuple[Optional[str], bool]:
         """Enforces cross-channel burst limit, Layer 1 guardrail, and Shared daily quota."""
+        if is_muse_model_active(self.db, user.id):
+            return format_telegram_html(MUSE_TELEGRAM_REJECTION), False
         config = get_or_create_platform_config(self.db)
         is_byok = is_user_using_byok(self.db, user.id)
         retry_after = check_burst_rate_limit(
@@ -473,7 +512,11 @@ class TelegramGateway:
         """Lists saved AI models or switches the user's active model via /model."""
         settings_rec = _get_or_create_settings(self.db, user.id)
         profiles = _load_byok_profiles(settings_rec)
-        options = _build_available_models(profiles, db=self.db)
+        options = [
+            opt
+            for opt in _build_available_models(profiles, db=self.db)
+            if not _is_muse_option(opt)
+        ]
         if not args:
             return self._render_model_list(settings_rec, profiles, options)
         if len(args) != 1 or not args[0].isascii() or not args[0].isdigit():
@@ -494,7 +537,11 @@ class TelegramGateway:
             )
         except HTTPException as exc:
             return f"❌ Gagal mengganti model: {html.escape(str(exc.detail), quote=False)}"
-        if chosen.source == AIProvider.SYSTEM and chosen_shared_id is None:
+        if (
+            chosen.source == AIProvider.SYSTEM
+            and chosen_shared_id is None
+            and chosen.model == "auto"
+        ):
             return "✅ Model AI aktif diubah ke <b>Model Bawaan Platform — Auto (Rotasi Otomatis)</b>."
         return (
             f"✅ Model AI aktif diubah ke <b>{html.escape(chosen.profile_name, quote=False)}</b> "

@@ -15,12 +15,14 @@ from rezekify.agent.providers.base import (
     ProviderTimeoutError,
     RateLimitError,
 )
+from rezekify.core.bridge_auth import bridge_enabled
 from rezekify.db.models import (
     AIProvider,
     SharedAIKey,
     SharedAIModel,
     SharedAIProtocol,
     SharedAIProvider,
+    UserSettings,
     utc_now,
 )
 from rezekify.schemas.settings import AvailableModelOption
@@ -279,6 +281,8 @@ def build_shared_model_options(db: Session) -> List[AvailableModelOption]:
     a model: it stays listed and execution reports the temporary pause instead.
     """
     options: List[AvailableModelOption] = [default_auto_model_option()]
+    if bridge_enabled():
+        options.append(muse_model_option())
     rows = (
         db.query(SharedAIModel)
         .join(SharedAIProvider, SharedAIModel.provider_id == SharedAIProvider.id)
@@ -310,3 +314,37 @@ def build_shared_model_options(db: Session) -> List[AvailableModelOption]:
             )
         )
     return options
+
+
+MUSE_MODEL_NAME = "muse"
+
+
+def muse_model_option() -> AvailableModelOption:
+    """Sentinel option for the Muse exhibition agent (long-poll bridge)."""
+    return AvailableModelOption(
+        source=AIProvider.SYSTEM,
+        profile_id=None,
+        shared_model_id=None,
+        profile_name="Muse",
+        model=MUSE_MODEL_NAME,
+        label="Muse (Agen Pameran)",
+        capabilities=["text", "vision", "audio"],
+    )
+
+
+def muse_bridge_enabled() -> bool:
+    """Exhibition mode on AND bridge secret usable; otherwise Muse is absent."""
+    return bridge_enabled()
+
+
+def is_muse_model_active(db: Session, user_id: UUID) -> bool:
+    """True when the bridge is enabled and the user selected the Muse model."""
+    if not bridge_enabled():
+        return False
+    rec = db.query(UserSettings).filter(UserSettings.user_id == user_id).first()
+    return bool(
+        rec
+        and rec.ai_model == MUSE_MODEL_NAME
+        and not rec.is_custom_ai_enabled
+        and rec.shared_model_id is None
+    )

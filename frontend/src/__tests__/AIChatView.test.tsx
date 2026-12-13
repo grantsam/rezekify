@@ -19,6 +19,45 @@ vi.mock('../services/apiClient', async () => {
   };
 });
 
+const AUTO_MODEL_OPTION = {
+  source: 'SYSTEM' as const,
+  profile_id: null,
+  shared_model_id: null,
+  profile_name: 'Model Bawaan Platform',
+  model: 'auto',
+  label: 'Model Bawaan Platform: Auto (Rotasi Otomatis)',
+  capabilities: ['text', 'vision', 'audio'],
+};
+
+const MUSE_MODEL_OPTION = {
+  source: 'SYSTEM' as const,
+  profile_id: null,
+  shared_model_id: null,
+  profile_name: 'Muse',
+  model: 'muse',
+  label: 'Muse (Agen Pameran)',
+  capabilities: ['text', 'vision', 'audio'],
+};
+
+function settingsWithActiveModel(model: string) {
+  return {
+    telegram: { is_connected: false, telegram_chat_id: null, bot_username: 'RezekifyBot' },
+    ai: {
+      is_custom_ai_enabled: false,
+      provider: 'SYSTEM' as const,
+      protocol: null,
+      base_url: null,
+      model,
+      has_api_key: false,
+      key_hint: null,
+      active_profile_id: null,
+      active_shared_model_id: null,
+      profiles: [],
+      available_models: [AUTO_MODEL_OPTION, MUSE_MODEL_OPTION],
+    },
+  };
+}
+
 describe('AIChatView Component', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -841,5 +880,138 @@ describe('AIChatView Component', () => {
     await waitFor(() => {
       expect(screen.getByTestId('shared-quota-badge')).toHaveTextContent('Kuota Harian: 26/30');
     });
+  });
+
+  it('shows Muse exhibition model option with its own description and switches to model muse', async () => {
+    vi.mocked(apiClient.getChatMessages).mockResolvedValue([]);
+    vi.mocked(apiClient.getSettings).mockResolvedValue(settingsWithActiveModel('auto'));
+    vi.mocked(apiClient.switchActiveAIModel).mockResolvedValue(
+      settingsWithActiveModel('muse').ai
+    );
+
+    render(
+      <ToastProvider>
+        <AIChatView onNavigateToLedger={vi.fn()} onDataMutated={vi.fn()} />
+      </ToastProvider>
+    );
+
+    const selectorBtn = await screen.findByRole('button', { name: /Pilih model AI/i });
+    fireEvent.click(selectorBtn);
+
+    const museItem = await screen.findByRole('menuitemradio', { name: /Muse \(Agen Pameran\)/i });
+    expect(museItem).toHaveTextContent('Agen Muse khusus pameran · Teks/Visi/Suara');
+    expect(museItem).not.toHaveTextContent('Rotasi key & model otomatis');
+
+    fireEvent.click(museItem);
+
+    await waitFor(() => {
+      expect(apiClient.switchActiveAIModel).toHaveBeenCalledWith({
+        provider: 'SYSTEM',
+        profile_id: null,
+        shared_model_id: null,
+        model: 'muse',
+      });
+      expect(screen.getByTestId('active-model-badge')).toHaveTextContent('Muse (Agen Pameran)');
+    });
+  });
+
+  it('shows staged waiting labels while Muse model is processing', async () => {
+    vi.mocked(apiClient.getChatMessages).mockResolvedValue([]);
+    vi.mocked(apiClient.getSettings).mockResolvedValue(settingsWithActiveModel('muse'));
+    let resolveSubmit!: (val: any) => void;
+    vi.mocked(apiClient.submitChatMessage).mockImplementation(
+      () => new Promise((res) => { resolveSubmit = res; })
+    );
+
+    render(<AIChatView onNavigateToLedger={vi.fn()} onDataMutated={vi.fn()} />);
+    expect(await screen.findByTestId('active-model-badge')).toHaveTextContent('Muse (Agen Pameran)');
+
+    vi.useFakeTimers();
+    try {
+      const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i);
+      fireEvent.change(textarea, { target: { value: 'kopi 20rb tunai' } });
+      fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
+
+      expect(screen.getByText('Mengantre ke Muse...')).toBeInTheDocument();
+
+      act(() => { vi.advanceTimersByTime(3000); });
+      expect(screen.getByText('Muse sedang membaca...')).toBeInTheDocument();
+
+      act(() => { vi.advanceTimersByTime(17000); });
+      expect(screen.getByText('Muse sedang membaca...')).toBeInTheDocument();
+
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(
+        screen.getByText('Masih menunggu Muse, antrean pameran bisa agak lama...')
+      ).toBeInTheDocument();
+
+      await act(async () => {
+        resolveSubmit({ reply: 'Draf kopi siap dikonfirmasi', message_id: 'muse-1' });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(screen.getByText('Draf kopi siap dikonfirmasi')).toBeInTheDocument();
+      expect(
+        screen.queryByText('Masih menunggu Muse, antrean pameran bisa agak lama...')
+      ).not.toBeInTheDocument();
+      expect(screen.queryByTestId('bridge-fallback-hint')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the legacy loading label when the active model is not Muse, however long it takes', async () => {
+    vi.mocked(apiClient.getChatMessages).mockResolvedValue([]);
+    vi.mocked(apiClient.getSettings).mockResolvedValue(settingsWithActiveModel('auto'));
+    let resolveSubmit!: (val: any) => void;
+    vi.mocked(apiClient.submitChatMessage).mockImplementation(
+      () => new Promise((res) => { resolveSubmit = res; })
+    );
+
+    render(<AIChatView onNavigateToLedger={vi.fn()} onDataMutated={vi.fn()} />);
+    expect(await screen.findByTestId('active-model-badge')).toHaveTextContent(/Auto/);
+
+    vi.useFakeTimers();
+    try {
+      const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i);
+      fireEvent.change(textarea, { target: { value: 'cek saldo' } });
+      fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
+
+      expect(screen.getByText('Memproses pesan...')).toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(25000); });
+      expect(screen.getByText('Memproses pesan...')).toBeInTheDocument();
+      expect(screen.queryByText(/Muse/)).not.toBeInTheDocument();
+
+      await act(async () => {
+        resolveSubmit({ reply: 'Saldo aman', message_id: 'auto-1' });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(screen.getByText('Saldo aman')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a fallback hint under the reply when bridge_fallback is true', async () => {
+    vi.mocked(apiClient.getChatMessages).mockResolvedValue([]);
+    vi.mocked(apiClient.getSettings).mockResolvedValue(settingsWithActiveModel('muse'));
+    vi.mocked(apiClient.submitChatMessage).mockResolvedValue({
+      reply: 'Muse sedang tidak bisa menjawab saat ini.',
+      message_id: 'muse-fallback-1',
+      bridge_fallback: true,
+    });
+
+    render(<AIChatView onNavigateToLedger={vi.fn()} onDataMutated={vi.fn()} />);
+    expect(await screen.findByTestId('active-model-badge')).toHaveTextContent('Muse (Agen Pameran)');
+
+    const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i);
+    fireEvent.change(textarea, { target: { value: 'kopi 20rb tunai' } });
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
+
+    expect(await screen.findByText('Muse sedang tidak bisa menjawab saat ini.')).toBeInTheDocument();
+    const hint = screen.getByTestId('bridge-fallback-hint');
+    expect(hint).toHaveTextContent(/pemilih model/i);
+    expect(hint).toHaveTextContent(/manual/i);
   });
 });

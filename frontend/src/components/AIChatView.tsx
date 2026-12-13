@@ -137,6 +137,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(initialTelemetry || null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [loadingMode, setLoadingMode] = useState<'text' | 'receipt' | 'voice' | null>(null);
+  const [museWaitSeconds, setMuseWaitSeconds] = useState<number>(0);
   const [isHistoryLoading, setIsHistoryLoading] = useState<boolean>(true);
   const [hasOlderMessages, setHasOlderMessages] = useState<boolean>(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState<boolean>(false);
@@ -229,6 +230,21 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
     void refreshModelSettings();
   }, [settingsVersion, refreshModelSettings]);
 
+  // Muse (exhibition bridge) can hold a request for ~85s, so its waiting
+  // label escalates with elapsed time. Other models keep the legacy label.
+  const isMuseActive = activeModelKey === 'SYSTEM:muse';
+  useEffect(() => {
+    if (!isLoading || !isMuseActive) {
+      setMuseWaitSeconds(0);
+      return;
+    }
+    setMuseWaitSeconds(0);
+    const interval = setInterval(() => {
+      setMuseWaitSeconds((prev) => prev + 0.5);
+    }, 500);
+    return () => clearInterval(interval);
+  }, [isLoading, isMuseActive]);
+
   // Smooth scroll to latest message (skipped when prepending older history)
   useEffect(() => {
     if (skipAutoScrollRef.current) {
@@ -316,6 +332,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
         content: res.reply,
         transaction: res.transaction,
         draft: res.draft,
+        bridge_fallback: res.bridge_fallback,
         metadata: { traces: res.traces, thought: res.thought || (res as any).thought },
         created_at: new Date().toISOString(),
       };
@@ -376,6 +393,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
         content: res.reply,
         transaction: res.transaction,
         draft: res.draft,
+        bridge_fallback: res.bridge_fallback,
         metadata: { traces: res.traces, thought: res.thought || (res as any).thought },
         created_at: new Date().toISOString(),
       };
@@ -504,11 +522,17 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
 
   const effectiveProviderLabel = providerLabel || activeModelLabel;
   const loadingLabel =
-    loadingMode === 'receipt'
-      ? 'Membaca struk...'
-      : loadingMode === 'voice'
-        ? 'Mentranskripsi pesan suara...'
-        : 'Memproses pesan...';
+    isLoading && isMuseActive
+      ? museWaitSeconds < 3
+        ? 'Mengantre ke Muse...'
+        : museWaitSeconds <= 20
+          ? 'Muse sedang membaca...'
+          : 'Masih menunggu Muse, antrean pameran bisa agak lama...'
+      : loadingMode === 'receipt'
+        ? 'Membaca struk...'
+        : loadingMode === 'voice'
+          ? 'Mentranskripsi pesan suara...'
+          : 'Memproses pesan...';
 
   return (
     <div className="flex-1 min-h-0 h-full w-full flex flex-col min-w-0 bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-xl overflow-hidden relative">

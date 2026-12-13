@@ -73,6 +73,33 @@ class Settings(BaseSettings):
             return [str(o).strip() for o in v if str(o).strip()]
         return v
 
+    # Muse long-poll bridge (exhibition only; kill switch defaults off)
+    EXHIBITION_MODE: bool = False
+    BRIDGE_HMAC_SECRET: str = ""
+    BRIDGE_WAIT_SECONDS: int = 85
+    BRIDGE_LEASE_SECONDS: int = 120
+    BRIDGE_QUEUE_MAX: int = 5
+
+    @field_validator("BRIDGE_HMAC_SECRET", mode="after")
+    @classmethod
+    def strip_bridge_secret(cls, v: str) -> str:
+        return (v or "").strip()
+
+    @model_validator(mode="after")
+    def validate_bridge_config(self) -> "Settings":
+        if self.BRIDGE_QUEUE_MAX < 1:
+            raise ValueError("BRIDGE_QUEUE_MAX must be at least 1.")
+        if self.BRIDGE_LEASE_SECONDS < 10:
+            raise ValueError("BRIDGE_LEASE_SECONDS must be at least 10.")
+        if not 5 <= self.BRIDGE_WAIT_SECONDS <= 300:
+            raise ValueError("BRIDGE_WAIT_SECONDS must be between 5 and 300.")
+        if self.EXHIBITION_MODE and len(self.BRIDGE_HMAC_SECRET) < 16:
+            raise ValueError(
+                "BRIDGE_HMAC_SECRET must be at least 16 characters "
+                "when EXHIBITION_MODE is enabled."
+            )
+        return self
+
     # LLM Key Pools (comma-separated strings)
     GEMINI_API_KEYS: str = ""
     GROQ_API_KEYS: str = ""
