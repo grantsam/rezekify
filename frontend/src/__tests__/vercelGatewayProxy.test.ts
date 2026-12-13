@@ -1,7 +1,13 @@
 import { Readable } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MAX_PROXY_BODY_BYTES, proxyRequest } from '../../api/proxy';
+import {
+  AI_PROXY_TIMEOUT_MS,
+  DEFAULT_PROXY_TIMEOUT_MS,
+  MAX_PROXY_BODY_BYTES,
+  proxyRequest,
+  proxyTimeoutMsForPath,
+} from '../../api/proxy';
 
 interface MockResponseCapture {
   res: ServerResponse;
@@ -270,5 +276,24 @@ describe('Vercel 1-door Gateway Proxy (/api/proxy)', () => {
       'refresh_token=rt-google; Path=/api/v1/auth; HttpOnly; Secure',
       'google_oauth_state=; Path=/api/v1/auth/google; Max-Age=0',
     ]);
+  });
+});
+
+describe('proxy upstream timeout selection', () => {
+  it('gives AI endpoints 95s (bridge wait is 85s) and others 30s', () => {
+    for (const path of [
+      '/api/v1/dashboard/ai-chat',
+      '/api/v1/dashboard/ai-receipt',
+      '/api/v1/dashboard/ai-voice',
+    ]) {
+      expect(proxyTimeoutMsForPath('POST', path)).toBe(95_000);
+      expect(proxyTimeoutMsForPath('POST', `${path}?x=1`)).toBe(AI_PROXY_TIMEOUT_MS);
+    }
+    expect(proxyTimeoutMsForPath('GET', '/api/v1/dashboard/ai-chat/messages')).toBe(
+      DEFAULT_PROXY_TIMEOUT_MS,
+    );
+    expect(proxyTimeoutMsForPath('GET', '/api/v1/dashboard/ai-chat')).toBe(30_000);
+    expect(proxyTimeoutMsForPath('POST', '/api/v1/dashboard/transactions')).toBe(30_000);
+    expect(proxyTimeoutMsForPath('POST', '/api/v1/dashboard/ai-chat/extra')).toBe(30_000);
   });
 });

@@ -8,10 +8,25 @@
         -Server
     }
 
+    # Muse long-poll bridge: the external listener cannot hold the
+    # gateway secret, so this path is exempt from X-Gateway-Secret.
+    # Authentication is the backend HMAC check (X-Bridge-Signature);
+    # with exhibition mode off the backend answers 404. Any gateway
+    # secret a client sends here is stripped, never trusted.
+    @bridge path /api/v1/bridge /api/v1/bridge/*
+    handle @bridge {
+        reverse_proxy backend:8000 {
+            header_up -X-Gateway-Secret
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+
     @authorized header X-Gateway-Secret {$GATEWAY_SECRET}
 
     handle @authorized {
         reverse_proxy backend:8000 {
+            header_up X-Forwarded-For {remote_host}
             header_up X-Forwarded-Proto {scheme}
         }
     }

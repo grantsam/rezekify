@@ -34,7 +34,7 @@ from rezekify.services.bridge_jobs import claim_next_job, complete_job, enqueue_
 from rezekify.services.shared_ai import build_shared_model_options, is_muse_model_active
 from rezekify.services.transaction_drafts import create_draft, serialize_draft
 
-SECRET = "test-bridge-secret"
+SECRET = "test-bridge-secret-0123456789abcdef"
 
 
 @pytest.fixture(autouse=True)

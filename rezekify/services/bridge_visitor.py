@@ -3,7 +3,8 @@
 The visitor request is held (API-gateway-like) until the job finishes
 or BRIDGE_WAIT_SECONDS passes. Queue-full, an already-active job, a
 failed/expired job, and timeout all return the same honest fallback
-reply instead of a raw error; no quota or provider pool is touched.
+reply instead of a raw error (the caller refunds the reserved shared
+quota unit on fallback; no provider pool is touched).
 """
 
 import asyncio
@@ -14,7 +15,7 @@ import uuid
 from typing import Any, Dict, Optional
 from uuid import UUID
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from rezekify.core.config import settings
 from rezekify.db.models import Account, Category
@@ -36,7 +37,40 @@ FALLBACK_REPLY = (
 DEFAULT_DRAFT_REPLY = (
     "Draf transaksi dibuat oleh Muse. Periksa lalu konfirmasi untuk mencatatnya."
 )
-POLL_INTERVAL_SECONDS = 0.25
+POLL_INTERVAL_SECONDS = 0.5
+
+
+def _poll_job_snapshot(bind, job_id: UUID):
+    """(status, result_json) read on a fresh session; safe in a thread.
+
+    Sessions are not thread-safe, so each poll opens its own session on
+    the same bind/engine (same pool) and closes it before returning;
+    no connection is held across the poll sleep.
+    """
+    session = sessionmaker(bind=bind)()
+    try:
+        job = get_job(session, job_id)
+        if job is None:
+            return None, None
+        return job.status, job.result_json
+    finally:
+        session.close()
+
+
+def _clear_result(bind, job_id: UUID) -> None:
+    session = sessionmaker(bind=bind)()
+    try:
+        clear_result_json(session, job_id)
+    finally:
+        session.close()
+
+
+def _expire_on_timeout(bind, job_id: UUID) -> None:
+    session = sessionmaker(bind=bind)()
+    try:
+        expire_job_on_timeout(session, job_id)
+    finally:
+        session.close()
 
 
 def _fallback() -> Dict[str, Any]:
@@ -96,18 +130,20 @@ async def run_muse_bridge(
     except (QueueFull, UserJobActive):
         return _fallback()
 
+    bind = db.get_bind()
+    job_id = job.id
     deadline = time.monotonic() + settings.BRIDGE_WAIT_SECONDS
     while True:
-        current = get_job(db, job.id)
+        # Sync DB poll runs in a worker thread with its own session so
+        # the event loop is never blocked by the query.
+        status, result_json = await asyncio.to_thread(
+            _poll_job_snapshot, bind, job_id
+        )
         # done with result_json still NULL = result won the atomic
         # transition and the draft is being created; keep waiting.
-        if (
-            current is not None
-            and current.status == "done"
-            and current.result_json is not None
-        ):
+        if status == "done" and result_json is not None:
             try:
-                result = json.loads(current.result_json or "{}")
+                result = json.loads(result_json or "{}")
             except (json.JSONDecodeError, TypeError):
                 result = {}
             if not isinstance(result, dict):
@@ -125,19 +161,19 @@ async def run_muse_bridge(
                 if isinstance(raw_transcription, str)
                 else None
             )
-            clear_result_json(db, job.id)
+            await asyncio.to_thread(_clear_result, bind, job_id)
             return {
                 "reply": reply,
                 "draft": draft,
                 "transcription": transcription,
                 "bridge_fallback": False,
             }
-        if current is not None and current.status in ("failed", "expired"):
-            clear_result_json(db, job.id)
+        if status in ("failed", "expired"):
+            await asyncio.to_thread(_clear_result, bind, job_id)
             return _fallback()
         if time.monotonic() >= deadline:
             # Expire queued AND claimed: a late result then gets 409
             # instead of creating a hidden draft after the fallback.
-            expire_job_on_timeout(db, job.id)
+            await asyncio.to_thread(_expire_on_timeout, bind, job_id)
             return _fallback()
         await asyncio.sleep(POLL_INTERVAL_SECONDS)

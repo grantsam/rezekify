@@ -27,11 +27,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from rezekify.api.deps import get_db
 from rezekify.core.bridge_auth import bridge_enabled, bridge_secret, require_bridge_hmac
 from rezekify.core.config import settings
+from rezekify.core.rate_limit import RateLimiter
 from rezekify.services.bridge_jobs import (
     JobConflict,
     claim_next_job,
@@ -54,9 +55,53 @@ from rezekify.services.transaction_drafts import (
 
 bridge_router = APIRouter()
 
+# Rate limiting (in-memory, per worker; WEB_CONCURRENCY=2 doubles the
+# effective ceiling, still far below flood levels):
+# - Failed-auth traffic counts against a per-IP bucket (60/min). Only
+#   failures count, so an anonymous flood from the same egress IP/NAT as
+#   the legitimate listener cannot lock the listener out; the listener
+#   IP is not fixed, so no allowlist is possible.
+# - Validly signed traffic (next/result/media) counts against one global
+#   bucket (120/min): the single listener reconnects every ~55s and adds
+#   at most a media fetch + result post per job (queue max 5), so legit
+#   use stays an order of magnitude below the cap, while a runaway or
+#   compromised-secret client is throttled.
+bridge_anon_limiter = RateLimiter(max_requests=60, window_seconds=60)
+bridge_auth_limiter = RateLimiter(max_requests=120, window_seconds=60)
+
+
+def _raise_if_rate_limited(retry_after: int) -> None:
+    if retry_after > 0:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Batas permintaan tercapai. Silakan coba lagi dalam {retry_after} detik.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+def _check_anon_rate_limit(request: Request) -> None:
+    host = request.client.host if request.client else "unknown"
+    _raise_if_rate_limited(bridge_anon_limiter.check_key(f"bridge-anon:{host}"))
+
+
+def _check_auth_rate_limit() -> None:
+    _raise_if_rate_limited(bridge_auth_limiter.check_key("bridge:authenticated"))
+
+
+async def require_bridge_hmac_rate_limited(
+    request: Request, db: Session = Depends(get_db)
+) -> None:
+    """HMAC auth plus rate limits; failures count per-IP, successes global."""
+    try:
+        await require_bridge_hmac(request, db)
+    except HTTPException:
+        _check_anon_rate_limit(request)
+        raise
+    _check_auth_rate_limit()
+
 MEDIA_URL_TTL_SECONDS = 180
 MAX_WAIT_SECONDS = 55.0
-POLL_INTERVAL_SECONDS = 0.25
+POLL_INTERVAL_SECONDS = 0.5
 
 MAX_REPLY_CHARS = 4000
 MAX_TRANSCRIPTION_CHARS = 4000
@@ -99,7 +144,37 @@ def _job_payload(job) -> Dict[str, Any]:
     return result
 
 
-@bridge_router.get("/next", dependencies=[Depends(require_bridge_hmac)])
+def _next_generation(bind) -> int:
+    """Bump listener generation on a fresh session; safe in a thread."""
+    session = sessionmaker(bind=bind)()
+    try:
+        return next_listener_generation(session)
+    finally:
+        session.close()
+
+
+def _poll_next_once(bind, generation: int):
+    """One supersede-check + atomic claim on a fresh session (thread-safe).
+
+    Returns ("superseded", None), ("job", payload), or ("empty", None).
+    The session is closed before returning, so no pool connection is
+    held across the poll sleep; claim semantics are unchanged.
+    """
+    session = sessionmaker(bind=bind)()
+    try:
+        if generation != current_listener_generation(session):
+            return "superseded", None
+        job = claim_next_job(session, lease_seconds=settings.BRIDGE_LEASE_SECONDS)
+        if job is not None:
+            return "job", _job_payload(job)
+        return "empty", None
+    finally:
+        session.close()
+
+
+@bridge_router.get(
+    "/next", dependencies=[Depends(require_bridge_hmac_rate_limited)]
+)
 async def bridge_next(
     wait: float = Query(55.0),
     db: Session = Depends(get_db),
@@ -107,16 +182,21 @@ async def bridge_next(
     """Long-poll for the next job; claims it atomically when one arrives.
 
     Each call bumps the DB listener generation; an older long-poll on
-    any worker that sees a newer generation returns superseded.
+    any worker that sees a newer generation returns superseded. DB work
+    runs via asyncio.to_thread with a fresh session per poll so the
+    event loop is never blocked by sync queries.
     """
-    generation = next_listener_generation(db)
+    bind = db.get_bind()
+    generation = await asyncio.to_thread(_next_generation, bind)
     deadline = time.monotonic() + max(0.0, min(wait, MAX_WAIT_SECONDS))
     while True:
-        if generation != current_listener_generation(db):
+        outcome, payload = await asyncio.to_thread(
+            _poll_next_once, bind, generation
+        )
+        if outcome == "superseded":
             return {"job": None, "superseded": True}
-        job = claim_next_job(db, lease_seconds=settings.BRIDGE_LEASE_SECONDS)
-        if job is not None:
-            return {"job": _job_payload(job)}
+        if outcome == "job":
+            return {"job": payload}
         if time.monotonic() >= deadline:
             return {"job": None}
         await asyncio.sleep(POLL_INTERVAL_SECONDS)
@@ -125,6 +205,7 @@ async def bridge_next(
 @bridge_router.get("/jobs/{job_id}/media")
 def bridge_media(
     job_id: str,
+    request: Request,
     exp: int = Query(...),
     sig: str = Query(...),
     db: Session = Depends(get_db),
@@ -135,10 +216,12 @@ def bridge_media(
     as soon as the job leaves claimed/live-lease state.
     """
     if not bridge_enabled():
+        _check_anon_rate_limit(request)
         raise HTTPException(status_code=404, detail="Not Found")
     try:
         parsed_id = UUID(job_id)
     except (ValueError, TypeError):
+        _check_anon_rate_limit(request)
         raise HTTPException(status_code=404, detail="Not Found")
     expected = _media_signature(parsed_id, exp)
     if (
@@ -146,7 +229,9 @@ def bridge_media(
         or not re.fullmatch(r"[0-9a-f]{64}", sig or "")
         or not hmac.compare_digest(sig, expected)
     ):
+        _check_anon_rate_limit(request)
         raise HTTPException(status_code=403, detail="Forbidden")
+    _check_auth_rate_limit()
     expire_stale_jobs(db)
     job = get_job(db, parsed_id)
     if job is None or not job_is_claimed_live(job) or not job.payload_json:
@@ -159,7 +244,10 @@ def bridge_media(
     return Response(
         content=media,
         media_type=payload.get("media_mime") or "application/octet-stream",
-        headers={"Cache-Control": "no-store"},
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": 'attachment; filename="bridge-media"',
+        },
     )
 
 
@@ -254,7 +342,8 @@ def _fail_invalid(db: Session, job_id: UUID) -> None:
 
 
 @bridge_router.post(
-    "/jobs/{job_id}/result", dependencies=[Depends(require_bridge_hmac)]
+    "/jobs/{job_id}/result",
+    dependencies=[Depends(require_bridge_hmac_rate_limited)],
 )
 async def bridge_result(
     job_id: str,

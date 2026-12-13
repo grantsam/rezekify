@@ -7,6 +7,25 @@ export const config = {
 };
 
 export const MAX_PROXY_BODY_BYTES = 4_500_000;
+export const DEFAULT_PROXY_TIMEOUT_MS = 30_000;
+// Muse bridge visitor requests are held up to BRIDGE_WAIT_SECONDS (85s)
+// server-side, so AI endpoints need a longer upstream timeout than the
+// default; the Vercel function maxDuration must exceed this (see
+// vercel.json "functions").
+export const AI_PROXY_TIMEOUT_MS = 95_000;
+const AI_ENDPOINT_PATHS = new Set([
+  '/api/v1/dashboard/ai-chat',
+  '/api/v1/dashboard/ai-receipt',
+  '/api/v1/dashboard/ai-voice',
+]);
+
+export function proxyTimeoutMsForPath(method: string, targetPath: string): number {
+  const pathname = targetPath.split('?')[0];
+  if (method.toUpperCase() === 'POST' && AI_ENDPOINT_PATHS.has(pathname)) {
+    return AI_PROXY_TIMEOUT_MS;
+  }
+  return DEFAULT_PROXY_TIMEOUT_MS;
+}
 const ALLOWED_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']);
 const FORWARDED_REQUEST_HEADERS = [
   'authorization',
@@ -202,7 +221,10 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse): P
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30_000);
+  const timeout = setTimeout(
+    () => controller.abort(),
+    proxyTimeoutMsForPath(method, targetPath),
+  );
 
   try {
     const upstream = await fetch(`${backendOrigin}${targetPath}`, {

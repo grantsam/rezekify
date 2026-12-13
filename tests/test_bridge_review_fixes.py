@@ -56,7 +56,7 @@ from rezekify.services.bridge_jobs import (
 )
 from rezekify.services.shared_ai import build_shared_model_options, is_muse_model_active
 
-SECRET = "test-bridge-secret"
+SECRET = "test-bridge-secret-0123456789abcdef"
 
 
 @pytest.fixture(autouse=True)

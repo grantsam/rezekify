@@ -39,7 +39,7 @@ from rezekify.db.session import get_db
 
 MAX_TIMESTAMP_SKEW_SECONDS = 300
 MAX_BRIDGE_BODY_BYTES = 64 * 1024
-MIN_BRIDGE_SECRET_LENGTH = 16
+MIN_BRIDGE_SECRET_LENGTH = 32
 
 _SIGNATURE_RE = re.compile(r"^[0-9a-f]{64}$")
 _NONCE_RE = re.compile(r"^[\x21-\x7e]{1,128}$")
