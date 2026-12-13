@@ -234,7 +234,7 @@ jobs:
           docker compose -f docker-compose.backend.yml build backend
           docker builder prune -af >/dev/null
           docker compose -f docker-compose.backend.yml up -d --remove-orphans
-          docker compose -f docker-compose.backend.yml exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile </dev/null
+          docker compose -f docker-compose.backend.yml up -d --force-recreate --no-deps caddy
           docker compose -f docker-compose.backend.yml ps
 
           for attempt in $(seq 1 12); do
