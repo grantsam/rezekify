@@ -56,13 +56,30 @@ from rezekify.services.bridge_jobs import (
 )
 from rezekify.services.shared_ai import build_shared_model_options, is_muse_model_active
 
-SECRET = "test-bridge-secret"
+SECRET = "test-bridge-secret-0123456789abcdef"
+
+
+@pytest.fixture(scope="function")
+def db_engine(tmp_path):
+    """Per-test WAL file SQLite so concurrent threads never share a StaticPool connection."""
+    engine = _file_engine(tmp_path)
+    try:
+        yield engine
+    finally:
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()
 
 
 @pytest.fixture(autouse=True)
-def override_db(db_session):
+def override_db(db_engine):
+    maker = sessionmaker(autocommit=False, autoflush=False, bind=db_engine)
+
     def _get_db():
-        yield db_session
+        session = maker()
+        try:
+            yield session
+        finally:
+            session.close()
 
     old = app.dependency_overrides.get(get_db)
     app.dependency_overrides[get_db] = _get_db
@@ -469,21 +486,23 @@ def test_late_result_after_timeout_expired_claimed_409(
         )
         result["json"] = res.json()
 
-    thread = threading.Thread(target=visitor)
+    thread = threading.Thread(target=visitor, daemon=True)
     thread.start()
     # Claim the job while the visitor waits, then let the visitor time out.
     job = None
     claim_session = sessionmaker(bind=db_engine)()
-    deadline = time.time() + 5
-    while time.time() < deadline:
-        job = claim_next_job(claim_session, lease_seconds=120)
-        if job is not None:
-            break
-        time.sleep(0.05)
-    assert job is not None
-    job_id = job.id
-    claim_session.close()
-    thread.join(timeout=10)
+    try:
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            job = claim_next_job(claim_session, lease_seconds=120)
+            if job is not None:
+                break
+            time.sleep(0.05)
+        assert job is not None
+        job_id = job.id
+    finally:
+        claim_session.close()
+        thread.join(timeout=10)
     assert result["json"]["bridge_fallback"] is True
     stored = get_job(db_session, job_id)
     assert stored.status == "expired"
@@ -583,37 +602,45 @@ def test_transcription_sanitized_and_reply_capped_in_response(
     )
     db_session.commit()
 
+    stop = threading.Event()
+
     def listener():
         session = sessionmaker(bind=db_engine)()
-        deadline = time.time() + 8
-        job = None
-        while time.time() < deadline:
-            job = claim_next_job(session, lease_seconds=120)
-            if job is not None:
-                break
-            time.sleep(0.05)
-        if job is None:
-            return
-        client = TestClient(app)
-        _post_result(
-            client,
-            job.id,
-            {
-                "status": "done",
-                "reply": "Selesai.",
-                "transcription": "api_key=sk-abcdefghij beli kopi",
-            },
-        )
+        try:
+            deadline = time.time() + 8
+            job = None
+            while time.time() < deadline and not stop.is_set():
+                job = claim_next_job(session, lease_seconds=120)
+                if job is not None:
+                    break
+                stop.wait(0.05)
+            if job is None:
+                return
+            client = TestClient(app)
+            _post_result(
+                client,
+                job.id,
+                {
+                    "status": "done",
+                    "reply": "Selesai.",
+                    "transcription": "api_key=sk-abcdefghij beli kopi",
+                },
+            )
+        finally:
+            session.close()
 
-    thread = threading.Thread(target=listener)
+    thread = threading.Thread(target=listener, daemon=True)
     thread.start()
-    client = TestClient(app)
-    res = client.post(
-        "/api/v1/dashboard/ai-chat",
-        json={"message": "beli kopi"},
-        headers={"Authorization": f"Bearer {create_access_token({'sub': str(user.id)})}"},
-    )
-    thread.join(timeout=10)
+    try:
+        client = TestClient(app)
+        res = client.post(
+            "/api/v1/dashboard/ai-chat",
+            json={"message": "beli kopi"},
+            headers={"Authorization": f"Bearer {create_access_token({'sub': str(user.id)})}"},
+        )
+    finally:
+        stop.set()
+        thread.join(timeout=10)
     assert res.status_code == 200, res.text
     assert "sk-abcdefghij" not in (res.json()["transcription"] or "")
 
@@ -719,28 +746,37 @@ def test_visitor_clears_result_json_after_read(
     )
     db_session.commit()
 
+    stop = threading.Event()
+
     def listener():
         session = sessionmaker(bind=db_engine)()
-        deadline = time.time() + 8
-        job = None
-        while time.time() < deadline:
-            job = claim_next_job(session, lease_seconds=120)
+        try:
+            deadline = time.time() + 8
+            job = None
+            while time.time() < deadline and not stop.is_set():
+                job = claim_next_job(session, lease_seconds=120)
+                if job is not None:
+                    break
+                stop.wait(0.05)
             if job is not None:
-                break
-            time.sleep(0.05)
-        if job is not None:
-            client = TestClient(app)
-            _post_result(client, job.id, {"status": "done", "reply": "Halo."})
+                client = TestClient(app)
+                _post_result(client, job.id, {"status": "done", "reply": "Halo."})
+        finally:
+            session.close()
 
-    thread = threading.Thread(target=listener)
+    thread = threading.Thread(target=listener, daemon=True)
     thread.start()
-    client = TestClient(app)
-    res = client.post(
-        "/api/v1/dashboard/ai-chat",
-        json={"message": "halo"},
-        headers={"Authorization": f"Bearer {create_access_token({'sub': str(user.id)})}"},
-    )
-    thread.join(timeout=10)
+    try:
+        client = TestClient(app)
+        res = client.post(
+            "/api/v1/dashboard/ai-chat",
+            json={"message": "halo"},
+            headers={"Authorization": f"Bearer {create_access_token({'sub': str(user.id)})}"},
+        )
+    finally:
+        stop.set()
+        thread.join(timeout=10)
+    assert res.status_code == 200, res.text
     assert res.json()["reply"] == "Halo."
     stored = db_session.query(AiJob).one()
     db_session.expire_all()

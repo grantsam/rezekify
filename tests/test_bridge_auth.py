@@ -11,7 +11,7 @@ from rezekify.core.bridge_auth import require_bridge_hmac, sign_bridge_request
 from rezekify.core.config import settings
 from rezekify.db.session import get_db
 
-SECRET = "test-bridge-secret"
+SECRET = "test-bridge-secret-0123456789abcdef"
 
 
 @pytest.fixture

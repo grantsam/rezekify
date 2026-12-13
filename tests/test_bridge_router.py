@@ -27,7 +27,7 @@ from rezekify.db.models import (
 )
 from rezekify.services.bridge_jobs import claim_next_job, enqueue_job, get_job
 
-SECRET = "test-bridge-secret"
+SECRET = "test-bridge-secret-0123456789abcdef"
 
 
 @pytest.fixture(autouse=True)

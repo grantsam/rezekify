@@ -93,9 +93,9 @@ class Settings(BaseSettings):
             raise ValueError("BRIDGE_LEASE_SECONDS must be at least 10.")
         if not 5 <= self.BRIDGE_WAIT_SECONDS <= 300:
             raise ValueError("BRIDGE_WAIT_SECONDS must be between 5 and 300.")
-        if self.EXHIBITION_MODE and len(self.BRIDGE_HMAC_SECRET) < 16:
+        if self.EXHIBITION_MODE and len(self.BRIDGE_HMAC_SECRET) < 32:
             raise ValueError(
-                "BRIDGE_HMAC_SECRET must be at least 16 characters "
+                "BRIDGE_HMAC_SECRET must be at least 32 characters "
                 "when EXHIBITION_MODE is enabled."
             )
         return self

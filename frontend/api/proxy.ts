@@ -7,15 +7,25 @@ export const config = {
 };
 
 export const MAX_PROXY_BODY_BYTES = 4_500_000;
-const DEFAULT_UPSTREAM_TIMEOUT_MS = 30_000;
-// Muse long-poll wait is 85s and frontend aborts at 90s; exceed both slightly so
-// bridge_fallback responses arrive before the gateway aborts with 502.
-const AI_UPSTREAM_TIMEOUT_MS = 95_000;
-const AI_LONG_POLL_PATHS = new Set([
+export const DEFAULT_PROXY_TIMEOUT_MS = 30_000;
+// Muse bridge visitor requests are held up to BRIDGE_WAIT_SECONDS (85s)
+// server-side, so AI endpoints need a longer upstream timeout than the
+// default; the Vercel function maxDuration must exceed this (see
+// vercel.json "functions").
+export const AI_PROXY_TIMEOUT_MS = 95_000;
+const AI_ENDPOINT_PATHS = new Set([
   '/api/v1/dashboard/ai-chat',
   '/api/v1/dashboard/ai-receipt',
   '/api/v1/dashboard/ai-voice',
 ]);
+
+export function proxyTimeoutMsForPath(method: string, targetPath: string): number {
+  const pathname = targetPath.split('?')[0];
+  if (method.toUpperCase() === 'POST' && AI_ENDPOINT_PATHS.has(pathname)) {
+    return AI_PROXY_TIMEOUT_MS;
+  }
+  return DEFAULT_PROXY_TIMEOUT_MS;
+}
 const ALLOWED_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']);
 const FORWARDED_REQUEST_HEADERS = [
   'authorization',
@@ -46,11 +56,6 @@ class PayloadTooLargeError extends Error {
   constructor() {
     super('Payload exceeds gateway limit');
   }
-}
-
-function resolveUpstreamTimeoutMs(targetPath: string): number {
-  const pathname = targetPath.split('?', 1)[0];
-  return AI_LONG_POLL_PATHS.has(pathname) ? AI_UPSTREAM_TIMEOUT_MS : DEFAULT_UPSTREAM_TIMEOUT_MS;
 }
 
 function sendJson(res: ServerResponse, statusCode: number, payload: Record<string, string>): void {
@@ -216,8 +221,10 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse): P
   }
 
   const controller = new AbortController();
-  const timeoutMs = resolveUpstreamTimeoutMs(targetPath);
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const timeout = setTimeout(
+    () => controller.abort(),
+    proxyTimeoutMsForPath(method, targetPath),
+  );
 
   try {
     const upstream = await fetch(`${backendOrigin}${targetPath}`, {

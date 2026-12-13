@@ -508,6 +508,19 @@ def _reserve_quota_if_shared(
     return True
 
 
+def _refund_if_bridge_fallback(
+    db: Session, user_id: UUID, reserved_shared: bool, res: Any
+) -> None:
+    """Refunds the Muse reservation when the bridge fell back (no answer).
+
+    Queue-full, failed/expired job, and visitor timeout all return
+    bridge_fallback=True; a successful Muse answer keeps the deduction,
+    mirroring _refund_if_shared_failed for the shared-provider path.
+    """
+    if reserved_shared and isinstance(res, dict) and res.get("bridge_fallback"):
+        refund_shared_quota(db, user_id)
+
+
 def _refund_if_shared_failed(
     db: Session, user_id: UUID, reserved_shared: bool, res: Any
 ) -> None:
@@ -606,6 +619,7 @@ async def ai_chat_omni_input(
         )
         if refusal is not None:
             return _persist_guardrail_refusal(db, current_user.id, req.message, refusal)
+        reserved_shared = _reserve_quota_if_shared(db, current_user, False, config)
         user_msg = ChatMessage(
             user_id=current_user.id,
             role="user",
@@ -614,9 +628,15 @@ async def ai_chat_omni_input(
         )
         db.add(user_msg)
         db.commit()
-        res = await run_muse_bridge(
-            db, current_user.id, kind="text", text=req.message
-        )
+        try:
+            res = await run_muse_bridge(
+                db, current_user.id, kind="text", text=req.message
+            )
+        except Exception:
+            if reserved_shared:
+                refund_shared_quota(db, current_user.id)
+            raise
+        _refund_if_bridge_fallback(db, current_user.id, reserved_shared, res)
         return _bridge_response(db, current_user.id, res)
     is_byok = is_user_using_byok(db, current_user.id)
     _check_ai_burst_or_raise(db, current_user.id, is_media=False, is_byok=is_byok, config=config)
@@ -709,6 +729,7 @@ async def ai_receipt_upload(
                 refusal,
                 user_meta={"type": "receipt", "filename": safe_filename},
             )
+        reserved_shared = _reserve_quota_if_shared(db, current_user, False, config)
         user_msg = ChatMessage(
             user_id=current_user.id,
             role="user",
@@ -718,14 +739,20 @@ async def ai_receipt_upload(
         )
         db.add(user_msg)
         db.commit()
-        res = await run_muse_bridge(
-            db,
-            current_user.id,
-            kind="receipt",
-            text=prompt_text,
-            media_bytes=clean_bytes,
-            media_mime=normalized_mime,
-        )
+        try:
+            res = await run_muse_bridge(
+                db,
+                current_user.id,
+                kind="receipt",
+                text=prompt_text,
+                media_bytes=clean_bytes,
+                media_mime=normalized_mime,
+            )
+        except Exception:
+            if reserved_shared:
+                refund_shared_quota(db, current_user.id)
+            raise
+        _refund_if_bridge_fallback(db, current_user.id, reserved_shared, res)
         return _bridge_response(db, current_user.id, res)
     is_byok = is_user_using_byok(db, current_user.id)
     _check_ai_burst_or_raise(db, current_user.id, is_media=True, is_byok=is_byok, config=config)
@@ -827,6 +854,7 @@ async def ai_voice_endpoint(
                 user_meta={"type": "voice", "transcription": ""},
             )
         caption = (message or "").strip()
+        reserved_shared = _reserve_quota_if_shared(db, current_user, False, config)
         user_msg = ChatMessage(
             user_id=current_user.id,
             role="user",
@@ -836,14 +864,20 @@ async def ai_voice_endpoint(
         )
         db.add(user_msg)
         db.commit()
-        res = await run_muse_bridge(
-            db,
-            current_user.id,
-            kind="voice",
-            text=caption,
-            media_bytes=content,
-            media_mime=normalized_mime,
-        )
+        try:
+            res = await run_muse_bridge(
+                db,
+                current_user.id,
+                kind="voice",
+                text=caption,
+                media_bytes=content,
+                media_mime=normalized_mime,
+            )
+        except Exception:
+            if reserved_shared:
+                refund_shared_quota(db, current_user.id)
+            raise
+        _refund_if_bridge_fallback(db, current_user.id, reserved_shared, res)
         return _bridge_response(db, current_user.id, res)
     is_byok = is_user_using_byok(db, current_user.id)
     _check_ai_burst_or_raise(db, current_user.id, is_media=True, is_byok=is_byok, config=config)
