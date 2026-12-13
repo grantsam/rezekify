@@ -16,9 +16,13 @@ target_metadata = Base.metadata
 # Alembic Config object (present when executed via Alembic runner)
 config = getattr(context, "config", None)
 
-# Interpret the config file for Python logging if present
+# Interpret the config file for Python logging if present.
+# disable_existing_loggers=False: the fileConfig default (True)
+# disables every logger created before the migration runs, which
+# muted application logging after init_db at startup (and emptied
+# caplog for tests running after a migration test).
 if config is not None and config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 
 def get_url() -> str:

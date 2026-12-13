@@ -1,5 +1,6 @@
 """Tests for Alembic configuration, directory structure, and metadata binding."""
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -138,3 +139,22 @@ def test_percent_escaped_config_url_round_trips(monkeypatch, tmp_path):
         assert "users" in inspect(engine).get_table_names()
     finally:
         engine.dispose()
+
+
+def test_migration_does_not_disable_application_loggers(tmp_path):
+    """Alembic env logging config must not silence app loggers.
+
+    fileConfig defaults to disable_existing_loggers=True, which
+    disabled every logger created before a migration ran (e.g.
+    rezekify.services.bridge_visitor) -- in production that muted
+    application logging after init_db, and in the full test suite
+    it emptied caplog for tests running after a migration test.
+    """
+    app_logger = logging.getLogger("rezekify.services.bridge_visitor")
+    app_logger.disabled = False
+    engine = create_engine(f"sqlite:///{tmp_path}/loggers.db")
+    try:
+        command.upgrade(get_alembic_config(engine), "head")
+    finally:
+        engine.dispose()
+    assert app_logger.disabled is False

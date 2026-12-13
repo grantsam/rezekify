@@ -43,8 +43,8 @@ from rezekify.services.chat_memory import (
 from rezekify.core.config import settings
 from rezekify.services.bridge_visitor import (
     MUSE_TELEMETRY_SOFTENER,
-    muse_fallback_result,
     run_muse_job,
+    run_muse_job_sync,
 )
 from rezekify.services.ledger import LedgerService
 from rezekify.services.runway import RunwayService
@@ -306,10 +306,32 @@ class AgentOrchestrator:
         user_context: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         if self._is_muse_active(user_id):
-            # Muse is async-only (long-poll wait); never silently route
-            # a Muse selection to the provider pool from a sync caller
-            # (web and Telegram both use the async seams).
-            return muse_fallback_result()
+            # Sync callers enqueue through the same bridge runner as
+            # the async seam; returning the fallback here without a
+            # job row made Muse voice/chat fail instantly and
+            # invisibly from any sync path.
+            if image_bytes:
+                kind = "receipt"
+                system_prompt = SYSTEM_PROMPT
+            else:
+                kind = "chat"
+                system_prompt = (
+                    build_cognitive_system_prompt(
+                        user_context=user_context,
+                        guardrail_mode=self._get_guardrail_mode(),
+                    )
+                    + "\n\n"
+                    + MUSE_TELEMETRY_SOFTENER
+                )
+            return run_muse_job_sync(
+                self.db,
+                user_id,  # type: ignore[arg-type]
+                kind=kind,
+                system_prompt=system_prompt,
+                text=text,
+                media_bytes=image_bytes,
+                media_mime=mime_type if image_bytes else None,
+            )
         modality: Literal["text", "vision"] = "vision" if image_bytes else "text"
         shared_model_id = self._get_user_shared_model_id(user_id)
         candidates = resolve_shared_execution_plan(
@@ -393,7 +415,18 @@ class AgentOrchestrator:
         caption: Optional[str],
     ) -> Dict[str, Any]:
         if self._is_muse_active(user_id):
-            return muse_fallback_result()
+            text = "Ekstrak transaksi dari rekaman suara ini."
+            if caption:
+                text += f" Catatan teks tambahan: {caption}"
+            return run_muse_job_sync(
+                self.db,
+                user_id,
+                kind="voice",
+                system_prompt=AUDIO_SYSTEM_PROMPT,
+                text=text,
+                media_bytes=audio_bytes,
+                media_mime=mime_type,
+            )
         shared_model_id = self._get_user_shared_model_id(user_id)
         candidates = resolve_shared_execution_plan(
             self.db, modality="audio", shared_model_id=shared_model_id

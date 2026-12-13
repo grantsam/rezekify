@@ -23,6 +23,8 @@ ReAct hops by the orchestrator, not a fresh budget per hop.
 
 import asyncio
 import base64
+import logging
+import threading
 import json
 import time
 import uuid
@@ -44,6 +46,8 @@ from rezekify.services.bridge_jobs import (
     get_job,
     release_room_binding,
 )
+
+logger = logging.getLogger(__name__)
 
 FALLBACK_REPLY = (
     "Muse sedang sibuk atau tidak menjawab saat ini. "
@@ -82,11 +86,33 @@ MUSE_TELEMETRY_SOFTENER = (
 _RESERVED_ACTIONS = ("shared_error", "byok_error", "context_overflow")
 
 
-def muse_fallback_result() -> Dict[str, Any]:
-    """Shared-error shaped fallback; caller refunds quota on this."""
+def muse_fallback_result(
+    reason: str = "unknown",
+    kind: Optional[str] = None,
+    elapsed_ms: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Shared-error shaped fallback; caller refunds quota on this.
+
+    ``reason`` is the machine-readable cause (queue_full,
+    user_active, timeout, failed, malformed, deadline_exhausted);
+    it is logged with the job kind only -- never payload content --
+    so a visitor-visible "Muse sedang sibuk" is diagnosable from
+    backend logs instead of indistinguishable.
+    """
+    # elapsed_ms separates the two field shapes: a fast fallback
+    # (queue_full/user_active/deadline, no job row) from a slow one
+    # (timeout/failed after a claimed job), without payload content.
+    logger.warning(
+        "muse bridge fallback reason=%s kind=%s elapsed_ms=%s",
+        reason,
+        kind or "-",
+        elapsed_ms if elapsed_ms is not None else "-",
+    )
     return {
         "action": "shared_error",
         "reason": "muse_bridge_fallback",
+        "fallback_reason": reason,
+        "fallback_elapsed_ms": elapsed_ms,
         "manual_selection": True,
         "bridge_fallback": True,
         "reply": FALLBACK_REPLY,
@@ -209,6 +235,7 @@ async def run_muse_job(
     binding itself. A failed/expired/timed-out hop ends the chain,
     so its binding is released here either way.
     """
+    started = time.monotonic()
     own_chain = chain is None
     if chain is None:
         chain = {}
@@ -220,7 +247,7 @@ async def run_muse_job(
     )
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        return muse_fallback_result()
+        return muse_fallback_result("deadline_exhausted", kind, int((time.monotonic() - started) * 1000))
 
     expire_stale_jobs(db)  # sweep on submit (enqueue sweeps again)
     payload: Dict[str, Any] = {
@@ -243,8 +270,10 @@ async def run_muse_job(
             # for the room that claimed hop 1; absent = unbound.
             affinity_room=chain["room"] if "room" in chain else None,
         )
-    except (QueueFull, UserJobActive):
-        return muse_fallback_result()
+    except QueueFull:
+        return muse_fallback_result("queue_full", kind, int((time.monotonic() - started) * 1000))
+    except UserJobActive:
+        return muse_fallback_result("user_active", kind, int((time.monotonic() - started) * 1000))
 
     bind = db.get_bind()
     job_id = job.id
@@ -265,7 +294,7 @@ async def run_muse_job(
                     await asyncio.to_thread(
                         _release_binding, bind, chain["room"], chain["chain_id"]
                     )
-                return muse_fallback_result()
+                return muse_fallback_result("malformed", kind, int((time.monotonic() - started) * 1000))
             if own_chain and "room" in chain:
                 await asyncio.to_thread(
                     _release_binding, bind, chain["room"], chain["chain_id"]
@@ -277,7 +306,7 @@ async def run_muse_job(
                 await asyncio.to_thread(
                     _release_binding, bind, chain["room"], chain["chain_id"]
                 )
-            return muse_fallback_result()
+            return muse_fallback_result(status, kind, int((time.monotonic() - started) * 1000))
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             # Expire queued AND claimed: a late result then gets 409
@@ -288,5 +317,36 @@ async def run_muse_job(
                 await asyncio.to_thread(
                     _release_binding, bind, chain["room"], chain["chain_id"]
                 )
-            return muse_fallback_result()
+            return muse_fallback_result("timeout", kind, int((time.monotonic() - started) * 1000))
         await asyncio.sleep(min(POLL_INTERVAL_SECONDS, remaining))
+
+
+def run_muse_job_sync(db: Session, user_id: UUID, **kwargs: Any) -> Dict[str, Any]:
+    """Sync bridge wait for sync callers (handle_voice/handle_message).
+
+    The bridge wait is async long-polling; sync seams used to return
+    the fallback without ever enqueueing, so a Muse voice/chat
+    request from a sync caller failed instantly with no job row.
+    Run the same async runner: directly when no event loop is
+    running in this thread, otherwise on a dedicated thread so a
+    sync caller inside a loop (Telegram sync wrapper, test doubles)
+    still enqueues and waits instead of silently falling back.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(run_muse_job(db, user_id, **kwargs))
+    holder: Dict[str, Any] = {}
+
+    def _target() -> None:
+        try:
+            holder["value"] = asyncio.run(run_muse_job(db, user_id, **kwargs))
+        except BaseException as exc:  # noqa: BLE001 - re-raised below
+            holder["error"] = exc
+
+    thread = threading.Thread(target=_target, daemon=True)
+    thread.start()
+    thread.join()
+    if "error" in holder:
+        raise holder["error"]
+    return holder["value"]
