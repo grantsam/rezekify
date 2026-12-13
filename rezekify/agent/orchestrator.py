@@ -663,10 +663,14 @@ class AgentOrchestrator:
                     source_channel="AI_AGENT",
                     raw_input_text=text,
                     # Extraction (receipt/voice/legacy text) has no tool
-                    # loop: a named-but-missing category is created
+                    # loop: a named-but-missing category and a named
+                    # source/destination account are created
                     # deterministically before the draft, consistently
-                    # across modalities. Accounts are never created.
+                    # across modalities. Only the extraction's account
+                    # field (the funding source) is created, never a
+                    # merchant name; similar account names still reject.
                     create_missing_category=True,
+                    create_missing_account=True,
                 )
             except DraftValidationError as exc:
                 self.db.rollback()
@@ -792,7 +796,18 @@ class AgentOrchestrator:
                 )
                 if cat_type in categories and len(categories[cat_type]) < 50:
                     categories[cat_type].append(category.name)
+            accounts = [
+                account.name
+                for account in (
+                    self.db.query(Account)
+                    .filter(Account.user_id == user_id, Account.is_active.is_(True))
+                    .order_by(Account.name.asc())
+                    .limit(50)
+                    .all()
+                )
+            ]
             runway_report = {
+                "accounts": accounts,
                 "operational_free_cash": report.operational_free_cash,
                 "daily_safe_runway": report.daily_safe_runway,
                 "days_remaining": report.days_remaining,
@@ -962,12 +977,12 @@ class AgentOrchestrator:
         self,
         user_id: UUID,
         prompt: str,
-        max_turns: int = 3,
+        max_turns: int = 5,
         exclude_message_id: Optional[UUID] = None,
     ) -> Dict[str, Any]:
         """Closed-loop ReAct execution: Prompt -> LLM -> Tool -> Observation -> LLM -> Final Answer.
 
-        ponytail: max_turns hardcoded to 3 ceiling; increase if multi-goal agent workflows require 5 hops.
+        5 turns: create_account -> create_category -> record -> final fits with one spare.
         """
         traces: list[Dict[str, Any]] = []
         agent_to_use, is_custom = self._resolve_effective_agent(user_id)
@@ -1045,7 +1060,7 @@ class AgentOrchestrator:
         self,
         user_id: UUID,
         prompt: str,
-        max_turns: int = 3,
+        max_turns: int = 5,
         exclude_message_id: Optional[UUID] = None,
     ) -> Dict[str, Any]:
         """Closed-loop ReAct execution asynchronously: Prompt -> LLM -> Tool -> Observation -> LLM -> Final Answer.
@@ -1084,7 +1099,7 @@ class AgentOrchestrator:
         self,
         user_id: UUID,
         prompt: str,
-        max_turns: int = 3,
+        max_turns: int = 5,
         exclude_message_id: Optional[UUID] = None,
         muse_chain: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:

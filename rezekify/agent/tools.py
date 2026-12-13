@@ -158,7 +158,7 @@ AGENT_TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     },
     {
         "name": "create_category",
-        "description": "Creates a transaction category for the user (idempotent: an existing category with the same name and type is returned unchanged). Call this before record_transaction when the category the user named does not exist yet; never tell the user to create it manually. Accounts cannot be created with this tool.",
+        "description": "Creates a transaction category for the user (idempotent: an existing category with the same name and type is returned unchanged). Call this before record_transaction when the category the user named does not exist yet; never tell the user to create it manually.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -170,6 +170,25 @@ AGENT_TOOL_DEFINITIONS: List[Dict[str, Any]] = [
                     "type": "string",
                     "enum": ["EXPENSE", "INCOME"],
                     "description": "EXPENSE for spending categories, INCOME for earning categories. Default: EXPENSE.",
+                },
+            },
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "create_account",
+        "description": "Creates a money account for the user at zero balance (idempotent: an existing account with the same name is returned unchanged). Call this before record_transaction when the account the user named does not exist yet, or when the user explicitly asks to create an account; never tell the user to create it manually. Similar names (BCA vs BCA Syariah) are refused with candidates so you can ask which account was meant.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "Account name as named by the user (e.g. DANA, BCA, Tunai). Max 100 characters.",
+                },
+                "account_type": {
+                    "type": "string",
+                    "enum": ["CASH", "BANK", "EWALLET"],
+                    "description": "Optional; inferred deterministically when omitted (DANA/OVO/GoPay -> EWALLET, Tunai -> CASH, otherwise BANK).",
                 },
             },
             "required": ["name"],
@@ -335,6 +354,23 @@ class CreateCategoryArgs(BaseModel):
         return data
 
 
+class CreateAccountArgs(BaseModel):
+    name: Any = None
+    account_type: Any = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def sanitize_arguments(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            d = dict(data)
+            if not d.get("name"):
+                d["name"] = d.get("account_name") or d.get("account")
+            if not d.get("account_type"):
+                d["account_type"] = d.get("type")
+            return d
+        return data
+
+
 class ManageVaultArgs(BaseModel):
     action: str
     vault_name: Optional[str] = None
@@ -385,6 +421,7 @@ class AgentToolDispatcher:
                 "simulate_purchase",
                 "record_transaction",
                 "create_category",
+                "create_account",
                 "manage_vault",
             }:
                 user_id, tool_name = tool_name, user_id
@@ -405,6 +442,8 @@ class AgentToolDispatcher:
                 return self._dispatch_record_transaction(user_id, arguments)
             elif tool_name == "create_category":
                 return self._dispatch_create_category(user_id, arguments)
+            elif tool_name == "create_account":
+                return self._dispatch_create_account(user_id, arguments)
             elif tool_name == "manage_vault":
                 return self._dispatch_manage_vault(user_id, arguments)
             else:
@@ -591,6 +630,62 @@ class AgentToolDispatcher:
                 "id": str(category.id),
                 "name": category.name,
                 "category_type": cat_type,
+            },
+        }
+
+    def _dispatch_create_account(self, user_id: UUID, arguments: Dict[str, Any]) -> Dict[str, Any]:
+        """Create a zero-balance account deterministically for this user.
+
+        Idempotent on exact case-insensitive name; similar names are
+        refused with candidates so the agent asks instead of silently
+        merging (BCA vs BCA Syariah). Never touches another user.
+        """
+        from rezekify.db.models import AccountType
+        from rezekify.services.accounts import (
+            AccountValidationError,
+            SimilarAccountError,
+            create_account_idempotent,
+        )
+
+        validated = CreateAccountArgs(**arguments)
+        try:
+            account, created = create_account_idempotent(
+                self.db, user_id, validated.name, validated.account_type
+            )
+        except SimilarAccountError as exc:
+            self.db.rollback()
+            return {
+                "status": "ambiguous",
+                "message": str(exc),
+                "error": str(exc),
+                "similar_accounts": exc.candidates,
+            }
+        except AccountValidationError as exc:
+            self.db.rollback()
+            return {"status": "error", "message": str(exc), "error": str(exc)}
+        acc_type = (
+            account.account_type.value
+            if isinstance(account.account_type, AccountType)
+            else str(account.account_type)
+        )
+        message = (
+            f"Akun '{account.name}' ({acc_type}) dibuat dengan saldo awal Rp0. "
+            "Lanjutkan dengan record_transaction memakai akun ini bila pengguna "
+            "meminta pencatatan; saldo sebenarnya bisa disesuaikan lewat aplikasi."
+            if created
+            else f"Akun '{account.name}' ({acc_type}) sudah ada. "
+            "Lanjutkan dengan record_transaction memakai akun ini bila pengguna "
+            "meminta pencatatan."
+        )
+        return {
+            "status": "success",
+            "created": created,
+            "message": message,
+            "account": {
+                "id": str(account.id),
+                "name": account.name,
+                "account_type": acc_type,
+                "current_balance": account.current_balance,
             },
         }
 

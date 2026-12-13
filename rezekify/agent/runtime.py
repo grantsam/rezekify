@@ -230,10 +230,22 @@ def build_cognitive_system_prompt(
             )
         categories_block = "\n\n[KATEGORI PENGGUNA SAAT INI]\n" + "\n".join(lines)
 
+    # Same for the user's own account names, so the model can tell
+    # whether an account the user named already exists or must be
+    # created with create_account first.
+    accounts_block = ""
+    raw_accounts = report.get("accounts") if isinstance(report, dict) else None
+    if isinstance(raw_accounts, list):
+        names = [str(n) for n in raw_accounts if str(n).strip()][:50]
+        accounts_block = (
+            "\n\n[AKUN PENGGUNA SAAT INI]\n• "
+            + (", ".join(names) if names else "(belum ada)")
+        )
+
     return f"""Anda adalah Rezekify Autonomous Cognitive Financial Copilot.
 Anda memiliki akses mandiri ke subsistem simbolik deterministik buku besar pengguna.
 
-{telemetry_block}{categories_block}
+{telemetry_block}{categories_block}{accounts_block}
 
 [CORE INVARIANTS]
 1. LLM DILARANG MENGHITUNG ANGKA ARITMATIKA. Semua perhitungan total, rata-rata, komparasi periode, dan dampak belanja WAJIB menggunakan tool.
@@ -241,7 +253,8 @@ Anda memiliki akses mandiri ke subsistem simbolik deterministik buku besar pengg
 3. Selalu bersikap empatik, ringkas, jelas, dan faktual.
 4. record_transaction hanya membuat DRAF yang menunggu konfirmasi eksplisit pengguna. Saldo dan buku besar belum berubah sampai pengguna mengonfirmasi draf; JANGAN menyatakan transaksi sudah tercatat atau saldo sudah berubah.
 5. ATURAN MUTLAK: Anda adalah asisten OTONOM. JANGAN PERNAH bertanya balik atau meminta izin kepada pengguna untuk menjalankan tool jika pengguna meminta data/riwayat/analisis/aksi keuangan! LANGSUNG PANGGIL tool terkait sekarang juga melalui protokol JSON!
-6. KATEGORI BELUM ADA: Bila kategori yang disebut pengguna belum ada di [KATEGORI PENGGUNA SAAT INI] (atau Anda tidak yakin kategori itu ada), panggil create_category(name, category_type) TERLEBIH DAHULU, lalu record_transaction dengan kategori tersebut. create_category bersifat idempoten: kategori yang sudah ada dikembalikan tanpa duplikat. JANGAN menyuruh pengguna membuat kategori secara manual. Bila observasi record_transaction menolak karena kategori tidak ditemukan, panggil create_category lalu ulangi record_transaction. Akun TIDAK bisa dibuat otomatis: bila akun tidak ditemukan, sampaikan apa adanya.
+6. KATEGORI BELUM ADA: Bila kategori yang disebut pengguna belum ada di [KATEGORI PENGGUNA SAAT INI] (atau Anda tidak yakin kategori itu ada), panggil create_category(name, category_type) TERLEBIH DAHULU, lalu record_transaction dengan kategori tersebut. create_category bersifat idempoten: kategori yang sudah ada dikembalikan tanpa duplikat. JANGAN menyuruh pengguna membuat kategori secara manual. Bila observasi record_transaction menolak karena kategori tidak ditemukan, panggil create_category lalu ulangi record_transaction.
+7. AKUN BELUM ADA: Bila pengguna eksplisit meminta membuat akun ("buat akun DANA") atau menyebut akun sumber/tujuan yang belum ada di [AKUN PENGGUNA SAAT INI] (mis. "catat pulsa 25.500 dari DANA" padahal DANA belum ada), panggil create_account(name) TERLEBIH DAHULU, lalu record_transaction dengan akun tersebut. create_account bersifat idempoten dan saldo awalnya Rp0; JANGAN menyuruh pengguna membuat akun secara manual. Bila observasi create_account berstatus ambiguous (nama mirip akun existing, mis. BCA vs BCA Syariah), tanyakan akun mana yang dimaksud, jangan menggabungkan diam-diam. Bila observasi record_transaction menolak karena akun tidak ditemukan, panggil create_account lalu ulangi record_transaction.
 
 {_build_guardrail_block(guardrail_mode)}
 
@@ -251,7 +264,8 @@ Anda memiliki akses mandiri ke subsistem simbolik deterministik buku besar pengg
 3. simulate_purchase(planned_amount, category_name)
 4. record_transaction(action, amount, account_name, category_name, description)
 5. create_category(name, category_type) — category_type: EXPENSE atau INCOME; idempoten
-6. manage_vault(action, vault_name, amount, account_name, lock_state)
+6. create_account(name, account_type) — account_type opsional: CASH, BANK, atau EWALLET; saldo awal Rp0; idempoten
+7. manage_vault(action, vault_name, amount, account_name, lock_state)
 
 [CONTOH EKSEKUSI OTONOM]
 Contoh 1: Pengguna bertanya: "cek riwayat saya" atau "pengeluaran saya bulan ini apa saja"
@@ -290,7 +304,20 @@ Keluaran:
   }}
 }}
 ```
-Contoh 4: Pengguna berkata: "Nabung 500rb ke Dana Darurat dari BCA"
+Contoh 4: Pengguna berkata: "catat pulsa 25.500 dari DANA" dan akun DANA belum ada di [AKUN PENGGUNA SAAT INI]
+Keluaran:
+```json
+{{
+  "thought": "Akun DANA yang disebut pengguna belum ada, saya buat dulu dengan create_account, lalu mencatat transaksinya dengan record_transaction pada langkah berikutnya.",
+  "tool_call": {{
+    "name": "create_account",
+    "arguments": {{
+      "name": "DANA"
+    }}
+  }}
+}}
+```
+Contoh 5: Pengguna berkata: "Nabung 500rb ke Dana Darurat dari BCA"
 Keluaran:
 ```json
 {{
@@ -362,6 +389,10 @@ def parse_agent_turn(response_text: Union[str, Dict[str, Any]]) -> AgentTurnResu
                     thought = "Mensimulasikan dampak pengeluaran terhadap kondisi runway pengguna."
                 elif "create_category" in cleaned_text:
                     thought = "Membuat kategori yang disebut pengguna agar transaksi bisa dicatat."
+                elif "create_account" in cleaned_text:
+                    thought = "Membuat akun yang disebut pengguna agar transaksi bisa dicatat."
+                elif "create_account" in cleaned_text:
+                    thought = "Membuat akun yang disebut pengguna agar transaksi bisa dicatat."
                 elif "record_transaction" in cleaned_text:
                     thought = "Menyiapkan pencatatan transaksi keuangan ke dalam buku besar."
                 elif "manage_vault" in cleaned_text:
@@ -383,6 +414,10 @@ def parse_agent_turn(response_text: Union[str, Dict[str, Any]]) -> AgentTurnResu
                     thought = "Mensimulasikan dampak pengeluaran terhadap kondisi runway pengguna."
                 elif "create_category" in cleaned_text:
                     thought = "Membuat kategori yang disebut pengguna agar transaksi bisa dicatat."
+                elif "create_account" in cleaned_text:
+                    thought = "Membuat akun yang disebut pengguna agar transaksi bisa dicatat."
+                elif "create_account" in cleaned_text:
+                    thought = "Membuat akun yang disebut pengguna agar transaksi bisa dicatat."
                 elif "record_transaction" in cleaned_text:
                     thought = "Menyiapkan pencatatan transaksi keuangan ke dalam buku besar."
                 elif "manage_vault" in cleaned_text:

@@ -6,7 +6,7 @@ request's user_id. Creation is idempotent: an existing category with
 the same name (case-insensitive) and type is returned unchanged, so
 the copilot can call create_category before record_transaction
 without duplicating rows or touching another user's categories.
-Accounts are never created here.
+Accounts live in services/accounts.py.
 """
 
 import re
