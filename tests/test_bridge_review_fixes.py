@@ -236,7 +236,7 @@ def test_partial_unique_index_one_active_job_per_user(db_session, sample_user):
     db_session.add(
         AiJob(
             user_id=sample_user.id,
-            kind="text",
+            kind="chat",
             idempotency_key="u2",
             status="claimed",
         )
@@ -292,7 +292,7 @@ def test_enqueue_concurrent_same_user_and_queue_cap(tmp_path, monkeypatch):
             enqueue_job(
                 session,
                 user_id=user_id,
-                kind="text",
+                kind="chat",
                 payload={"text": "x"},
                 idempotency_key=f"conc-{idx}",
             )

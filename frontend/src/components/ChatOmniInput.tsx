@@ -4,14 +4,11 @@ import { Paperclip, Mic, Square, X, Loader2, Send, Cpu, ChevronDown, AlertCircle
 import { Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, Button } from '@heroui/react';
 import { AvailableAIModel } from '../types/api';
 import {
-  MAX_UPLOAD_BYTES,
   MEDIA_CONSTRAINT_HINT,
-  MEDIA_ERROR_MESSAGES,
   formatRecordingDuration,
-  convertAudioBlobToWav,
-  resolveSupportedAudioMimeType,
   validateAndCompressReceiptFile,
 } from '../utils/mediaValidation';
+import { useSpeechDictation } from '../hooks/useSpeechDictation';
 
 export function getModelOptionKey(option: AvailableAIModel): string {
   if (option.source === 'SYSTEM') {
@@ -49,7 +46,7 @@ function formatModelDescription(option: AvailableAIModel): string {
     .map((cap) => CAPABILITY_LABELS[cap] || cap)
     .filter(Boolean);
   if (option.model === 'muse') {
-    return `Agen Muse khusus pameran · ${caps.length > 0 ? caps.join('/') : 'Teks/Visi/Suara'}`;
+    return `Agen Muse khusus pameran · ${caps.length > 0 ? caps.join('/') : 'Teks/Visi'}`;
   }
   if (!option.shared_model_id) {
     return 'Rotasi key & model otomatis';
@@ -59,7 +56,6 @@ function formatModelDescription(option: AvailableAIModel): string {
 
 export interface ChatOmniInputProps {
   onSubmit: (text: string, file: File | null) => Promise<void | boolean> | void | boolean;
-  onVoiceSubmit: (blob: Blob, caption?: string) => Promise<void | boolean> | void | boolean;
   isLoading?: boolean;
   placeholder?: string;
   initialPrompt?: string;
@@ -72,7 +68,6 @@ export interface ChatOmniInputProps {
 
 export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
   onSubmit,
-  onVoiceSubmit,
   isLoading = false,
   placeholder,
   initialPrompt,
@@ -84,19 +79,21 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
 }) => {
   const [text, setText] = useState<string>(initialPrompt || '');
   const [file, setFile] = useState<File | null>(null);
-  const [pendingAudio, setPendingAudio] = useState<Blob | null>(null);
-  const [isRecording, setIsRecording] = useState<boolean>(false);
   const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
   const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
   const [inputError, setInputError] = useState<string | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
   const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const shouldReduceMotion = useReducedMotion();
+  // Mic web = dikte STT browser: suara menjadi teks di composer, bukan
+  // file audio. Pengguna mengedit lalu mengirim sebagai teks biasa.
+  const dictation = useSpeechDictation({
+    onTranscript: setText,
+    onError: setInputError,
+  });
+  const isRecording = dictation.listening;
 
   // Sync a newly selected prompt into the input. An empty prompt (parent
   // clearing it after submit) must not wipe a draft typed while waiting.
@@ -116,24 +113,35 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
     }
   }, [text]);
 
-  // Clean up media stream and timer on unmount
   useEffect(() => {
     return () => {
-      if (timerIntervalRef.current) {
-        clearInterval(timerIntervalRef.current);
-      }
-      if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach((track) => track.stop());
-      }
+      if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
     };
   }, []);
 
-  const handleFileUpdate: React.Dispatch<React.SetStateAction<File | null>> = (value) => {
-    setFile(value);
-    if (value !== null) {
-      setPendingAudio(null);
+  // Dictation timer: auto-stop after 60s like the old recorder cap.
+  useEffect(() => {
+    if (!isRecording) {
+      setRecordingSeconds(0);
+      return;
     }
-  };
+    setRecordingSeconds(0);
+    timerIntervalRef.current = setInterval(() => {
+      setRecordingSeconds((prev) => {
+        if (prev >= 60) {
+          dictation.stop();
+          return 60;
+        }
+        return prev + 1;
+      });
+    }, 1000);
+    return () => {
+      if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isRecording]);
+
+  const handleFileUpdate: React.Dispatch<React.SetStateAction<File | null>> = setFile;
 
   const handleFileChange = (selectedFile: File | null) =>
     validateAndCompressReceiptFile(selectedFile, {
@@ -179,22 +187,17 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
     // Tahan kirim saat satu pesan masih diproses: tidak ada antrean otomatis,
     // sehingga tidak ada kirim ganda / transaksi dobel. Draft berikutnya
     // tetap bisa diketik dan dikirim manual setelah balasan tiba.
-    if ((!trimmed && !file && !pendingAudio) || isLoading) return;
+    if ((!trimmed && !file) || isLoading) return;
 
     const submittedText = text;
     const submittedFile = file;
-    const submittedAudio = pendingAudio && !file ? pendingAudio : null;
 
     // Kosongkan draft seketika (pesan user sudah muncul optimistis di daftar)
     // agar chatbox tidak terasa freeze menunggu balasan.
     setText('');
-    if (submittedAudio) {
-      setPendingAudio(null);
-    } else {
-      setFile(null);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
+    setFile(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
     }
     if (textareaRef.current) {
       textareaRef.current.style.height = '44px';
@@ -203,17 +206,13 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
     const restoreDraft = () => {
       // Pulihkan hanya bila belum ada draft/lampiran baru, jangan menimpa ketikan berikutnya.
       setText((prev) => prev || submittedText);
-      if (submittedAudio) {
-        setPendingAudio((prev) => prev ?? submittedAudio);
-      } else if (submittedFile) {
+      if (submittedFile) {
         setFile((prev) => prev ?? submittedFile);
       }
     };
 
     try {
-      const result = submittedAudio
-        ? await onVoiceSubmit(submittedAudio, trimmed || undefined)
-        : await onSubmit(trimmed, submittedFile);
+      const result = await onSubmit(trimmed, submittedFile);
       if ((result as unknown) === false) {
         restoreDraft();
       }
@@ -229,103 +228,16 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
     }
   };
 
-  const handleStartRecording = async () => {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setInputError(MEDIA_ERROR_MESSAGES.MIC_UNAVAILABLE);
-      return;
-    }
+  const handleStartRecording = () => {
     setInputError(null);
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mediaStreamRef.current = stream;
-
-      const mimeType = resolveSupportedAudioMimeType();
-      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-      mediaRecorderRef.current = recorder;
-      audioChunksRef.current = [];
-
-      recorder.ondataavailable = (event: BlobEvent) => {
-        if (event.data && event.data.size > 0) {
-          audioChunksRef.current.push(event.data);
-        }
-      };
-
-      recorder.onstop = async () => {
-        const recordedBlob = new Blob(audioChunksRef.current, {
-          type: recorder.mimeType || 'audio/webm',
-        });
-        const audioBlob = await convertAudioBlobToWav(recordedBlob);
-        cleanupRecordingState();
-        if (audioBlob.size > MAX_UPLOAD_BYTES) {
-          setInputError(MEDIA_ERROR_MESSAGES.FILE_TOO_LARGE);
-          return;
-        }
-        if (audioBlob.size > 0) {
-          const caption = text.trim() || undefined;
-          try {
-            const result = await onVoiceSubmit(audioBlob, caption);
-            if ((result as unknown) === false) {
-              setPendingAudio(audioBlob);
-            } else {
-              setPendingAudio(null);
-              setText('');
-            }
-          } catch {
-            setPendingAudio(audioBlob);
-          }
-        }
-      };
-
-      recorder.start(250);
-      setIsRecording(true);
-      setRecordingSeconds(0);
-
-      timerIntervalRef.current = setInterval(() => {
-        setRecordingSeconds((prev) => {
-          if (prev >= 60) {
-            handleStopRecording();
-            return 60;
-          }
-          return prev + 1;
-        });
-      }, 1000);
-    } catch {
-      setInputError(MEDIA_ERROR_MESSAGES.MIC_UNAVAILABLE);
-      cleanupRecordingState();
-    }
+    dictation.start(text);
   };
 
-  const cleanupRecordingState = () => {
-    setIsRecording(false);
-    setRecordingSeconds(0);
-    if (timerIntervalRef.current) {
-      clearInterval(timerIntervalRef.current);
-      timerIntervalRef.current = null;
-    }
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
-      mediaStreamRef.current = null;
-    }
-  };
+  const handleStopRecording = () => dictation.stop();
 
-  const handleStopRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-      mediaRecorderRef.current.stop();
-    }
-  };
+  const handleCancelRecording = () => dictation.cancel();
 
-  const handleCancelRecording = () => {
-    audioChunksRef.current = [];
-    if (mediaRecorderRef.current) {
-      mediaRecorderRef.current.onstop = null;
-      if (mediaRecorderRef.current.state === 'recording') {
-        mediaRecorderRef.current.stop();
-      }
-    }
-    cleanupRecordingState();
-  };
-
-  const isSubmitDisabled = isLoading || (!text.trim() && !file && !pendingAudio);
+  const isSubmitDisabled = isLoading || (!text.trim() && !file);
 
   return (
     <div
@@ -366,7 +278,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
       {isRecording ? (
         <div
           role="region"
-          aria-label="Perekaman suara aktif"
+          aria-label="Dikte suara aktif"
           className="flex items-center justify-between p-3 min-h-[56px]"
         >
           <div className="flex items-center gap-3">
@@ -404,7 +316,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
             <button
               type="button"
               onClick={handleCancelRecording}
-              aria-label="Batalkan rekaman"
+              aria-label="Batalkan dikte"
               className="min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 active:scale-95 transition-all"
             >
               <X className="w-4 h-4" />
@@ -412,7 +324,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
             <button
               type="button"
               onClick={handleStopRecording}
-              aria-label="Selesai dan kirim pesan suara"
+              aria-label="Selesai dikte"
               className="min-w-[38px] min-h-[38px] px-3.5 py-1.5 inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs shadow-md shadow-rose-600/20 transition-all"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
@@ -423,7 +335,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
       ) : (
         <div className="flex flex-col p-2.5 sm:p-3 gap-2 text-left">
           {/* Attached receipt / image chip preview */}
-          {(file || pendingAudio) && (
+          {file && (
             <div className="flex flex-wrap items-center gap-2">
               {file && (
                 <div className="flex items-center gap-1.5 self-start px-2.5 py-0.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-bold text-emerald-700 dark:text-emerald-400">
@@ -432,19 +344,6 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
                     type="button"
                     onClick={handleRemoveFile}
                     aria-label="Hapus lampiran"
-                    className="p-1.5 min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-400 hover:text-rose-600 transition-colors"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-              {pendingAudio && !file && (
-                <div className="flex items-center gap-1.5 self-start px-2.5 py-0.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs font-bold text-amber-800 dark:text-amber-300">
-                  <span className="max-w-[240px] truncate">Rekaman suara siap dikirim ulang</span>
-                  <button
-                    type="button"
-                    onClick={() => setPendingAudio(null)}
-                    aria-label="Hapus lampiran suara"
                     className="p-1.5 min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-400 hover:text-rose-600 transition-colors"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -492,8 +391,8 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
                 type="button"
                 onClick={handleStartRecording}
                 disabled={isLoading}
-                aria-label="Rekam pesan suara"
-                title="Rekam pesan suara mutasi atau pertanyaan Anda"
+                aria-label="Mulai dikte suara"
+                title="Dikte suara menjadi teks"
                 className="min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-400 hover:text-emerald-600 hover:bg-emerald-500/10 active:scale-95 transition-all disabled:opacity-50 disabled:pointer-events-none shrink-0"
               >
                 <Mic className="w-4 h-4" />

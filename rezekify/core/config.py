@@ -77,11 +77,6 @@ class Settings(BaseSettings):
     EXHIBITION_MODE: bool = False
     BRIDGE_HMAC_SECRET: str = ""
     BRIDGE_WAIT_SECONDS: int = 85
-    # Voice processing (download + transcription + extraction) runs
-    # longer than chat/receipt; live 13 Dec 2026 a voice result was
-    # rejected 409 after the shared 85s deadline. Voice gets its own
-    # longer visitor wait; chat/receipt keep BRIDGE_WAIT_SECONDS.
-    BRIDGE_VOICE_WAIT_SECONDS: int = 150
     BRIDGE_LEASE_SECONDS: int = 120
     BRIDGE_QUEUE_MAX: int = 5
 
@@ -98,8 +93,6 @@ class Settings(BaseSettings):
             raise ValueError("BRIDGE_LEASE_SECONDS must be at least 10.")
         if not 5 <= self.BRIDGE_WAIT_SECONDS <= 300:
             raise ValueError("BRIDGE_WAIT_SECONDS must be between 5 and 300.")
-        if not 5 <= self.BRIDGE_VOICE_WAIT_SECONDS <= 300:
-            raise ValueError("BRIDGE_VOICE_WAIT_SECONDS must be between 5 and 300.")
         if self.EXHIBITION_MODE and len(self.BRIDGE_HMAC_SECRET) < 32:
             raise ValueError(
                 "BRIDGE_HMAC_SECRET must be at least 32 characters "

@@ -136,7 +136,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(initialTelemetry || null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [loadingMode, setLoadingMode] = useState<'text' | 'receipt' | 'voice' | null>(null);
+  const [loadingMode, setLoadingMode] = useState<'text' | 'receipt' | null>(null);
   const [museWaitSeconds, setMuseWaitSeconds] = useState<number>(0);
   const [isHistoryLoading, setIsHistoryLoading] = useState<boolean>(true);
   const [hasOlderMessages, setHasOlderMessages] = useState<boolean>(false);
@@ -365,66 +365,6 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
     }
   };
 
-  const handleVoiceSubmit = async (blob: Blob, caption?: string): Promise<boolean> => {
-    const tempUserMsgId = `user-voice-${Date.now()}`;
-    const userMsgContent = caption
-      ? `[Pesan Suara]: ${caption}`
-      : '[Pesan Suara]';
-
-    const userMsg: ChatMessageItem = {
-      id: tempUserMsgId,
-      role: 'user',
-      content: userMsgContent,
-      created_at: new Date().toISOString(),
-    };
-
-    setMessages((prev) => [...prev, userMsg]);
-    setIsLoading(true);
-    setLoadingMode('voice');
-
-    try {
-      const res = await apiClient.submitChatVoice(blob, caption);
-
-      setActivePrompt('');
-
-      const assistantMsg: ChatMessageItem = {
-        id: res.message_id || `asst-${Date.now()}`,
-        role: 'assistant',
-        content: res.reply,
-        transaction: res.transaction,
-        draft: res.draft,
-        bridge_fallback: res.bridge_fallback,
-        metadata: { traces: res.traces, thought: res.thought || (res as any).thought },
-        created_at: new Date().toISOString(),
-      };
-
-      setMessages((prev) => [...prev, assistantMsg]);
-
-      if (res.telemetry) {
-        setTelemetry(res.telemetry);
-      }
-      if (res.transaction || res.telemetry) {
-        await onDataMutated();
-      }
-      return true;
-    } catch (err: any) {
-      const errorMsg: ChatMessageItem = {
-        id: `err-${Date.now()}`,
-        role: 'assistant',
-        content: normalizeApiError(
-          err,
-          'Pesan suara Anda gagal diproses karena kendala sementara. Periksa koneksi Anda lalu coba kirim ulang.'
-        ),
-        created_at: new Date().toISOString(),
-      };
-      setMessages((prev) => [...prev, errorMsg]);
-      return false;
-    } finally {
-      setIsLoading(false);
-      setLoadingMode(null);
-      void refreshModelSettings();
-    }
-  };
 
   const handleRequestResetChat = () => {
     setClearChatError(null);
@@ -530,9 +470,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
           : 'Masih menunggu Muse, antrean pameran bisa agak lama...'
       : loadingMode === 'receipt'
         ? 'Membaca struk...'
-        : loadingMode === 'voice'
-          ? 'Mentranskripsi pesan suara...'
-          : 'Memproses pesan...';
+        : 'Memproses pesan...';
 
   return (
     <div className="flex-1 min-h-0 h-full w-full flex flex-col min-w-0 bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-xl overflow-hidden relative">
@@ -645,7 +583,6 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
           )}
           <ChatOmniInput
             onSubmit={handleSubmit}
-            onVoiceSubmit={handleVoiceSubmit}
             isLoading={isLoading}
             initialPrompt={activePrompt}
             availableModels={availableModels}

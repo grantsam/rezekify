@@ -1,7 +1,8 @@
 """Muse on Telegram: same orchestrator/bridge as web, webhook ack-first.
 
 During exhibition mode Muse is listed/selectable in /model and AI
-messages (text/photo/voice) run through the same Muse bridge queue
+messages (text/photo) run through the same Muse bridge queue;
+voice notes are rejected for Muse (audio-capable models only)
 as web. The webhook acknowledges AI updates immediately and processes
 them in a background task with its own DB session, sending a
 "sedang memproses" placeholder before the final reply. Duplicate
@@ -288,35 +289,19 @@ def test_telegram_photo_muse_processed_draft(
     assert balance.current_balance == Decimal("1000000.00")
 
 
-def test_telegram_voice_muse_processed_draft(
+def test_telegram_voice_muse_rejected_without_bridge_job(
     bridge_on, db_session, db_engine, muse_user
 ):
     user, account = muse_user
-    listener = RoomListener(
-        db_engine,
-        [
-            {
-                "transcription": "beli kopi dua puluh ribu pakai BCA",
-                "action": "expense",
-                "amount": 20000,
-                "account_name": "BCA",
-                "category_name": "Makanan & Minuman",
-                "note": "kopi",
-            }
-        ],
-    ).start()
     gateway = TelegramGateway(db_session)
     reply = gateway.process_voice_message(
         chat_id=CHAT_ID, audio_bytes=b"\x1a\x45\xdf\xa3fake-webm-audio-bytes"
     )
-    listener.join()
-    assert "hanya tersedia lewat web" not in reply
-    assert "Transkripsi" in reply
-    assert "Draf Transaksi" in reply
-    assert listener.kinds == ["voice"]
-    assert listener.payloads[0]["media_b64"]
-    db_session.expire_all()
-    assert db_session.query(TransactionDraft).one().status == DraftStatus.PENDING
+    assert "tidak menerima pesan suara" in reply
+    assert "/model" in reply
+    assert db_session.query(AiJob).count() == 0
+    assert db_session.query(TransactionDraft).count() == 0
+
 
 
 def test_webhook_acks_before_slow_orchestrator_finishes(

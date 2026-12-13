@@ -822,14 +822,21 @@ class TelegramGateway:
     ) -> str:
         """Handles incoming voice note messages for audio transcription and expense logging.
 
-        Muse voice jobs carry the audio behind the bridge's signed
-        media URL, exactly like web voice upload.
+        Voice files go to audio-capable models only; with Muse
+        selected they are rejected honestly (no bridge voice job).
         """
         user = self.db.query(User).filter_by(telegram_chat_id=chat_id).first()
         if not user:
             return (
                 "Akun Telegram Anda belum terhubung ke rezekify. "
                 "Silakan masuk ke Dashboard Web lalu hubungkan akun dengan kode <code>/link KODE</code>."
+            )
+
+        if is_muse_model_active(self.db, user.id):
+            return (
+                "Model Muse tidak menerima pesan suara. Kirim teks atau "
+                "foto struk, atau ganti model dengan /model ke model yang "
+                "mendukung audio."
             )
 
         if not audio_bytes:

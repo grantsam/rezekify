@@ -433,44 +433,6 @@ def test_receipt_extraction_new_account_and_category_before_draft(
     assert balance.current_balance == Decimal("1000000.00")
 
 
-def test_voice_extraction_new_account_before_draft(
-    bridge_on, db_session, db_engine, muse_user
-):
-    user, bca = muse_user
-    listener = RoomListener(
-        db_engine,
-        [
-            {
-                "transcription": "beli pulsa dua puluh lima ribu lima ratus pakai DANA",
-                "action": "expense",
-                "amount": 25500,
-                "account_name": "DANA",
-                "category_name": "Makanan & Minuman",
-                "note": "pulsa",
-            }
-        ],
-        room="Pameran-SUARA2",
-    ).start()
-    res = TestClient(app).post(
-        "/api/v1/dashboard/ai-voice",
-        files={
-            "file": (
-                "voice.webm",
-                io.BytesIO(b"\x1a\x45\xdf\xa3fake-webm-audio-bytes"),
-                "audio/webm",
-            )
-        },
-        data={"message": ""},
-        headers={"Authorization": f"Bearer {create_access_token({'sub': str(user.id)})}"},
-    )
-    listener.join()
-    assert res.status_code == 200, res.text
-    data = res.json()
-    assert data["draft"]["status"] == "PENDING"
-    assert data["draft"]["account_name"] == "DANA"
-    db_session.expire_all()
-    assert db_session.query(Account).filter(Account.name == "DANA").count() == 1
-
 
 def test_extraction_similar_account_not_created(db_session, muse_user):
     user, _ = muse_user

@@ -402,21 +402,12 @@ def test_receipt_extraction_one_job(bridge_on, db_session, db_engine, muse_user)
     assert balance.current_balance == Decimal("1000000.00")
 
 
-def test_voice_transcription_and_extraction(bridge_on, db_session, db_engine, muse_user):
+def test_voice_file_rejected_for_muse_without_bridge_job(
+    bridge_on, db_session, db_engine, muse_user
+):
+    """Voice files never cross the bridge: web mic is browser dictation
+    to text, and ai-voice with Muse selected is rejected honestly."""
     user, _ = muse_user
-    listener = ScriptedListener(
-        db_engine,
-        [
-            {
-                "transcription": "beli kopi dua puluh ribu pakai tunai",
-                "action": "expense",
-                "amount": 20000,
-                "account_name": "Tunai",
-                "category_name": "Makanan & Minuman",
-                "note": "kopi",
-            }
-        ],
-    ).start()
     res = TestClient(app).post(
         "/api/v1/dashboard/ai-voice",
         files={
@@ -429,17 +420,12 @@ def test_voice_transcription_and_extraction(bridge_on, db_session, db_engine, mu
         data={"message": ""},
         headers=_auth(user),
     )
-    listener.join()
     assert res.status_code == 200, res.text
     data = res.json()
-    assert data["bridge_fallback"] is False
-    assert data["transcription"] == "beli kopi dua puluh ribu pakai tunai"
-    assert data["draft"]["status"] == "PENDING"
-    assert listener.kinds == ["voice"]
-    payload = listener.payloads[0]
-    assert payload["system_prompt"] == AUDIO_SYSTEM_PROMPT
-    assert payload["media_b64"]
-    assert payload["media_mime"] == "audio/webm"
+    assert "tidak menerima file suara" in data["reply"]
+    assert data["draft"] is None
+    assert db_session.query(AiJob).count() == 0
+
 
 
 def test_timeout_mid_loop_mentions_pending_draft_and_refunds(
