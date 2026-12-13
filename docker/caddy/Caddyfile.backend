@@ -9,6 +9,14 @@
     }
 
     @authorized header X-Gateway-Secret {$GATEWAY_SECRET}
+    @bridge path /api/v1/bridge/*
+
+    # Bridge endpoints are protected by HMAC-SHA256 / signed media URLs (404 when EXHIBITION_MODE=false)
+    handle @bridge {
+        reverse_proxy backend:8000 {
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
 
     handle @authorized {
         reverse_proxy backend:8000 {

@@ -214,6 +214,32 @@ describe('Vercel 1-door Gateway Proxy (/api/proxy)', () => {
     });
   });
 
+  it('uses a 95s upstream timeout for AI chat/receipt/voice endpoints and 30s for standard endpoints', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const timeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+
+    for (const aiUrl of [
+      '/api/v1/dashboard/ai-chat',
+      '/api/v1/dashboard/ai-receipt?source=web',
+      '/api/v1/dashboard/ai-voice',
+    ]) {
+      timeoutSpy.mockClear();
+      const req = createMockReq({ method: 'POST', url: aiUrl, chunks: [Buffer.from('{}')] });
+      const resCapture = createMockRes();
+      await proxyRequest(req, resCapture.res);
+      expect(resCapture.getStatus()).toBe(200);
+      expect(timeoutSpy).toHaveBeenCalledWith(expect.any(Function), 95_000);
+    }
+
+    timeoutSpy.mockClear();
+    const normalReq = createMockReq({ method: 'GET', url: '/api/v1/settings' });
+    const normalRes = createMockRes();
+    await proxyRequest(normalReq, normalRes.res);
+    expect(normalRes.getStatus()).toBe(200);
+    expect(timeoutSpy).toHaveBeenCalledWith(expect.any(Function), 30_000);
+  });
+
   it('uses redirect: manual and relays 302 Location and Set-Cookie headers for Google OAuth start and callback', async () => {
     const startHeaders = new Headers({
       location: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=test&state=abc',
