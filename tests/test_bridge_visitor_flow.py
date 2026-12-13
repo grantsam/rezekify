@@ -10,6 +10,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from rezekify.api.deps import get_db
@@ -22,6 +23,7 @@ from rezekify.db.models import (
     AccountType,
     AIProvider,
     AiJob,
+    Base,
     Category,
     CategoryType,
     ChatMessage,
@@ -37,10 +39,39 @@ from rezekify.services.transaction_drafts import create_draft, serialize_draft
 SECRET = "test-bridge-secret-0123456789abcdef"
 
 
+@pytest.fixture(scope="function")
+def db_engine(tmp_path):
+    """Per-test WAL file SQLite so concurrent threads never share a StaticPool connection."""
+    engine = create_engine(
+        f"sqlite:///{tmp_path}/bridge_flow.db",
+        connect_args={"check_same_thread": False, "timeout": 30},
+    )
+
+    @event.listens_for(engine, "connect")
+    def _pragmas(conn, _rec):
+        cur = conn.cursor()
+        cur.execute("PRAGMA journal_mode=WAL")
+        cur.execute("PRAGMA busy_timeout=30000")
+        cur.close()
+
+    Base.metadata.create_all(bind=engine)
+    try:
+        yield engine
+    finally:
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()
+
+
 @pytest.fixture(autouse=True)
-def override_db(db_session):
+def override_db(db_engine):
+    maker = sessionmaker(autocommit=False, autoflush=False, bind=db_engine)
+
     def _get_db():
-        yield db_session
+        session = maker()
+        try:
+            yield session
+        finally:
+            session.close()
 
     old = app.dependency_overrides.get(get_db)
     app.dependency_overrides[get_db] = _get_db
