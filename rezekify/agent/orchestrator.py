@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 
 from rezekify.agent.providers import BYOKConfig
 from rezekify.agent.runtime import (
-    AUDIO_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
     AgentTurnResult,
     ReActAgent,
@@ -43,6 +42,8 @@ from rezekify.services.chat_memory import (
 from rezekify.core.config import settings
 from rezekify.services.bridge_visitor import (
     MUSE_TELEMETRY_SOFTENER,
+    VOICE_UNSUPPORTED_REPLY,
+    muse_voice_unsupported_result,
     run_muse_job,
     run_muse_job_sync,
 )
@@ -64,6 +65,7 @@ _SHARED_MANUAL_ERROR_REPLY = (
     "Silakan ganti pilihan model Anda ke Auto (Rotasi Otomatis) di Pengaturan atau kirim ulang pesan beberapa saat lagi."
 )
 _SHARED_AUDIO_REPLIES = {
+    "muse_voice_unsupported": VOICE_UNSUPPORTED_REPLY,
     "audio_unsupported_format": (
         "Format rekaman tidak didukung model ini. Silakan kirim ulang rekaman Anda "
         "atau ganti pilihan model ke Auto (Rotasi Otomatis) di Pengaturan. "
@@ -415,18 +417,10 @@ class AgentOrchestrator:
         caption: Optional[str],
     ) -> Dict[str, Any]:
         if self._is_muse_active(user_id):
-            text = "Ekstrak transaksi dari rekaman suara ini."
-            if caption:
-                text += f" Catatan teks tambahan: {caption}"
-            return run_muse_job_sync(
-                self.db,
-                user_id,
-                kind="voice",
-                system_prompt=AUDIO_SYSTEM_PROMPT,
-                text=text,
-                media_bytes=audio_bytes,
-                media_mime=mime_type,
-            )
+            # Voice files never cross the Muse bridge. Web mic is
+            # browser dictation to text; Telegram voice notes are for
+            # audio-capable models only.
+            return muse_voice_unsupported_result()
         shared_model_id = self._get_user_shared_model_id(user_id)
         candidates = resolve_shared_execution_plan(
             self.db, modality="audio", shared_model_id=shared_model_id
@@ -454,22 +448,7 @@ class AgentOrchestrator:
         deadline_monotonic: Optional[float] = None,
     ) -> Dict[str, Any]:
         if self._is_muse_active(user_id):
-            # Same audio prompt + instruction text a shared audio model
-            # receives; extraction JSON (incl. transcription) comes
-            # back as the raw protocol result.
-            text = "Ekstrak transaksi dari rekaman suara ini."
-            if caption:
-                text += f" Catatan teks tambahan: {caption}"
-            return await run_muse_job(
-                self.db,
-                user_id,
-                kind="voice",
-                system_prompt=AUDIO_SYSTEM_PROMPT,
-                text=text,
-                media_bytes=audio_bytes,
-                media_mime=mime_type,
-                deadline_monotonic=deadline_monotonic,
-            )
+            return muse_voice_unsupported_result()
         shared_model_id = self._get_user_shared_model_id(user_id)
         candidates = resolve_shared_execution_plan(
             self.db, modality="audio", shared_model_id=shared_model_id

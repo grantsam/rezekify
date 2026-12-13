@@ -18,14 +18,11 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
-  MAX_UPLOAD_BYTES,
   MEDIA_CONSTRAINT_HINT,
-  MEDIA_ERROR_MESSAGES,
   formatRecordingDuration,
-  convertAudioBlobToWav,
-  resolveSupportedAudioMimeType,
   validateAndCompressReceiptFile,
 } from '../utils/mediaValidation';
+import { useSpeechDictation } from '../hooks/useSpeechDictation';
 import { TAUT_EASE } from '../utils/motion';
 
 const TOAST_VARIANTS = {
@@ -39,7 +36,6 @@ export interface QuickCaptureBarProps {
     input: string | { text: string; file: File | null },
     file?: File | null
   ) => Promise<void | boolean> | void | boolean;
-  onVoiceSubmit: (blob: Blob, caption?: string) => Promise<boolean | void> | boolean | void;
   isLoading?: boolean;
   toastMessage?: { text: string; isError?: boolean } | null;
   onDismissToast?: () => void;
@@ -50,7 +46,6 @@ export interface QuickCaptureBarProps {
 
 export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
   onSubmit,
-  onVoiceSubmit,
   isLoading = false,
   toastMessage = null,
   onDismissToast,
@@ -60,18 +55,19 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
 }) => {
   const [text, setText] = useState<string>('');
   const [file, setFile] = useState<File | null>(null);
-  const [pendingAudio, setPendingAudio] = useState<{ blob: Blob; caption?: string } | null>(null);
-  const [isRecording, setIsRecording] = useState<boolean>(false);
   const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
   const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
   const [inputError, setInputError] = useState<string | null>(null);
   const shouldReduceMotion = useReducedMotion();
+  // Mic web = dikte STT browser: suara menjadi teks, bukan file audio.
+  const dictation = useSpeechDictation({
+    onTranscript: setText,
+    onError: setInputError,
+  });
+  const isRecording = dictation.listening;
 
   const textInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
   const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -91,15 +87,32 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
     return () => clearTimeout(timer);
   }, [toastMessage, onDismissToast]);
 
-  // Clean up media resources on unmount
   useEffect(() => {
     return () => {
       if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
-      if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach((track) => track.stop());
-      }
     };
   }, []);
+
+  useEffect(() => {
+    if (!isRecording) {
+      setRecordingSeconds(0);
+      return;
+    }
+    setRecordingSeconds(0);
+    timerIntervalRef.current = setInterval(() => {
+      setRecordingSeconds((prev) => {
+        if (prev >= 60) {
+          dictation.stop();
+          return 60;
+        }
+        return prev + 1;
+      });
+    }, 1000);
+    return () => {
+      if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isRecording]);
 
   const handleFileChange = (selectedFile: File | null) =>
     validateAndCompressReceiptFile(selectedFile, {
@@ -185,107 +198,14 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
     }
   };
 
-  const submitVoiceBlob = async (blob: Blob, caption?: string) => {
-    try {
-      const result = await onVoiceSubmit(blob, caption);
-      if (result === false) {
-        setPendingAudio({ blob, caption });
-        return;
-      }
-      setPendingAudio(null);
-      setText('');
-    } catch {
-      // Preserve recorded audio and caption so the user can retry without re-recording.
-      setPendingAudio({ blob, caption });
-    }
-  };
-
-  const handleStartRecording = async () => {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setInputError(MEDIA_ERROR_MESSAGES.MIC_UNAVAILABLE);
-      return;
-    }
+  const handleStartRecording = () => {
     setInputError(null);
-    setPendingAudio(null);
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mediaStreamRef.current = stream;
-
-      const mimeType = resolveSupportedAudioMimeType();
-      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-      mediaRecorderRef.current = recorder;
-      audioChunksRef.current = [];
-
-      recorder.ondataavailable = (event: BlobEvent) => {
-        if (event.data && event.data.size > 0) {
-          audioChunksRef.current.push(event.data);
-        }
-      };
-
-      recorder.onstop = async () => {
-        const recordedBlob = new Blob(audioChunksRef.current, {
-          type: recorder.mimeType || 'audio/webm',
-        });
-        const audioBlob = await convertAudioBlobToWav(recordedBlob);
-        cleanupRecordingState();
-        if (audioBlob.size > MAX_UPLOAD_BYTES) {
-          setInputError(MEDIA_ERROR_MESSAGES.FILE_TOO_LARGE);
-          return;
-        }
-        if (audioBlob.size > 0) {
-          const caption = text.trim() || undefined;
-          await submitVoiceBlob(audioBlob, caption);
-        }
-      };
-
-      recorder.start(250);
-      setIsRecording(true);
-      setRecordingSeconds(0);
-
-      timerIntervalRef.current = setInterval(() => {
-        setRecordingSeconds((prev) => {
-          if (prev >= 60) {
-            handleStopRecording();
-            return 60;
-          }
-          return prev + 1;
-        });
-      }, 1000);
-    } catch {
-      setInputError(MEDIA_ERROR_MESSAGES.MIC_UNAVAILABLE);
-      cleanupRecordingState();
-    }
+    dictation.start(text);
   };
 
-  const cleanupRecordingState = () => {
-    setIsRecording(false);
-    setRecordingSeconds(0);
-    if (timerIntervalRef.current) {
-      clearInterval(timerIntervalRef.current);
-      timerIntervalRef.current = null;
-    }
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
-      mediaStreamRef.current = null;
-    }
-  };
+  const handleStopRecording = () => dictation.stop();
 
-  const handleStopRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-      mediaRecorderRef.current.stop();
-    }
-  };
-
-  const handleCancelRecording = () => {
-    audioChunksRef.current = [];
-    if (mediaRecorderRef.current) {
-      mediaRecorderRef.current.onstop = null;
-      if (mediaRecorderRef.current.state === 'recording') {
-        mediaRecorderRef.current.stop();
-      }
-    }
-    cleanupRecordingState();
-  };
+  const handleCancelRecording = () => dictation.cancel();
 
   return (
     <div
@@ -315,32 +235,6 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
         </div>
       )}
 
-      {/* Pending voice recording retry chip */}
-      {pendingAudio && !isRecording && (
-        <div className="mb-2 flex items-center gap-1.5 px-2.5 py-0.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs font-bold text-amber-800 dark:text-amber-300 w-fit max-w-full">
-          <button
-            type="button"
-            disabled={isLoading}
-            onClick={() => void submitVoiceBlob(pendingAudio.blob, text.trim() || pendingAudio.caption)}
-            aria-label="Kirim ulang rekaman suara"
-            className="min-h-[38px] px-1.5 inline-flex items-center gap-1.5 hover:text-amber-950 dark:hover:text-amber-100 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <Mic className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Kirim ulang rekaman suara</span>
-          </button>
-          <button
-            type="button"
-            disabled={isLoading}
-            onClick={() => setPendingAudio(null)}
-            aria-label="Hapus rekaman suara"
-            title="Hapus rekaman suara"
-            className="min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-lg text-slate-600 dark:text-zinc-400 hover:text-rose-600 transition-colors cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
       {/* Command Strip */}
       <div
         className={`h-12 rounded-2xl bg-white/80 dark:bg-[#141417] backdrop-blur-xl border px-3 flex items-center gap-2.5 transition-all shadow-lg shadow-black/5 ${
@@ -354,7 +248,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
         {isRecording ? (
           <div
             role="region"
-            aria-label="Perekaman suara aktif"
+            aria-label="Dikte suara aktif"
             className="flex-1 flex items-center justify-between"
           >
             <div className="flex items-center gap-3">
@@ -395,7 +289,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                 size="sm"
                 variant="light"
                 onPress={handleCancelRecording}
-                aria-label="Batalkan rekaman"
+                aria-label="Batalkan dikte"
                 className="p-1 min-w-[38px] min-h-[38px] text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white bg-transparent flex items-center justify-center rounded-xl"
               >
                 <X className="w-4 h-4" />
@@ -404,7 +298,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                 isIconOnly
                 size="sm"
                 onPress={handleStopRecording}
-                aria-label="Selesai dan kirim pesan suara"
+                aria-label="Selesai dikte"
                 className="min-w-[38px] min-h-[38px] bg-rose-600 hover:bg-rose-500 text-white rounded-xl flex items-center justify-center shadow-md shadow-rose-600/20"
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
@@ -444,7 +338,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
               onKeyDown={handleKeyDown}
               aria-busy={isLoading}
               aria-label="Catat mutasi keuangan Anda"
-              placeholder="Ketik mutasi, tempel foto struk kasir, atau rekam suara..."
+              placeholder="Ketik mutasi, tempel foto struk kasir, atau dikte suara..."
               className="bg-transparent flex-1 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 font-medium focus:outline-none min-w-0"
             />
 
@@ -476,8 +370,8 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                 variant="light"
                 onPress={handleStartRecording}
                 isDisabled={isLoading}
-                aria-label="Rekam pesan suara"
-                title="Rekam pesan suara"
+                aria-label="Mulai dikte suara"
+                title="Dikte suara menjadi teks"
                 className="p-1 min-w-[38px] min-h-[38px] text-slate-600 dark:text-slate-400 hover:text-emerald-600 bg-transparent rounded-xl flex items-center justify-center"
               >
                 <Mic className="w-4 h-4" />

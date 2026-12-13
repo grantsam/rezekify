@@ -328,7 +328,9 @@ def muse_model_option() -> AvailableModelOption:
         profile_name="Muse",
         model=MUSE_MODEL_NAME,
         label="Muse (Agen Pameran)",
-        capabilities=["text", "vision", "audio"],
+        # No audio: voice files never cross the bridge; web mic is
+        # browser dictation that arrives as text.
+        capabilities=["text", "vision"],
     )
 
 

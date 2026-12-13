@@ -899,7 +899,7 @@ describe('AIChatView Component', () => {
     fireEvent.click(selectorBtn);
 
     const museItem = await screen.findByRole('menuitemradio', { name: /Muse \(Agen Pameran\)/i });
-    expect(museItem).toHaveTextContent('Agen Muse khusus pameran · Teks/Visi/Suara');
+    expect(museItem).toHaveTextContent('Agen Muse khusus pameran · Teks/Visi');
     expect(museItem).not.toHaveTextContent('Rotasi key & model otomatis');
 
     fireEvent.click(museItem);

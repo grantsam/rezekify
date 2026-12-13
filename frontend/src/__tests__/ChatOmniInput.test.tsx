@@ -10,7 +10,7 @@ describe('ChatOmniInput Component', () => {
 
   it('submits text when Enter is pressed without Shift', () => {
     const handleSubmit = vi.fn();
-    render(<ChatOmniInput onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} />);
+    render(<ChatOmniInput onSubmit={handleSubmit} />);
     const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i);
     fireEvent.change(textarea, { target: { value: 'makan siang 30rb' } });
     fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
@@ -19,7 +19,7 @@ describe('ChatOmniInput Component', () => {
 
   it('does not submit on Shift+Enter and permits newline', () => {
     const handleSubmit = vi.fn();
-    render(<ChatOmniInput onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} />);
+    render(<ChatOmniInput onSubmit={handleSubmit} />);
     const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i);
     fireEvent.change(textarea, { target: { value: 'makan siang' } });
     fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true });
@@ -28,7 +28,7 @@ describe('ChatOmniInput Component', () => {
 
   it('submits on send button click', () => {
     const handleSubmit = vi.fn();
-    render(<ChatOmniInput onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} />);
+    render(<ChatOmniInput onSubmit={handleSubmit} />);
     const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i);
     fireEvent.change(textarea, { target: { value: 'beli kopi 25rb' } });
     const sendBtn = screen.getByRole('button', { name: /kirim pesan/i });
@@ -37,14 +37,14 @@ describe('ChatOmniInput Component', () => {
   });
 
   it('disables send button when input is empty and no file attached', () => {
-    render(<ChatOmniInput onSubmit={vi.fn()} onVoiceSubmit={vi.fn()} />);
+    render(<ChatOmniInput onSubmit={vi.fn()} />);
     const sendBtn = screen.getByRole('button', { name: /kirim pesan/i });
     expect(sendBtn).toBeDisabled();
   });
 
   it('handles image file selection and allows removing file', async () => {
     const handleSubmit = vi.fn();
-    render(<ChatOmniInput onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} />);
+    render(<ChatOmniInput onSubmit={handleSubmit} />);
     const file = new File(['fake-img'], 'struk.jpg', { type: 'image/jpeg' });
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
 
@@ -59,7 +59,7 @@ describe('ChatOmniInput Component', () => {
   });
 
   it('handles drag and drop of image file', async () => {
-    render(<ChatOmniInput onSubmit={vi.fn()} onVoiceSubmit={vi.fn()} />);
+    render(<ChatOmniInput onSubmit={vi.fn()} />);
     const file = new File(['fake-img-drop'], 'nota.png', { type: 'image/png' });
     const dropZone = screen.getByTestId('chat-omni-input-container');
 
@@ -79,7 +79,7 @@ describe('ChatOmniInput Component', () => {
     render(
       <ChatOmniInput
         onSubmit={vi.fn()}
-        onVoiceSubmit={vi.fn()}
+       
         initialPrompt="Berapa sisa jatah aman hari ini?"
       />
     );
@@ -89,7 +89,7 @@ describe('ChatOmniInput Component', () => {
 
   it('keeps textarea typable while loading, holds resend, and shows sending status', () => {
     const handleSubmit = vi.fn();
-    render(<ChatOmniInput onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} isLoading={true} />);
+    render(<ChatOmniInput onSubmit={handleSubmit} isLoading={true} />);
     const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i) as HTMLTextAreaElement;
     expect(textarea).not.toBeDisabled();
     fireEvent.change(textarea, { target: { value: 'draft berikutnya' } });
@@ -108,7 +108,7 @@ describe('ChatOmniInput Component', () => {
       () => new Promise<boolean>((resolve) => { resolveSubmit = resolve; })
     );
     const { rerender } = render(
-      <ChatOmniInput onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} initialPrompt="makan 30rb" />
+      <ChatOmniInput onSubmit={handleSubmit} initialPrompt="makan 30rb" />
     );
     const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i) as HTMLTextAreaElement;
     fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
@@ -116,7 +116,7 @@ describe('ChatOmniInput Component', () => {
     expect(textarea.value).toBe('');
     fireEvent.change(textarea, { target: { value: 'kopi 25rb' } });
     // Parent mengosongkan initialPrompt setelah sukses/gagal; draft baru tidak boleh terhapus.
-    rerender(<ChatOmniInput onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} initialPrompt="" />);
+    rerender(<ChatOmniInput onSubmit={handleSubmit} initialPrompt="" />);
     expect(textarea.value).toBe('kopi 25rb');
     resolveSubmit(false);
     await waitFor(() => expect(textarea.value).toBe('kopi 25rb'));
@@ -124,7 +124,7 @@ describe('ChatOmniInput Component', () => {
 
   it('restores the submitted draft on failure when no new draft was typed', async () => {
     const handleSubmit = vi.fn().mockResolvedValue(false);
-    render(<ChatOmniInput onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} />);
+    render(<ChatOmniInput onSubmit={handleSubmit} />);
     const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i) as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: 'makan 30rb' } });
     fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
@@ -132,57 +132,8 @@ describe('ChatOmniInput Component', () => {
     await waitFor(() => expect(textarea.value).toBe('makan 30rb'));
   });
 
-  it('handles voice recording start, cancel, and stop flow', async () => {
-    const handleVoiceSubmit = vi.fn();
-    const mockTrack = { stop: vi.fn() };
-    const mockStream = { getTracks: () => [mockTrack] };
-
-    Object.defineProperty(navigator, 'mediaDevices', {
-      value: { getUserMedia: vi.fn().mockResolvedValue(mockStream) },
-      writable: true,
-      configurable: true,
-    });
-
-    class MockMediaRecorder {
-      state = 'inactive';
-      ondataavailable: ((e: any) => void) | null = null;
-      onstop: (() => void) | null = null;
-      mimeType = 'audio/webm';
-      start() {
-        this.state = 'recording';
-      }
-      stop() {
-        this.state = 'inactive';
-        if (this.ondataavailable) {
-          this.ondataavailable({ data: new Blob(['voice-bytes'], { type: 'audio/webm' }) });
-        }
-        if (this.onstop) this.onstop();
-      }
-      static isTypeSupported = vi.fn().mockReturnValue(true);
-    }
-    (window as any).MediaRecorder = MockMediaRecorder;
-
-    render(<ChatOmniInput onSubmit={vi.fn()} onVoiceSubmit={handleVoiceSubmit} />);
-
-    const micBtn = screen.getByRole('button', { name: /rekam pesan suara/i });
-    fireEvent.click(micBtn);
-
-    await waitFor(() => {
-      expect(screen.getByRole('region', { name: /perekaman suara aktif/i })).toBeInTheDocument();
-      expect(screen.getByText(/00:00 \/ 01:00/)).toBeInTheDocument();
-    });
-
-    const stopBtn = screen.getByRole('button', { name: /selesai dan kirim pesan suara/i });
-    fireEvent.click(stopBtn);
-
-    await waitFor(() => {
-      expect(handleVoiceSubmit).toHaveBeenCalled();
-    });
-    expect(mockTrack.stop).toHaveBeenCalled();
-  });
-
   it('shows dismissible inline error when unsupported file type is selected', () => {
-    render(<ChatOmniInput onSubmit={vi.fn()} onVoiceSubmit={vi.fn()} />);
+    render(<ChatOmniInput onSubmit={vi.fn()} />);
     const file = new File(['pdf-bytes'], 'dokumen.pdf', { type: 'application/pdf' });
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
 
@@ -203,7 +154,7 @@ describe('ChatOmniInput Component', () => {
     const largeFile = new File([oversizedBytes], 'struk-besar.jpg', { type: 'image/jpeg' });
     vi.spyOn(imageCompression, 'compressImage').mockResolvedValueOnce(largeFile);
 
-    render(<ChatOmniInput onSubmit={vi.fn()} onVoiceSubmit={vi.fn()} />);
+    render(<ChatOmniInput onSubmit={vi.fn()} />);
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
 
     fireEvent.change(fileInput, { target: { files: [largeFile] } });
@@ -216,81 +167,12 @@ describe('ChatOmniInput Component', () => {
     expect(screen.queryByText('struk-besar.jpg')).not.toBeInTheDocument();
   });
 
-  it('shows inline error when voice recording exceeds 4.5 MB', async () => {
-    const handleVoiceSubmit = vi.fn();
-    const mockTrack = { stop: vi.fn() };
-    const mockStream = { getTracks: () => [mockTrack] };
-
-    Object.defineProperty(navigator, 'mediaDevices', {
-      value: { getUserMedia: vi.fn().mockResolvedValue(mockStream) },
-      writable: true,
-      configurable: true,
-    });
-
-    class LargeMockMediaRecorder {
-      state = 'inactive';
-      ondataavailable: ((e: any) => void) | null = null;
-      onstop: (() => void) | null = null;
-      mimeType = 'audio/webm';
-      start() {
-        this.state = 'recording';
-      }
-      stop() {
-        this.state = 'inactive';
-        if (this.ondataavailable) {
-          this.ondataavailable({
-            data: new Blob([new Uint8Array(4_600_000)], { type: 'audio/webm' }),
-          });
-        }
-        if (this.onstop) this.onstop();
-      }
-      static isTypeSupported = vi.fn().mockReturnValue(true);
-    }
-    (window as any).MediaRecorder = LargeMockMediaRecorder;
-
-    render(<ChatOmniInput onSubmit={vi.fn()} onVoiceSubmit={handleVoiceSubmit} />);
-
-    fireEvent.click(screen.getByRole('button', { name: /rekam pesan suara/i }));
-    await waitFor(() => {
-      expect(screen.getByRole('region', { name: /perekaman suara aktif/i })).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: /selesai dan kirim pesan suara/i }));
-
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent(
-        'Ukuran file melebihi batas maksimal 4,5 MB. Gunakan file yang lebih kecil.'
-      );
-    });
-    expect(handleVoiceSubmit).not.toHaveBeenCalled();
-  });
-
-  it('shows inline error when microphone permission is denied or mediaDevices is unavailable', async () => {
-    Object.defineProperty(navigator, 'mediaDevices', {
-      value: {
-        getUserMedia: vi.fn().mockRejectedValue(new DOMException('Permission denied', 'NotAllowedError')),
-      },
-      writable: true,
-      configurable: true,
-    });
-
-    render(<ChatOmniInput onSubmit={vi.fn()} onVoiceSubmit={vi.fn()} />);
-
-    fireEvent.click(screen.getByRole('button', { name: /rekam pesan suara/i }));
-
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent(
-        'Akses mikrofon ditolak atau tidak tersedia. Izinkan mikrofon di pengaturan browser lalu coba lagi.'
-      );
-    });
-  });
-
   it('surfaces media constraint hint and preserves draft text and file when onSubmit rejects', async () => {
     const handleSubmit = vi.fn().mockRejectedValue(new Error('Network down'));
-    render(<ChatOmniInput onSubmit={handleSubmit} onVoiceSubmit={vi.fn()} />);
+    render(<ChatOmniInput onSubmit={handleSubmit} />);
 
     expect(
-      screen.getByText('Maks. 4,5 MB · JPEG/PNG/WebP · Suara maks. 60 dtk')
+      screen.getByText('Maks. 4,5 MB · JPEG/PNG/WebP · Dikte suara maks. 60 dtk')
     ).toBeInTheDocument();
 
     const file = new File(['img-bytes'], 'struk-gagal.jpg', { type: 'image/jpeg' });
@@ -306,7 +188,7 @@ describe('ChatOmniInput Component', () => {
       'min-w-[38px]',
       'min-h-[38px]'
     );
-    expect(screen.getByRole('button', { name: /rekam pesan suara/i })).toHaveClass(
+    expect(screen.getByRole('button', { name: /mulai dikte suara/i })).toHaveClass(
       'min-w-[38px]',
       'min-h-[38px]'
     );
@@ -318,69 +200,6 @@ describe('ChatOmniInput Component', () => {
     });
     expect(textarea.value).toBe('makan malam 45rb');
     expect(screen.getByText('struk-gagal.jpg')).toBeInTheDocument();
-  });
-
-  it('clears pendingAudio when user selects a receipt image so stale audio does not reappear', async () => {
-    const handleSubmit = vi.fn().mockResolvedValue(true);
-    const handleVoiceSubmit = vi.fn().mockRejectedValueOnce(new Error('Voice upload failed'));
-
-    const mockTrack = { stop: vi.fn() };
-    const mockStream = { getTracks: () => [mockTrack] };
-
-    Object.defineProperty(navigator, 'mediaDevices', {
-      value: { getUserMedia: vi.fn().mockResolvedValue(mockStream) },
-      writable: true,
-      configurable: true,
-    });
-
-    class MockMediaRecorder {
-      state = 'inactive';
-      ondataavailable: ((e: any) => void) | null = null;
-      onstop: (() => void) | null = null;
-      mimeType = 'audio/webm';
-      start() {
-        this.state = 'recording';
-      }
-      stop() {
-        this.state = 'inactive';
-        if (this.ondataavailable) {
-          this.ondataavailable({ data: new Blob(['audio-data'], { type: 'audio/webm' }) });
-        }
-        if (this.onstop) this.onstop();
-      }
-      static isTypeSupported = vi.fn().mockReturnValue(true);
-    }
-    (window as any).MediaRecorder = MockMediaRecorder;
-
-    render(<ChatOmniInput onSubmit={handleSubmit} onVoiceSubmit={handleVoiceSubmit} />);
-
-    // Record audio and fail upload so pendingAudio appears
-    fireEvent.click(screen.getByRole('button', { name: /rekam pesan suara/i }));
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /selesai dan kirim pesan suara/i })).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByRole('button', { name: /selesai dan kirim pesan suara/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText('Rekaman suara siap dikirim ulang')).toBeInTheDocument();
-    });
-
-    // Selecting an image clears pendingAudio
-    const file = new File(['img-bytes'], 'struk-baru.jpg', { type: 'image/jpeg' });
-    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
-    fireEvent.change(fileInput, { target: { files: [file] } });
-
-    await waitFor(() => {
-      expect(screen.getByText('struk-baru.jpg')).toBeInTheDocument();
-    });
-    expect(screen.queryByText('Rekaman suara siap dikirim ulang')).not.toBeInTheDocument();
-
-    // After sending the image, stale audio does not reappear
-    fireEvent.click(screen.getByRole('button', { name: /kirim pesan/i }));
-    await waitFor(() => {
-      expect(handleSubmit).toHaveBeenCalledWith('', expect.any(File));
-    });
-    expect(screen.queryByText('Rekaman suara siap dikirim ulang')).not.toBeInTheDocument();
   });
 
   it('builds unique keys for Auto, specific shared_model_id, legacy fallback, and BYOK models', () => {

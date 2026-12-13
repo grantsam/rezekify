@@ -566,7 +566,7 @@ describe('OverviewView Component', () => {
       />
     );
 
-    const input = screen.getByPlaceholderText('Ketik mutasi, tempel foto struk kasir, atau rekam suara...');
+    const input = screen.getByPlaceholderText('Ketik mutasi, tempel foto struk kasir, atau dikte suara...');
     expect(input).toBeInTheDocument();
 
     fireEvent.change(input, { target: { value: 'Makan siang 25rb Gopay' } });
@@ -1088,7 +1088,7 @@ describe('OverviewView Component', () => {
     it('mengurutkan DOM: QuickCapture, Pemasukan/Pengeluaran/Selisih, Total Dana, Saldo Bebas, Kondisi, Pos Dana, Rekening, Analitik, Transaksi, Pengingat, Pos Prioritas', () => {
       const onOpenCreateAccount = vi.fn();
       renderD3(d3Summary, onOpenCreateAccount);
-      const quick = screen.getByPlaceholderText('Ketik mutasi, tempel foto struk kasir, atau rekam suara...');
+      const quick = screen.getByPlaceholderText('Ketik mutasi, tempel foto struk kasir, atau dikte suara...');
       const cycleBand = screen.getByTestId('cycle-summary-band-skeleton');
       expect(screen.getAllByTestId('cycle-summary-band-skeleton')).toHaveLength(1);
       const total = screen.getByText('Total Dana');

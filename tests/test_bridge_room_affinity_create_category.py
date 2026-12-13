@@ -693,51 +693,6 @@ def test_receipt_extraction_new_category_created_before_draft(
     assert _binding(db_session, "Pameran-STRUK") is None
 
 
-def test_voice_extraction_new_category_created_before_draft(
-    bridge_on, db_session, db_engine, bca_user
-):
-    user, account = bca_user
-    listener = RoomListener(
-        db_engine,
-        "Pameran-SUARA",
-        [
-            {
-                "transcription": "beli pulsa dua puluh lima ribu lima ratus pakai BCA",
-                "action": "expense",
-                "amount": 25500,
-                "account_name": "BCA",
-                "category_name": "Pulsa",
-                "note": "pulsa",
-            }
-        ],
-    ).start()
-    res = TestClient(app).post(
-        "/api/v1/dashboard/ai-voice",
-        files={
-            "file": (
-                "voice.webm",
-                io.BytesIO(b"\x1a\x45\xdf\xa3fake-webm-audio-bytes"),
-                "audio/webm",
-            )
-        },
-        data={"message": ""},
-        headers={"Authorization": f"Bearer {create_access_token({'sub': str(user.id)})}"},
-    )
-    listener.join()
-    assert res.status_code == 200, res.text
-    data = res.json()
-    assert data["draft"]["status"] == "PENDING"
-    assert data["draft"]["category_name"] == "Pulsa"
-    db_session.expire_all()
-    assert (
-        db_session.query(Category)
-        .filter(Category.user_id == user.id, Category.name == "Pulsa")
-        .count()
-        == 1
-    )
-    balance = db_session.query(Account).filter(Account.id == account.id).one()
-    assert balance.current_balance == Decimal("1000000.00")
-
 
 def test_extraction_missing_account_created_before_draft(db_session, bca_user):
     # Grant 13 Dec 2026 follow-up: extraction creates the named

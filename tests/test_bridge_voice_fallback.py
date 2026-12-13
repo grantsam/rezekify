@@ -172,29 +172,6 @@ VOICE_EXTRACTION = {
 }
 
 
-def test_sync_handle_voice_enqueues_voice_job_and_drafts(
-    bridge_on, db_session, db_engine, muse_user
-):
-    """Sync seam must enqueue kind=voice, not fall back silently."""
-    user, account = muse_user
-    listener = RoomListener(db_engine, [VOICE_EXTRACTION]).start()
-    orchestrator = AgentOrchestrator(db_session)
-    result = orchestrator.handle_voice(
-        user_id=user.id, audio_bytes=WEBM, mime_type="audio/webm"
-    )
-    listener.join()
-    assert listener.kinds == ["voice"], listener.kinds
-    assert result.get("bridge_fallback") is not True, result
-    assert result["draft"]["status"] == "PENDING"
-    assert result["draft"]["amount"] == 20000
-    db_session.expire_all()
-    job = db_session.query(AiJob).one()
-    assert job.kind == "voice"
-    draft = db_session.query(TransactionDraft).one()
-    assert draft.status == DraftStatus.PENDING
-    balance = db_session.query(Account).filter(Account.id == account.id).one()
-    assert balance.current_balance == Decimal("1000000.00")
-
 
 def test_sync_handle_message_enqueues_chat_job(bridge_on, db_session, db_engine, muse_user):
     user, _ = muse_user
@@ -232,7 +209,7 @@ def test_fallback_reasons_logged_without_payload(
                 bridge_visitor.run_muse_job(
                     db_session,
                     user.id,
-                    kind="voice",
+                    kind="chat",
                     system_prompt="prompt rahasia pengguna",
                     text="isi pesan rahasia",
                     media_bytes=WEBM,
@@ -245,7 +222,7 @@ def test_fallback_reasons_logged_without_payload(
         assert result["fallback_elapsed_ms"] < 1000
         assert "elapsed_ms=" in caplog.text
         assert reason in caplog.text
-        assert "voice" in caplog.text
+        assert "chat" in caplog.text
         assert "rahasia" not in caplog.text
         caplog.clear()
 
@@ -258,7 +235,7 @@ def test_fallback_timeout_logged(bridge_on, db_session, muse_user, monkeypatch, 
             bridge_visitor.run_muse_job(
                 db_session,
                 user.id,
-                kind="voice",
+                kind="chat",
                 system_prompt="s",
                 text="halo",
                 media_bytes=WEBM,
@@ -272,7 +249,7 @@ def test_fallback_timeout_logged(bridge_on, db_session, muse_user, monkeypatch, 
     assert "timeout" in caplog.text
     db_session.expire_all()
     job = db_session.query(AiJob).one()
-    assert job.kind == "voice"
+    assert job.kind == "chat"
     assert job.status == "expired"
 
 
@@ -286,7 +263,7 @@ def test_fallback_malformed_logged(
             bridge_visitor.run_muse_job(
                 db_session,
                 user.id,
-                kind="voice",
+                kind="chat",
                 system_prompt="s",
                 text="halo",
                 media_bytes=WEBM,

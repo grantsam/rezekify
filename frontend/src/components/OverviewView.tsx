@@ -246,31 +246,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     }
   };
 
-  const handleQuickCaptureVoiceSubmit = async (blob: Blob, caption?: string): Promise<boolean> => {
-    setIsQuickCaptureLoading(true);
-    try {
-      const res = await apiClient.submitChatVoice(blob, caption);
-      setQuickCaptureToast({
-        text: res.reply || 'Pesan suara berhasil diproses!',
-        isError: false,
-      });
-      if (onRefreshData) {
-        await onRefreshData();
-      }
-      return true;
-    } catch (err: unknown) {
-      setQuickCaptureToast({
-        text: normalizeApiError(
-          err,
-          'Pesan suara gagal diproses karena gangguan koneksi atau layanan. Pastikan suara jelas lalu coba lagi.'
-        ),
-        isError: true,
-      });
-      return false;
-    } finally {
-      setIsQuickCaptureLoading(false);
-    }
-  };
 
   const activeAccounts = accounts.filter((acc) => acc.is_active !== false);
   const activeAssetAccounts = activeAccounts.filter((acc) => acc.account_type !== 'LIABILITY');
@@ -425,7 +400,6 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       <motion.div variants={overviewItemVariants} className="w-full">
         <QuickCaptureBar
           onSubmit={handleQuickCaptureSubmit}
-          onVoiceSubmit={handleQuickCaptureVoiceSubmit}
           isLoading={isQuickCaptureLoading}
           toastMessage={quickCaptureToast}
           onDismissToast={() => setQuickCaptureToast(null)}

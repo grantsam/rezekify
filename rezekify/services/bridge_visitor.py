@@ -2,12 +2,12 @@
 
 This is the runtime seam behind the orchestrator, not a visitor-facing
 extraction path. When the user selected the Muse model, the
-orchestrator's shared-input/audio seams call ``run_muse_job`` instead
+orchestrator's shared-input seam calls ``run_muse_job`` instead
 of the provider pool: the job payload carries exactly what a normal
 model would receive (system prompt built by the backend, history +
 message / tool observation text, signed media), and the result is the
 raw model protocol JSON (ReAct tool_call/final_response for chat,
-extraction JSON for receipt/voice). The orchestrator then parses it,
+extraction JSON for receipt). The orchestrator then parses it,
 executes tools against the job owner's ledger, and creates PENDING
 drafts exactly as for any other model. No user_id/email is in the
 payload; the job row's user_id never leaves the backend.
@@ -48,6 +48,29 @@ from rezekify.services.bridge_jobs import (
 )
 
 logger = logging.getLogger(__name__)
+
+VOICE_UNSUPPORTED_REPLY = (
+    "Model Muse tidak menerima file suara. Gunakan dikte suara di web "
+    "(suara menjadi teks), kirim teks/foto struk, atau pilih model lain "
+    "yang mendukung audio untuk pesan suara."
+)
+
+
+def muse_voice_unsupported_result() -> Dict[str, Any]:
+    """Honest rejection for voice files aimed at Muse; no bridge job.
+
+    Shaped like a shared error so quota reserved for the request is
+    refunded, but flagged distinctly from a bridge fallback: Muse was
+    never asked, because voice files do not cross the bridge.
+    """
+    return {
+        "action": "shared_error",
+        "reason": "muse_voice_unsupported",
+        "manual_selection": True,
+        "bridge_fallback": True,
+        "reply": VOICE_UNSUPPORTED_REPLY,
+    }
+
 
 FALLBACK_REPLY = (
     "Muse sedang sibuk atau tidak menjawab saat ini. "
@@ -221,7 +244,7 @@ async def run_muse_job(
 ) -> Dict[str, Any]:
     """Enqueue one Muse job and wait for its raw protocol result.
 
-    ``kind`` is chat|receipt|voice. ``deadline_monotonic`` is the
+    ``kind`` is chat|receipt. ``deadline_monotonic`` is the
     visitor request's total wait deadline (time.monotonic clock),
     shared across ReAct hops; a fresh BRIDGE_WAIT_SECONDS budget is
     used when the caller does not supply one (single-job modalities).
@@ -235,6 +258,9 @@ async def run_muse_job(
     binding itself. A failed/expired/timed-out hop ends the chain,
     so its binding is released here either way.
     """
+    if kind not in ("chat", "receipt"):
+        # Voice (or anything else) never becomes a bridge job.
+        return muse_voice_unsupported_result()
     started = time.monotonic()
     own_chain = chain is None
     if chain is None:
@@ -243,12 +269,7 @@ async def run_muse_job(
     deadline = (
         deadline_monotonic
         if deadline_monotonic is not None
-        else time.monotonic()
-        + (
-            settings.BRIDGE_VOICE_WAIT_SECONDS
-            if kind == "voice"
-            else settings.BRIDGE_WAIT_SECONDS
-        )
+        else time.monotonic() + settings.BRIDGE_WAIT_SECONDS
     )
     remaining = deadline - time.monotonic()
     if remaining <= 0:
@@ -327,10 +348,10 @@ async def run_muse_job(
 
 
 def run_muse_job_sync(db: Session, user_id: UUID, **kwargs: Any) -> Dict[str, Any]:
-    """Sync bridge wait for sync callers (handle_voice/handle_message).
+    """Sync bridge wait for sync callers (handle_message).
 
     The bridge wait is async long-polling; sync seams used to return
-    the fallback without ever enqueueing, so a Muse voice/chat
+    the fallback without ever enqueueing, so a Muse chat
     request from a sync caller failed instantly with no job row.
     Run the same async runner: directly when no event loop is
     running in this thread, otherwise on a dedicated thread so a

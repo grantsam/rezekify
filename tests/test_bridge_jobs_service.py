@@ -34,7 +34,7 @@ def _make_user(db_session, n):
     return user
 
 
-def _enqueue(db_session, user, key, kind="text"):
+def _enqueue(db_session, user, key, kind="chat"):
     return enqueue_job(
         db_session,
         user_id=user.id,

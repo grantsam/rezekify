@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "functions": {
     "api/proxy.ts": {
-      "maxDuration": 180
+      "maxDuration": 120
     }
   },
   "rewrites": [

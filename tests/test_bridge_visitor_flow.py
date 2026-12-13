@@ -183,8 +183,6 @@ class DummyListener:
             "category_name": "Makanan & Minuman",
             "note": "kopi",
         }
-        if job.kind == "voice":
-            extraction["transcription"] = "beli kopi dua puluh ribu pakai tunai"
         return json.dumps(extraction)
 
     def _run(self):
@@ -277,11 +275,10 @@ def test_visitor_receipt_creates_draft(bridge_on, db_session, db_engine, muse_us
     assert listener.seen_payload["media_mime"] == "image/jpeg"
 
 
-def test_visitor_voice_creates_draft_with_transcription(
+def test_visitor_voice_rejected_for_muse_without_bridge_job(
     bridge_on, db_session, db_engine, muse_user
 ):
     user, account = muse_user
-    listener = DummyListener(db_engine).start()
     client = TestClient(app)
     res = client.post(
         "/api/v1/dashboard/ai-voice",
@@ -295,11 +292,15 @@ def test_visitor_voice_creates_draft_with_transcription(
         data={"message": ""},
         headers=_auth(user),
     )
-    listener.join()
-    data = _assert_draft_response(db_session, account, res)
-    assert listener.seen_kind == "voice"
-    assert listener.seen_payload["media_b64"]
-    assert data["transcription"] == "beli kopi dua puluh ribu pakai tunai"
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert "tidak menerima file suara" in data["reply"]
+    assert data["draft"] is None
+    assert db_session.query(AiJob).count() == 0
+    db_session.expire_all()
+    balance = db_session.query(Account).filter(Account.id == account.id).one()
+    assert balance.current_balance == Decimal("1000000.00")
+
 
 
 def test_visitor_queue_full_fallback(bridge_on, db_session, muse_user):
@@ -418,7 +419,7 @@ def test_muse_option_visibility_and_switch(db_session, sample_user, monkeypatch)
     assert muse_option.profile_name == "Muse"
     assert muse_option.label == "Muse (Agen Pameran)"
     assert muse_option.shared_model_id is None
-    assert muse_option.capabilities == ["text", "vision", "audio"]
+    assert muse_option.capabilities == ["text", "vision"]
 
     rec = switch_user_active_model(db_session, sample_user.id, AIProvider.SYSTEM, "muse")
     assert rec.ai_model == "muse"
