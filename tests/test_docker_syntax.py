@@ -341,6 +341,22 @@ def test_ci_and_cd_workflows_cover_docker_and_vps_deploy():
         "docker-compose.backend.yml",
         "backup.sh",
         "/healthz",
+        "SMTP_HOST",
+        "SMTP_PORT",
+        "SMTP_USER",
+        "SMTP_PASSWORD",
+        "SMTP_FROM_EMAIL",
+        "SMTP_FROM_NAME",
+        "SMTP_TLS",
+        "SMTP_HOST_B64",
+        "SMTP_PASSWORD_B64",
+        "SMTP_FROM_EMAIL_B64",
+        "SMTP_FROM_NAME_B64",
+        'managed["SMTP_HOST"]',
+        'managed["SMTP_PASSWORD"]',
+        'managed["SMTP_FROM_EMAIL"]',
+        'managed["SMTP_FROM_NAME"]',
+        'managed["SMTP_TLS"]',
     ):
         assert token in deploy_backend, f"Missing {token} in deploy-backend.yml"
 
