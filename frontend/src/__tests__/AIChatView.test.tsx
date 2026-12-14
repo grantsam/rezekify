@@ -353,7 +353,8 @@ describe('AIChatView Component', () => {
 
     // Verify glass cockpit container styling and full-width reading/composer columns
     const rootDiv = container.firstChild as HTMLElement;
-    expect(rootDiv).toHaveClass('rounded-[28px]', 'flex-1', 'min-h-0', 'h-full');
+    // Compact card on mobile (thinner border/shadow), full glass card from sm up.
+    expect(rootDiv).toHaveClass('rounded-[20px]', 'sm:rounded-[28px]', 'shadow-none', 'sm:shadow-xl', 'flex-1', 'min-h-0', 'h-full');
     expect(rootDiv).not.toHaveClass('h-[calc(100vh-10rem)]');
 
     const feedColumn = screen.getByTestId('chat-feed-column');
@@ -993,7 +994,7 @@ describe('AIChatView Component', () => {
     }
   });
 
-  it('shows a fallback hint under the reply when bridge_fallback is true', async () => {
+  it('shows the fallback reply once, without a duplicate hint outside the bubble', async () => {
     vi.mocked(apiClient.getChatMessages).mockResolvedValue([]);
     vi.mocked(apiClient.getSettings).mockResolvedValue(settingsWithActiveModel('muse'));
     vi.mocked(apiClient.submitChatMessage).mockResolvedValue({
@@ -1010,8 +1011,7 @@ describe('AIChatView Component', () => {
     fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
 
     expect(await screen.findByText('Muse sedang tidak bisa menjawab saat ini.')).toBeInTheDocument();
-    const hint = screen.getByTestId('bridge-fallback-hint');
-    expect(hint).toHaveTextContent(/pemilih model/i);
-    expect(hint).toHaveTextContent(/manual/i);
+    expect(screen.getAllByText(/Muse sedang tidak bisa menjawab/i)).toHaveLength(1);
+    expect(screen.queryByTestId('bridge-fallback-hint')).not.toBeInTheDocument();
   });
 });
