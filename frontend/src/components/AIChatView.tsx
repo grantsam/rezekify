@@ -473,9 +473,9 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
         : 'Memproses pesan...';
 
   return (
-    <div className="flex-1 min-h-0 h-full w-full flex flex-col min-w-0 bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/80 dark:border-zinc-800/80 rounded-[28px] shadow-xl overflow-hidden relative">
+    <div className="flex-1 min-h-0 h-full w-full flex flex-col min-w-0 bg-white/80 dark:bg-[#141417] backdrop-blur-2xl border border-slate-200/40 dark:border-zinc-800/40 sm:border-slate-200/80 sm:dark:border-zinc-800/80 rounded-[20px] sm:rounded-[28px] shadow-none sm:shadow-xl overflow-hidden relative">
       {/* Top Telemetry Strip */}
-      <div className="shrink-0 z-20 backdrop-blur-2xl bg-white/75 dark:bg-[#141417]/95 border-b border-slate-200/80 dark:border-zinc-800/80 shadow-xs">
+      <div className="shrink-0 z-20 backdrop-blur-2xl bg-white/75 dark:bg-[#141417]/95 border-b border-slate-200/40 dark:border-zinc-800/40 sm:border-slate-200/80 sm:dark:border-zinc-800/80 shadow-none sm:shadow-xs">
         <ChatTelemetryStrip
           telemetry={telemetry}
           onResetChat={handleRequestResetChat}
@@ -540,7 +540,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
       {/* Middle Scrollable Feed */}
       <div
         ref={feedScrollRef}
-        className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 lg:px-8 py-4 sm:py-6"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 sm:px-6 lg:px-8 py-3 sm:py-6"
       >
         <div data-testid="chat-feed-column" className="w-full min-h-full flex flex-col space-y-5">
           <ChatMessageList
@@ -563,7 +563,7 @@ export const AIChatView: React.FC<AIChatViewProps> = ({
       </div>
 
       {/* Pinned Bottom Omni Input */}
-      <div className="shrink-0 px-4 sm:px-6 lg:px-8 py-3 sm:py-4 bg-white/85 dark:bg-[#141417]/95 backdrop-blur-2xl border-t border-slate-200/80 dark:border-zinc-800/80 shadow-lg relative z-20">
+      <div className="shrink-0 px-3 sm:px-6 lg:px-8 py-2 sm:py-4 bg-white/85 dark:bg-[#141417]/95 backdrop-blur-2xl border-t border-slate-200/40 dark:border-zinc-800/40 sm:border-slate-200/80 sm:dark:border-zinc-800/80 shadow-none sm:shadow-lg relative z-20">
         <div data-testid="chat-composer-column" className="w-full">
           {modelSwitchError && (
             <div

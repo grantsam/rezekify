@@ -53,7 +53,7 @@ describe('ChatTelemetryStrip Component', () => {
     expect(screen.getByText('CUSTOM BYOK')).toBeInTheDocument();
   });
 
-  it('keeps the full model label readable on mobile instead of truncating it', () => {
+  it('hides the duplicate model badge on mobile (composer picker shows it) and keeps the full label from sm up', () => {
     render(
       <ChatTelemetryStrip
         telemetry={sampleTelemetry}
@@ -63,21 +63,20 @@ describe('ChatTelemetryStrip Component', () => {
     );
     const badge = screen.getByTestId('active-model-badge');
     expect(badge).toHaveTextContent('Model Bawaan Platform: Auto (Rotasi Otomatis)');
-    // Mobile: label wraps in full; truncation only from sm up.
-    expect(badge.className).toContain('whitespace-normal');
+    expect(badge.className).toContain('hidden');
+    expect(badge.className).toContain('sm:inline-flex');
     expect(badge.className).not.toContain('max-w-[140px]');
-    expect(badge.className.split(' ')).not.toContain('truncate');
   });
 
-  it('wraps telemetry labels and values on mobile instead of ellipsizing them', () => {
+  it('keeps telemetry labels and values on one compact line each on mobile', () => {
     render(<ChatTelemetryStrip telemetry={sampleTelemetry} onResetChat={vi.fn()} />);
-    // Full labels and values stay in the DOM and may wrap on narrow screens.
+    // Full labels and values stay in the DOM, each on a single compact line.
     for (const text of ['Saldo Bebas Pakai', 'Batas Aman Harian', 'Sisa Siklus']) {
       const label = screen.getByText(text);
       expect(label.className.split(' ')).not.toContain('truncate');
-      expect(label.className).toContain('whitespace-normal');
+      expect(label.className).toContain('whitespace-nowrap');
     }
-    expect(screen.getByText(/12 hari tersisa/i).className.split(' ')).not.toContain('truncate');
+    expect(screen.getByText(/12 hari tersisa/i).className).toContain('whitespace-nowrap');
   });
 
   it('renders placeholder or fallback values when telemetry is null', () => {
