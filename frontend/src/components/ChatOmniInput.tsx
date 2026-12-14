@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Paperclip, Mic, Square, X, Loader2, Send, Cpu, ChevronDown, AlertCircle } from 'lucide-react';
+import { Camera, Images, Mic, Square, X, Loader2, Send, Cpu, ChevronDown, AlertCircle } from 'lucide-react';
 import { Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, Button } from '@heroui/react';
 import { AvailableAIModel } from '../types/api';
 import {
@@ -84,7 +84,8 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
   const [inputError, setInputError] = useState<string | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
   const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const shouldReduceMotion = useReducedMotion();
   // Mic web = dikte STT browser: suara menjadi teks di composer, bukan
@@ -143,22 +144,21 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
 
   const handleFileUpdate: React.Dispatch<React.SetStateAction<File | null>> = setFile;
 
+  const clearImageInputs = () => {
+    if (cameraInputRef.current) cameraInputRef.current.value = '';
+    if (galleryInputRef.current) galleryInputRef.current.value = '';
+  };
+
   const handleFileChange = (selectedFile: File | null) =>
     validateAndCompressReceiptFile(selectedFile, {
       setError: setInputError,
       setFile: handleFileUpdate,
-      clearInput: () => {
-        if (fileInputRef.current) {
-          fileInputRef.current.value = '';
-        }
-      },
+      clearInput: clearImageInputs,
     });
 
   const handleRemoveFile = () => {
     setFile(null);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
+    clearImageInputs();
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -196,9 +196,7 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
     // agar chatbox tidak terasa freeze menunggu balasan.
     setText('');
     setFile(null);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
+    clearImageInputs();
     if (textareaRef.current) {
       textareaRef.current.style.height = '44px';
     }
@@ -370,7 +368,17 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
           <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/80 dark:border-zinc-800/80">
             <div className="flex items-center gap-1 min-w-0 flex-1">
               <input
-                ref={fileInputRef}
+                ref={cameraInputRef}
+                data-testid="receipt-camera-input"
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={(e) => handleFileChange(e.target.files?.[0] || null)}
+                className="hidden"
+              />
+              <input
+                ref={galleryInputRef}
+                data-testid="receipt-gallery-input"
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 onChange={(e) => handleFileChange(e.target.files?.[0] || null)}
@@ -378,13 +386,23 @@ export const ChatOmniInput: React.FC<ChatOmniInputProps> = ({
               />
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => cameraInputRef.current?.click()}
                 disabled={isLoading}
-                aria-label="Unggah struk atau gambar"
-                title="Unggah struk atau gambar (JPEG, PNG, WebP)"
+                aria-label="Ambil foto"
+                title="Ambil foto struk dengan kamera"
                 className="min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-400 hover:text-emerald-600 hover:bg-emerald-500/10 active:scale-95 transition-all disabled:opacity-50 disabled:pointer-events-none shrink-0"
               >
-                <Paperclip className="w-4 h-4" />
+                <Camera className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => galleryInputRef.current?.click()}
+                disabled={isLoading}
+                aria-label="Pilih dari galeri"
+                title="Pilih struk atau gambar dari galeri (JPEG, PNG, WebP)"
+                className="min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-400 hover:text-emerald-600 hover:bg-emerald-500/10 active:scale-95 transition-all disabled:opacity-50 disabled:pointer-events-none shrink-0"
+              >
+                <Images className="w-4 h-4" />
               </button>
 
               <button
