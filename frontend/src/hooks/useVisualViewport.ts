@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export interface VisualViewportState {
   height: number;
@@ -8,7 +8,7 @@ export interface VisualViewportState {
 
 const KEYBOARD_OPEN_THRESHOLD_PX = 120;
 
-function readVisualViewport(): VisualViewportState {
+function readVisualViewport(baselineHeight = 0): VisualViewportState {
   if (typeof window === 'undefined') {
     return { height: 0, offsetTop: 0, isKeyboardOpen: false };
   }
@@ -25,7 +25,12 @@ function readVisualViewport(): VisualViewportState {
   return {
     height: vv.height,
     offsetTop: vv.offsetTop,
-    isKeyboardOpen: window.innerHeight - vv.height > KEYBOARD_OPEN_THRESHOLD_PX,
+    // resizes-visual: layout stays full height, innerHeight - vv.height is
+    // the keyboard. resizes-content: innerHeight shrinks with vv.height, so
+    // compare against the tallest visual viewport seen at this width instead.
+    isKeyboardOpen:
+      window.innerHeight - vv.height > KEYBOARD_OPEN_THRESHOLD_PX ||
+      baselineHeight - vv.height > KEYBOARD_OPEN_THRESHOLD_PX,
   };
 }
 
@@ -52,13 +57,25 @@ function scrollFocusedDialogControlIntoView(): void {
  */
 export function useVisualViewport(syncCssVars = false): VisualViewportState {
   const [viewport, setViewport] = useState<VisualViewportState>(() => readVisualViewport());
+  // Tallest visual viewport height seen at the current layout width; the
+  // keyboard-closed baseline for resizes-content browsers. Reset on width
+  // change (rotation / window resize) so a stale baseline cannot stick.
+  const baselineRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const vv = window.visualViewport;
 
     const update = () => {
-      const next = readVisualViewport();
+      if (vv) {
+        const baseline = baselineRef.current;
+        if (baseline.width !== window.innerWidth) {
+          baselineRef.current = { width: window.innerWidth, height: vv.height };
+        } else if (vv.height > baseline.height) {
+          baseline.height = vv.height;
+        }
+      }
+      const next = readVisualViewport(baselineRef.current.height);
       setViewport((prev) =>
         prev.height === next.height &&
         prev.offsetTop === next.offsetTop &&

@@ -73,7 +73,14 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
     <div
       className={`w-full bg-slate-50 dark:bg-[#0c0c0e] text-slate-900 dark:text-slate-100 flex flex-col md:flex-row antialiased ${
         activeView === 'chat'
-          ? 'h-[var(--vvh,100dvh)] max-h-[var(--vvh,100dvh)] overflow-clip'
+          ? // Anchor to the visual viewport, not the layout viewport: in
+            // resizes-visual browsers (e.g. Samsung Internet) the keyboard
+            // shrinks + pans the visual viewport (offsetTop > 0) while the
+            // layout stays full height. An in-flow root at y=0 leaves only
+            // the composer's bottom strip visible over a black void.
+            // Fixed (not transform) so fixed descendants (sidebar, dock,
+            // modal wrapper) keep viewport-relative positioning.
+            'fixed inset-x-0 top-[var(--vvt,0px)] h-[var(--vvh,100dvh)] max-h-[var(--vvh,100dvh)] overflow-clip'
           : 'min-h-[var(--vvh,100dvh)]'
       }`}
     >
