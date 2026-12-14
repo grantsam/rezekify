@@ -15,9 +15,9 @@ describe('QuickCaptureBar Component', () => {
       screen.getByPlaceholderText(/Ketik mutasi, tempel foto struk kasir, atau dikte suara\.\.\./i)
     ).toBeInTheDocument();
     expect(screen.getByText(/Maks\. 4,5 MB · JPEG\/PNG\/WebP · Dikte suara maks\. 60 dtk/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Pilih struk belanja/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Ambil foto/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Mulai dikte suara/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Pilih struk belanja/i })).toHaveClass('min-w-[38px]', 'min-h-[38px]');
+    expect(screen.getByRole('button', { name: /Ambil foto/i })).toHaveClass('min-w-[38px]', 'min-h-[38px]');
     expect(screen.getByRole('button', { name: /Mulai dikte suara/i })).toHaveClass('min-w-[38px]', 'min-h-[38px]');
     expect(screen.getByText('↵ Enter')).toBeInTheDocument();
   });
@@ -25,7 +25,7 @@ describe('QuickCaptureBar Component', () => {
   it('keeps receipt and microphone controls above the project hit-area minimum', () => {
     render(<QuickCaptureBar onSubmit={vi.fn()} />);
 
-    expect(screen.getByRole('button', { name: /Pilih struk belanja/i })).toHaveClass('min-w-[38px]', 'min-h-[38px]');
+    expect(screen.getByRole('button', { name: /Ambil foto/i })).toHaveClass('min-w-[38px]', 'min-h-[38px]');
     expect(screen.getByRole('button', { name: /Mulai dikte suara/i })).toHaveClass('min-w-[38px]', 'min-h-[38px]');
   });
 
@@ -94,6 +94,46 @@ describe('QuickCaptureBar Component', () => {
     fireEvent.click(removeBtn);
 
     expect(screen.queryByText('struk_kopi.jpg')).not.toBeInTheDocument();
+  });
+
+
+  it('opens the rear camera directly and keeps gallery as a separate no-capture input', async () => {
+    const handleSubmit = vi.fn();
+    const compressed = new File(['compressed'], 'struk-kamera.jpg', { type: 'image/jpeg' });
+    const compressSpy = vi.spyOn(imageCompression, 'compressImage').mockResolvedValue(compressed);
+    render(<QuickCaptureBar onSubmit={handleSubmit} />);
+
+    const cameraInput = screen.getByTestId('receipt-camera-input') as HTMLInputElement;
+    const galleryInput = screen.getByTestId('receipt-gallery-input') as HTMLInputElement;
+    expect(cameraInput).toHaveAttribute('accept', 'image/*');
+    expect(cameraInput).toHaveAttribute('capture', 'environment');
+    expect(galleryInput).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
+    expect(galleryInput).not.toHaveAttribute('capture');
+
+    const clickedInputs: string[] = [];
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+      clickedInputs.push(this.dataset.testid || '');
+    });
+    fireEvent.click(screen.getByRole('button', { name: /ambil foto/i }));
+    fireEvent.click(screen.getByRole('button', { name: /pilih dari galeri/i }));
+    expect(clickedInputs).toEqual(['receipt-camera-input', 'receipt-gallery-input']);
+    clickSpy.mockRestore();
+
+    const cameraFile = new File(['camera-bytes'], 'IMG_0001.jpg', { type: 'image/jpeg' });
+    fireEvent.change(cameraInput, { target: { files: [cameraFile] } });
+    await waitFor(() => expect(screen.getByText('struk-kamera.jpg')).toBeInTheDocument());
+    expect(compressSpy).toHaveBeenCalledWith(cameraFile);
+
+    const input = screen.getByPlaceholderText(/Ketik mutasi/i);
+    fireEvent.change(input, { target: { value: 'catat struk ini' } });
+    fireEvent(cameraInput, new Event('cancel'));
+    expect(screen.getByText('struk-kamera.jpg')).toBeInTheDocument();
+    expect(input).toHaveValue('catat struk ini');
+
+    fireEvent.click(screen.getByRole('button', { name: /Kirim mutasi/i }));
+    await waitFor(() =>
+      expect(handleSubmit).toHaveBeenCalledWith({ text: 'catat struk ini', file: compressed })
+    );
   });
 
   it('renders floating toast notification and dismisses on close click', () => {

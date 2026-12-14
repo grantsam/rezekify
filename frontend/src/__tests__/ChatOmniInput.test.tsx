@@ -58,6 +58,44 @@ describe('ChatOmniInput Component', () => {
     expect(screen.queryByText('struk.jpg')).not.toBeInTheDocument();
   });
 
+
+  it('opens the rear camera directly and keeps gallery as a separate no-capture input', async () => {
+    const handleSubmit = vi.fn();
+    const compressed = new File(['compressed'], 'struk-kamera.jpg', { type: 'image/jpeg' });
+    const compressSpy = vi.spyOn(imageCompression, 'compressImage').mockResolvedValue(compressed);
+    render(<ChatOmniInput onSubmit={handleSubmit} />);
+
+    const cameraInput = screen.getByTestId('receipt-camera-input') as HTMLInputElement;
+    const galleryInput = screen.getByTestId('receipt-gallery-input') as HTMLInputElement;
+    expect(cameraInput).toHaveAttribute('accept', 'image/*');
+    expect(cameraInput).toHaveAttribute('capture', 'environment');
+    expect(galleryInput).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
+    expect(galleryInput).not.toHaveAttribute('capture');
+
+    const clickedInputs: string[] = [];
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+      clickedInputs.push(this.dataset.testid || '');
+    });
+    fireEvent.click(screen.getByRole('button', { name: /ambil foto/i }));
+    fireEvent.click(screen.getByRole('button', { name: /pilih dari galeri/i }));
+    expect(clickedInputs).toEqual(['receipt-camera-input', 'receipt-gallery-input']);
+    clickSpy.mockRestore();
+
+    const cameraFile = new File(['camera-bytes'], 'IMG_0001.jpg', { type: 'image/jpeg' });
+    fireEvent.change(cameraInput, { target: { files: [cameraFile] } });
+    await waitFor(() => expect(screen.getByText('struk-kamera.jpg')).toBeInTheDocument());
+    expect(compressSpy).toHaveBeenCalledWith(cameraFile);
+
+    const textarea = screen.getByPlaceholderText(/tanya atau catat keuangan/i);
+    fireEvent.change(textarea, { target: { value: 'catat struk ini' } });
+    fireEvent(cameraInput, new Event('cancel'));
+    expect(screen.getByText('struk-kamera.jpg')).toBeInTheDocument();
+    expect(textarea).toHaveValue('catat struk ini');
+
+    fireEvent.click(screen.getByRole('button', { name: /kirim pesan/i }));
+    await waitFor(() => expect(handleSubmit).toHaveBeenCalledWith('catat struk ini', compressed));
+  });
+
   it('handles drag and drop of image file', async () => {
     render(<ChatOmniInput onSubmit={vi.fn()} />);
     const file = new File(['fake-img-drop'], 'nota.png', { type: 'image/png' });
@@ -184,7 +222,7 @@ describe('ChatOmniInput Component', () => {
 
     const sendBtn = screen.getByRole('button', { name: /kirim pesan/i });
     expect(sendBtn).toHaveClass('min-w-[38px]', 'min-h-[38px]');
-    expect(screen.getByRole('button', { name: /unggah struk atau gambar/i })).toHaveClass(
+    expect(screen.getByRole('button', { name: /ambil foto/i })).toHaveClass(
       'min-w-[38px]',
       'min-h-[38px]'
     );

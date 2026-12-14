@@ -8,6 +8,8 @@ import { LogOut, User as UserIcon } from 'lucide-react';
 import { Account, UpcomingBill, User } from '../types/api';
 import { useVisualViewport } from '../hooks/useVisualViewport';
 import { APP_MODAL_PROPS, mergeModalClassNames } from '../utils/modal';
+// @ts-ignore
+import rezekifyLogo from '../assets/icon_text_rezekify.png';
 
 export type DashboardView = 'overview' | 'ledger' | 'vaults' | 'chat' | 'settings';
 
@@ -111,12 +113,13 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
             activeView === 'chat' && isKeyboardOpen ? 'hidden md:flex' : 'flex'
           } items-center justify-between px-4 sm:px-6 lg:px-8 py-3 bg-white/70 dark:bg-[#141417]/80 backdrop-blur-xl border-b border-slate-200/80 dark:border-zinc-800/80`}
         >
-          <div className="flex items-center gap-2 md:hidden">
-            <div className="relative flex items-center justify-center w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-500/30">
-              <span className="font-mono font-bold text-slate-900 dark:text-white text-xs">R</span>
-              <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-400" />
-            </div>
-            <span className="font-semibold text-sm tracking-tight text-slate-900 dark:text-white">Rezekify</span>
+          <div className="flex min-w-0 items-center md:hidden">
+            <img
+              src={rezekifyLogo}
+              alt="Logo Rezekify"
+              data-testid="mobile-rezekify-logo"
+              className="h-8 w-auto max-w-[128px] shrink-0 object-contain"
+            />
           </div>
 
           <div className="hidden md:block">
@@ -125,7 +128,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-3 ml-auto">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3 ml-auto">
             {onOpenProfile && (
               <button
                 type="button"

@@ -3,6 +3,7 @@ import { Button } from '@heroui/react';
 import {
   Terminal,
   Camera,
+  Images,
   Mic,
   Square,
   X,
@@ -67,7 +68,8 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
   const isRecording = dictation.listening;
 
   const textInputRef = useRef<HTMLInputElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
   const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -114,15 +116,16 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isRecording]);
 
+  const clearImageInputs = () => {
+    if (cameraInputRef.current) cameraInputRef.current.value = '';
+    if (galleryInputRef.current) galleryInputRef.current.value = '';
+  };
+
   const handleFileChange = (selectedFile: File | null) =>
     validateAndCompressReceiptFile(selectedFile, {
       setError: setInputError,
       setFile,
-      clearInput: () => {
-        if (fileInputRef.current) {
-          fileInputRef.current.value = '';
-        }
-      },
+      clearInput: clearImageInputs,
     });
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -160,7 +163,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
     // Kosongkan draft seketika agar bar tidak terasa freeze menunggu hasil.
     setText('');
     setFile(null);
-    if (fileInputRef.current) fileInputRef.current.value = '';
+    clearImageInputs();
 
     const restoreDraft = () => {
       // Pulihkan hanya bila belum ada draft/lampiran baru, jangan menimpa ketikan berikutnya.
@@ -319,7 +322,7 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                   variant="light"
                   onPress={() => {
                     setFile(null);
-                    if (fileInputRef.current) fileInputRef.current.value = '';
+                    clearImageInputs();
                   }}
                   aria-label="Hapus struk"
                   title="Hapus struk"
@@ -344,7 +347,17 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
 
             <div className="flex items-center gap-1 shrink-0">
               <input
-                ref={fileInputRef}
+                ref={cameraInputRef}
+                data-testid="receipt-camera-input"
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={(e) => handleFileChange(e.target.files?.[0] || null)}
+                className="hidden"
+              />
+              <input
+                ref={galleryInputRef}
+                data-testid="receipt-gallery-input"
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 onChange={(e) => handleFileChange(e.target.files?.[0] || null)}
@@ -355,13 +368,26 @@ export const QuickCaptureBar: React.FC<QuickCaptureBarProps> = ({
                 isIconOnly
                 size="sm"
                 variant="light"
-                onPress={() => fileInputRef.current?.click()}
+                onPress={() => cameraInputRef.current?.click()}
                 isDisabled={isLoading}
-                aria-label="Pilih struk belanja"
-                title="Pilih struk belanja"
+                aria-label="Ambil foto"
+                title="Ambil foto struk dengan kamera"
                 className="p-1 min-w-[38px] min-h-[38px] text-slate-600 dark:text-slate-400 hover:text-emerald-600 bg-transparent rounded-xl flex items-center justify-center"
               >
                 <Camera className="w-4 h-4" />
+              </Button>
+
+              <Button
+                isIconOnly
+                size="sm"
+                variant="light"
+                onPress={() => galleryInputRef.current?.click()}
+                isDisabled={isLoading}
+                aria-label="Pilih dari galeri"
+                title="Pilih struk atau gambar dari galeri (JPEG, PNG, WebP)"
+                className="p-1 min-w-[38px] min-h-[38px] text-slate-600 dark:text-slate-400 hover:text-emerald-600 bg-transparent rounded-xl flex items-center justify-center"
+              >
+                <Images className="w-4 h-4" />
               </Button>
 
               <Button

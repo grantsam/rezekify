@@ -77,6 +77,12 @@ describe('Navigation Shell Components', () => {
       </AppLayout>
     );
 
+    const mobileLogo = screen.getByTestId('mobile-rezekify-logo');
+    expect(mobileLogo).toHaveAttribute('alt', 'Logo Rezekify');
+    expect(mobileLogo.getAttribute('src')).toContain('icon_text_rezekify');
+    expect(mobileLogo).toHaveClass('h-8', 'w-auto', 'max-w-[128px]', 'object-contain');
+    expect(mobileLogo.closest('header')).not.toHaveTextContent(/^R$/);
+
     const accountControl = screen.getByRole('button', { name: /Akun Budi Santoso/i });
     expect(accountControl.tagName).toBe('BUTTON');
     fireEvent.click(accountControl);
