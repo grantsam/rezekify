@@ -441,6 +441,51 @@ describe('Navigation Shell Components', () => {
     expect(screen.getByRole('navigation', { name: /Navigasi Bawah/i })).toBeInTheDocument();
   });
 
+  it('anchors chat root to the panned visual viewport when keyboard pans offsetTop (Samsung resizes-visual)', () => {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+    const mockVV = new EventTarget() as EventTarget & { height: number; offsetTop: number };
+    mockVV.height = 800;
+    mockVV.offsetTop = 0;
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: mockVV });
+
+    const { container } = render(
+      <AppLayout
+        activeView="chat"
+        onViewChange={vi.fn()}
+        accounts={mockAccounts}
+        user={mockUser}
+        onLogout={vi.fn()}
+        onOpenCreateAccount={vi.fn()}
+      >
+        <div>Chat Content</div>
+      </AppLayout>
+    );
+
+    const rootEl = container.firstElementChild as HTMLElement;
+    // offsetTop = 0: root sits at the top of the visual viewport, full height.
+    expect(rootEl).toHaveClass(
+      'fixed',
+      'inset-x-0',
+      'top-[var(--vvt,0px)]',
+      'h-[var(--vvh,100dvh)]',
+      'max-h-[var(--vvh,100dvh)]',
+      'overflow-clip'
+    );
+
+    // Keyboard opens in resizes-visual mode: visual viewport shrinks to 420
+    // and pans down by the keyboard height (offsetTop 380), layout stays 800.
+    // The root must follow the pan so the whole composer stays inside the
+    // visible slice instead of only its bottom strip.
+    act(() => {
+      mockVV.height = 420;
+      mockVV.offsetTop = 380;
+      mockVV.dispatchEvent(new Event('resize'));
+    });
+
+    expect(rootEl).toHaveClass('fixed', 'top-[var(--vvt,0px)]', 'h-[var(--vvh,100dvh)]');
+    expect(screen.queryByRole('navigation', { name: /Navigasi Bawah/i })).not.toBeInTheDocument();
+  });
+
   it('renders Panel Admin button in Sidebar only when user.is_admin is true', () => {
     const handleOpenAdmin = vi.fn();
     const { rerender } = render(

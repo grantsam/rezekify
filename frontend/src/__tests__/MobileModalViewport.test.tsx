@@ -209,6 +209,33 @@ describe('MobileModalViewport', () => {
       expect(document.documentElement.style.getPropertyValue('--vvt')).toBe('');
     });
 
+    it('detects keyboard in resizes-content mode where innerHeight shrinks with the visual viewport', () => {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 });
+      const mockVV = createMockVisualViewport(844, 0);
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: mockVV });
+
+      const { result } = renderHook(() => useVisualViewport(true));
+      expect(result.current.isKeyboardOpen).toBe(false);
+
+      // resizes-content: layout viewport shrinks together with visual viewport,
+      // so innerHeight - vv.height stays ~0 even though the keyboard is open.
+      act(() => {
+        Object.defineProperty(window, 'innerHeight', { configurable: true, value: 500 });
+        mockVV.height = 500;
+        mockVV.dispatchEvent(new Event('resize'));
+      });
+
+      expect(result.current).toEqual({ height: 500, offsetTop: 0, isKeyboardOpen: true });
+
+      act(() => {
+        Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 });
+        mockVV.height = 844;
+        mockVV.dispatchEvent(new Event('resize'));
+      });
+
+      expect(result.current.isKeyboardOpen).toBe(false);
+    });
+
     it('scrolls focused dialog inputs into view on visualViewport resize', () => {
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 });
       const mockVV = createMockVisualViewport(844, 0);
